@@ -234,3 +234,16 @@ def test_gw13_a_request_estimate_cannot_be_zero(part: str) -> None:
 
     with pytest.raises(ValidationError, match="request_estimate_tokens"):
         GatewayConfig.model_validate(data)
+
+
+def test_gw13_a_negative_token_count_is_refused() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        cost_micro_usd(model("primary"), input_tokens=100, output_tokens=-1)
+
+
+def test_gw13_a_held_amount_has_to_last_some_time() -> None:
+    data = config_data()
+    data["quota"]["reservation_ttl_seconds"] = 0
+
+    with pytest.raises(ValidationError, match="reservation_ttl_seconds"):
+        GatewayConfig.model_validate(data)

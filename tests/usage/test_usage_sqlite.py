@@ -1,12 +1,15 @@
 """SQLite usage store: usage rows, quotas and the atomic reservation (GW-15)."""
 
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from tacticlens_ai.usage import SqliteUsageStore, UsageRecord, month_of
 
@@ -377,3 +380,28 @@ def test_gw15_several_processes_can_create_the_database_at_the_same_moment(
     errors = [worker.communicate(timeout=60)[1] for worker in workers]
 
     assert [error.strip().splitlines()[-1:] for error in errors] == [[]] * 6
+
+
+async def test_gw15_an_amount_held_in_one_month_does_not_count_in_the_next() -> None:
+    store = SqliteUsageStore(":memory:")
+
+    december = await reserve(store, 700, default_limit_micro_usd=700)
+    january = await reserve(store, 700, default_limit_micro_usd=700, month="2027-01")
+
+    assert (december.granted, january.granted) == (True, True)
+
+
+async def test_gw15_a_quota_change_records_who_made_it(tmp_path: Path) -> None:
+    path = tmp_path / "usage.sqlite3"
+    store = SqliteUsageStore(path)
+
+    await store.set_quota("t-01", 5_000_000, updated_by="u-admin-7")
+
+    with closing(sqlite3.connect(path)) as db:
+        row = db.execute("SELECT updated_by FROM quota WHERE team_id = 't-01'").fetchone()
+    assert row == ("u-admin-7",)
+
+
+def test_gw15_a_usage_row_cannot_have_a_negative_cost() -> None:
+    with pytest.raises(ValidationError):
+        record(cost_micro_usd=-1)

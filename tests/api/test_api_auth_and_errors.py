@@ -6,7 +6,7 @@ from typing import Annotated
 
 import httpx
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 
 from support.fake_llm import LOCAL, PRIMARY, Fail
 from support.gateway_factory import Harness, ask, make_gateway
@@ -50,6 +50,10 @@ def make_app(h: Harness, tokens: dict[str, AuthContext] | None = None) -> FastAP
     async def broken() -> dict:
         raise RuntimeError("database password is hunter2")
 
+    @app.get("/members-only")
+    async def members_only() -> dict:
+        raise HTTPException(status_code=403)
+
     return app
 
 
@@ -86,11 +90,21 @@ async def test_gw02_a_valid_token_reaches_the_gateway_as_that_user() -> None:
         bearer("wrong-token"),
         bearer(GOOD_TOKEN + "x"),
         bearer(GOOD_TOKEN[:-1]),
+        bearer(GOOD_TOKEN.upper()),
         {"Authorization": GOOD_TOKEN},
         {"Authorization": f"Basic {GOOD_TOKEN}"},
         {"Authorization": "Bearer "},
     ],
-    ids=["no header", "wrong", "too long", "too short", "no scheme", "basic", "empty"],
+    ids=[
+        "no header",
+        "wrong",
+        "too long",
+        "too short",
+        "other case",
+        "no scheme",
+        "basic",
+        "empty",
+    ],
 )
 async def test_gw02_invalid_credentials_get_401_and_no_model_is_called(
     headers: dict[str, str],
@@ -314,3 +328,17 @@ async def test_gw02_an_identity_cannot_be_changed_by_the_code_that_receives_it()
     context = await provider.authenticate(GOOD_TOKEN)
 
     assert isinstance(context.memberships, tuple)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "code"),
+    [("GET", "/members-only", 403, "forbidden"), ("GET", "/probe", 405, "not_allowed")],
+)
+async def test_gw02_refusals_of_the_web_framework_use_the_error_envelope_with_their_own_code(
+    method: str, path: str, status: int, code: str
+) -> None:
+    async with client_for(make_app(make_gateway())) as client:
+        response = await client.request(method, path)
+
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code

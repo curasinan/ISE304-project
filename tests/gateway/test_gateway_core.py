@@ -7,6 +7,7 @@ import logging
 import math
 
 import pytest
+from pydantic import ValidationError
 
 from support.fake_llm import CHEAP, LOCAL, PRIMARY, Fail, Hang, Reply
 from support.gateway_factory import (
@@ -411,3 +412,47 @@ async def test_gw10_a_local_model_that_was_never_pulled_is_a_failed_model_with_a
     assert [(r.alert, r.model) for r in caplog.records if getattr(r, "alert", None)] == [
         ("provider_model_missing", LOCAL)
     ]
+
+
+async def test_gw04_the_local_model_has_its_own_time_limit_not_that_of_the_model_it_replaces() -> (
+    None
+):
+    config = config_data()
+    config["models"]["primary"]["timeout_seconds"] = FAST_TIMEOUT
+    # The local model needs longer than the primary model would have been given.
+    h = make_gateway({PRIMARY: Hang(), LOCAL: Reply(delay=4 * FAST_TIMEOUT)}, config=config)
+
+    result = await h.gateway.complete(ask())
+
+    assert result.fallback_used is True
+    assert [call.timeout for call in h.client.calls] == [FAST_TIMEOUT, DEFAULT_TIMEOUT]
+
+
+async def test_gw03_the_result_gives_the_time_of_the_whole_call_with_its_failed_attempts() -> None:
+    slow_failure = Fail("server_error", delay=0.03)
+    h = make_gateway({PRIMARY: [slow_failure, slow_failure, Reply()]})
+
+    result = await h.gateway.complete(ask())
+
+    assert result.latency_ms >= 50  # two failed attempts of 30 ms each came before the answer
+
+
+async def test_gw10_a_rejection_names_the_provider_model_that_rejected() -> None:
+    h = make_gateway({PRIMARY: Fail("bad_request")})
+
+    with pytest.raises(ProviderRejected) as caught:
+        await h.gateway.complete(ask())
+
+    assert caught.value.model == PRIMARY
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"messages": []}, {"max_tokens": 0}, {"team_id": ""}, {"user_id": ""}],
+    ids=["no message", "no room for an answer", "no team", "no user"],
+)
+def test_gw01_a_request_that_charges_nobody_or_asks_nothing_cannot_be_built(
+    changes: dict,
+) -> None:
+    with pytest.raises(ValidationError):
+        ask(**changes)

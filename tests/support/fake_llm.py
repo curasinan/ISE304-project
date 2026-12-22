@@ -100,7 +100,7 @@ class FakeLLMClient:
         step = self._next_step(call)
         if isinstance(step, Stream):
             raise AssertionError("the script has a stream where a plain call was made")
-        return await self._finish(step, text=None)
+        return await self._finish(step, call, text=None)
 
     def stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
         stream = self._stream(call)
@@ -122,11 +122,14 @@ class FakeLLMClient:
                 yield StreamChunk(text=delta)
             if step.then is None:
                 return
-            yield StreamChunk(final=await self._finish(step.then, text="".join(step.deltas)))
+            final = await self._finish(step.then, call, text="".join(step.deltas))
+            yield StreamChunk(final=final)
         finally:
             self.open_streams -= 1
 
-    async def _finish(self, step: Reply | Fail | Hang | Crash, text: str | None) -> RawResponse:
+    async def _finish(
+        self, step: Reply | Fail | Hang | Crash, call: ModelCall, text: str | None
+    ) -> RawResponse:
         if isinstance(step, Hang):
             # Far beyond every time limit a test configures. If the gateway does not cut
             # the call off, the test fails here instead of blocking the whole run.
@@ -137,7 +140,10 @@ class FakeLLMClient:
         if step.delay:
             await asyncio.sleep(step.delay)
         if isinstance(step, Fail):
-            raise ProviderError(step.kind, f"simulated provider failure: {step.kind}")
+            # Real providers quote the request in their error messages. Whatever handles
+            # this error must not pass that text on to a log or to a caller.
+            quoted = call.messages[-1].get("content")
+            raise ProviderError(step.kind, f"simulated provider failure: {step.kind} in {quoted!r}")
         content = step.text if text is None else text
         message: dict = {"role": "assistant", "content": content}
         if step.tool_calls:

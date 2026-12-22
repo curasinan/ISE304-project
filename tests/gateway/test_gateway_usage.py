@@ -11,6 +11,7 @@ import pytest
 
 from support.fake_llm import LOCAL, PRIMARY, Crash, Fail, Hang, Reply
 from support.gateway_factory import NOW, ONE_REQUEST, ask, in_flight, make_gateway
+from tacticlens_ai.gateway.llm import ToolCall
 from tacticlens_ai.usage import SqliteUsageStore
 
 QUESTION = "What was our PPDA in this match?"
@@ -312,3 +313,17 @@ async def test_gw09_the_same_holds_for_an_admission_that_the_caller_opened_itsel
     await asyncio.sleep(0.1)
 
     assert await in_flight(h) == 0
+
+
+async def test_gw07_the_arguments_of_a_tool_call_count_as_output_in_an_estimated_cost() -> None:
+    arguments = '{"match_id": "m-001", "team": "home"}'
+    tool_call = ToolCall(id="call_1", name="shots", arguments=arguments)
+    reply = Reply(text="", tool_calls=(tool_call,), input_tokens=None, output_tokens=None)
+    h = make_gateway({PRIMARY: reply})
+
+    result = await h.gateway.complete(ask())
+
+    assert result.cost_estimated is True
+    assert result.cost_micro_usd == (
+        math.ceil(len(QUESTION) / 3) * 2 + math.ceil(len(arguments) / 3) * 10
+    )

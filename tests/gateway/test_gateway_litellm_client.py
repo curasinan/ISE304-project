@@ -18,10 +18,12 @@ from litellm import ModelResponse
 from pydantic import SecretStr
 
 from support.fake_llm import LOCAL, PRIMARY
-from support.gateway_factory import config_data
-from tacticlens_ai.gateway import GatewayConfig
+from support.gateway_factory import ask, config_data
+from tacticlens_ai.gateway import GatewayConfig, build_gateway
 from tacticlens_ai.gateway.client import LiteLLMClient
 from tacticlens_ai.gateway.llm import ModelCall, ProviderError, RawResponse, ToolCall
+from tacticlens_ai.settings import Settings
+from tacticlens_ai.usage import SqliteUsageStore
 
 KEY = "sk-ant-unit-test-0000-not-a-real-key"
 MESSAGES = [{"role": "user", "content": "What was our PPDA in this match?"}]
@@ -666,3 +668,42 @@ async def test_gw14_the_library_logs_no_message_text_even_at_debug_level(
     printed = capsys.readouterr()
     for text in (caplog.text, printed.out, printed.err):
         assert "PPDA" not in text  # neither the question nor the answer
+
+
+async def test_gw14_only_the_start_of_the_first_line_of_a_provider_message_is_kept(
+    provider: Provider,
+) -> None:
+    message = "first line " + "x" * 500 + "\nsecond line with a quoted request"
+    provider.mock = {
+        "mock_response": litellm.APIError(
+            status_code=500, message=message, llm_provider="anthropic", model="m"
+        )
+    }
+
+    with pytest.raises(ProviderError) as caught:
+        await make_client().complete(call())
+
+    text = str(caught.value)
+    assert "second line" not in text
+    assert len(text) <= len("APIError: ") + 200
+
+
+async def test_gw14_a_plain_call_does_not_ask_for_a_stream(provider: Provider) -> None:
+    await make_client().complete(call())
+
+    (sent,) = provider.seen
+    assert not sent.get("stream")
+    assert "stream_options" not in sent
+
+
+async def test_gw14_a_gateway_built_from_the_settings_uses_their_key_and_their_database(
+    provider: Provider, tmp_path: Any
+) -> None:
+    database = tmp_path / "usage.sqlite3"
+    settings = Settings(_env_file=None, ANTHROPIC_API_KEY=KEY, TACTICLENS_USAGE_DB=database)
+
+    result = await build_gateway(settings).complete(ask())
+
+    assert provider.seen[0]["api_key"] == KEY
+    (row,) = await SqliteUsageStore(database).list_records()
+    assert row.request_id == result.request_id

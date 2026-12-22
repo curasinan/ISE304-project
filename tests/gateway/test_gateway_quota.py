@@ -4,13 +4,13 @@ Scenarios GW-08, GW-09 and GW-16.
 """
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from support.fake_llm import LOCAL, PRIMARY, Fail, Reply
-from support.gateway_factory import ONE_REQUEST, ask, config_data, in_flight, make_gateway
+from support.gateway_factory import NOW, ONE_REQUEST, ask, config_data, in_flight, make_gateway
 from tacticlens_ai.gateway import Admission, AllModelsFailed, ProviderRejected, QuotaExceeded
 from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.usage import SqliteUsageStore
@@ -156,9 +156,12 @@ async def test_gw09_one_admission_covers_all_model_calls_of_one_question() -> No
         with pytest.raises(QuotaExceeded):
             async with h.gateway.admission(team_id="t-01", purpose="assistant"):
                 pass
-        # The admitted question is not checked again between its own model calls.
+        # The admitted question is not checked again between its own model calls, and
+        # it keeps its share of the quota until the whole question has ended.
         await h.gateway.complete(ask(), admission=admission)
+        assert await in_flight(h) == ONE_REQUEST
         await h.gateway.complete(ask(), admission=admission)
+        assert await in_flight(h) == ONE_REQUEST
 
     assert len(h.client.calls) == 2
     assert await in_flight(h) == 0
@@ -359,3 +362,31 @@ async def test_gw09_only_an_admission_that_the_gateway_issued_is_accepted() -> N
         await h.gateway.complete(ask(), admission=made_by_hand)
 
     assert h.client.calls == []
+
+
+async def test_gw09_a_held_amount_counts_for_the_configured_time_and_no_longer() -> None:
+    h = make_gateway()  # reservation_ttl_seconds = 600
+    await h.store.set_quota("t-01", ONE_REQUEST, updated_by="admin-1")
+    await h.gateway.admit(team_id="t-01", purpose="assistant")  # never released: its process died
+
+    h.clock.now = NOW + timedelta(seconds=599)
+    with pytest.raises(QuotaExceeded):
+        await h.gateway.complete(ask())
+
+    h.clock.now = NOW + timedelta(seconds=600)
+    result = await h.gateway.complete(ask())
+
+    assert result.text == "answer"
+
+
+async def test_gw08_each_purpose_is_checked_against_its_own_estimate() -> None:
+    config = config_data()
+    config["quota"]["request_estimate_tokens"]["report"] = {"input": 10, "output": 5}
+    h = make_gateway(config=config)
+    await h.store.set_quota("t-01", 100, updated_by="admin-1")
+
+    with pytest.raises(QuotaExceeded):
+        await h.gateway.complete(ask(purpose="assistant"))  # expected to cost 700
+    result = await h.gateway.complete(ask(purpose="report"))  # expected to cost 10 x 2 + 5 x 10
+
+    assert result.text == "answer"

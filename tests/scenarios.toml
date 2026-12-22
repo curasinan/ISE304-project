@@ -44,7 +44,7 @@ expected = "Reported as FAIL, naming the test and the first line of its message.
 id = "TR-04"
 section = "S0"
 title = "A linked test was skipped or marked as expected failure"
-expected = "Reported as NOT RUN, never as PASS, even if other linked tests passed."
+expected = "Reported as NOT RUN, never as PASS, even if other linked tests passed. An expected failure that passes unexpectedly is reported as FAIL."
 
 [[scenario]]
 id = "TR-05"
@@ -56,31 +56,31 @@ expected = "A test named after an unknown scenario ID, or with a name that only 
 id = "TR-06"
 section = "S0"
 title = "Completeness of the reported run"
-expected = "The generator runs the whole test suite itself; a stop-on-first-failure setting or a test selection left in the shell does not shorten the run."
+expected = "The generator runs pytest itself in the project directory. A stop-on-first-failure setting of the project, or a test selection, a plugin list or an optimisation flag left in the shell, does not change the run. The report states how many tests were collected and that all of them ran."
 
 [[scenario]]
 id = "TR-07"
 section = "S0"
 title = "Time and source of the reported run"
-expected = "The report states when the run happened. When it was built from a supplied JUnit file, it says so, names the file without its directory and says that the generator could not check what the file covers."
+expected = "The report states when the run happened; a time that is not a timestamp is not copied into the report. When the report was built from a supplied JUnit file, it says so, names the file without its directory and says that the generator could not check what the file covers."
 
 [[scenario]]
 id = "TR-08"
 section = "S0"
 title = "Special characters in titles, messages and test names"
-expected = "Pipe, backslash, backtick, & and HTML tags are shown as text; every row keeps its five columns and its status stays in the last one. A long failure message is shortened."
+expected = "Pipe, backslash, backtick, emphasis and link characters, & and HTML tags are shown as text; line breaks and control characters become spaces. Every row keeps its columns and its status stays in the last one. A long failure message is shortened. Not covered: a bare web address may still be shown as a link."
 
 [[scenario]]
 id = "TR-09"
 section = "S0"
 title = "Invalid scenario catalog"
-expected = "Duplicate IDs, no scenarios, an unknown section, unknown keys, a field of the wrong type, an ID in the wrong form, or prefixes that cannot be told apart in test names: the generator exits with an error and writes no report."
+expected = "Duplicate IDs, no scenarios, an unknown section, a blank section title, unknown keys, a field of the wrong type or left blank, an ID in the wrong form, or prefixes that cannot be told apart in test names: the generator exits with an error and writes no report."
 
 [[scenario]]
 id = "TR-10"
 section = "S0"
 title = "Provider keys and endpoints in the developer's shell or .env file"
-expected = "Variables with a provider prefix are removed from the test process, python-dotenv loads no .env file into it, and LiteLLM is set to its bundled price table and to offline mode."
+expected = "Variables with a provider prefix are removed from the test process, load_dotenv() of python-dotenv loads no .env file into it, and LiteLLM is set to its bundled price table and to offline mode. The guard is installed at the repository root. Not covered: code that reads .env another way (dotenv_values(), the env_file setting of pydantic-settings)."
 
 [[scenario]]
 id = "TR-11"
@@ -92,25 +92,25 @@ expected = "It is listed in the report with its module or class and its message;
 id = "TR-12"
 section = "S0"
 title = "Incomplete test run"
-expected = "A collection error, a module skipped at collection, deselected tests or a run without tests: the generator exits with an error that names the cause and writes no report."
+expected = "A collection error, a module skipped at collection, deselected tests, an option that narrows the run (--lf, --ignore, test paths in the options), collected tests that did not run to the end (--setup-only, --collect-only, a run stopped early, pytest killed) or a run without tests: the generator exits with an error and writes no report. Limit: the suite is what pytest collects with the project's configuration; a test file outside it is not noticed."
 
 [[scenario]]
 id = "TR-13"
 section = "S0"
 title = "Unreadable input"
-expected = "A missing or invalid catalog, or a missing, cut-off, empty or non-JUnit result file, gives a one-line error and exit status 2. An existing report is left unchanged and the error says that it may be out of date."
+expected = "A missing, invalid or non-UTF-8 catalog, a missing project directory, a missing, cut-off, empty or non-JUnit result file, or a report that cannot be written: an error on standard error and exit status 2. An existing report is left whole, also when the failure happens while writing, and the error says that it may be out of date."
 
 [[scenario]]
 id = "TR-14"
 section = "S0"
 title = "Counting"
-expected = "The summary counts equal the rows of the tables, a test that is reported twice is counted once with its worse result, and each section has one heading."
+expected = "The summary counts equal the rows of the tables and the report states how many test cases the run has and how many are linked. A test that is reported twice is counted once with its worse result; two failures keep both messages. Each section has one heading."
 
 [[scenario]]
 id = "TR-15"
 section = "S0"
 title = "Mocked LiteLLM call in the test process"
-expected = "The call returns the mocked answer and opens no network connection. Warnings are errors in the test run, except the one LiteLLM warning that pyproject.toml exempts."
+expected = "A mocked call to the Anthropic model returns the mocked answer and opens no network connection. Warnings are errors in the test run, except the one pydantic warning that pyproject.toml exempts. Not covered: a mocked call to an Ollama model asks the local Ollama server for model information; the gateway section must prevent that."
 
 # --- A: gateway ---------------------------------------------------------------
 
@@ -130,7 +130,7 @@ expected = "HTTP 401; no model is called."
 id = "GW-03"
 section = "A"
 title = "Provider rate limit (HTTP 429 from the model provider)"
-expected = "The call is retried a bounded number of times; once the limit is reached no further attempt is made."
+expected = "The call is retried a bounded number of times. After that the primary model is not called again and the local model answers, as in GW-04. FR-35 names the fallback but no retry rule; the number of retries is a setting."
 
 [[scenario]]
 id = "GW-04"
@@ -141,8 +141,8 @@ expected = "When the primary model times out, the local model answers and the re
 [[scenario]]
 id = "GW-05"
 section = "A"
-title = "Stream cut off mid-way"
-expected = "The client gets an explicit error event, nothing is retried once output has started, and the attempt is recorded as interrupted."
+title = "Stream cut off mid-way (no fallback once output has started: proposal)"
+expected = "The client gets an explicit error event and the attempt is recorded as interrupted. Proposal: nothing is retried and no fallback is made once output has started, because the client has already received a part of the answer; FR-35 names no such exception."
 
 [[scenario]]
 id = "GW-06"
@@ -178,13 +178,13 @@ expected = "The gateway returns an error and no answer."
 id = "GW-11"
 section = "A"
 title = "Provider rejects the request itself (HTTP 400 from the provider; proposal)"
-expected = "The error is returned without a retry and without a fallback to the local model, because the same request would be rejected again. FR-35 names no such exception; this is the plan's reading of it."
+expected = "The error is returned without a retry and without a fallback to the local model, because the same request would be rejected again. FR-35 names no such exception; this is the reading of the agent's work plan, shown to the owner in chat on 2026-12-22 (not a project document)."
 
 [[scenario]]
 id = "GW-12"
 section = "A"
 title = "Provider authentication error (HTTP 401 or 403 from the provider; owner decision pending)"
-expected = "Not decided. Option 1: no retry, the local model answers and an alert metric is raised (FR-35 and NFR-11 make no exception for this error). Option 2: the error is returned at once without a fallback (the plan of 2026-12-22)."
+expected = "Not decided. Option 1: no retry, the local model answers and an alert metric is raised (FR-35 makes no exception for this error). Option 2: the error is returned at once without a fallback (the agent's work plan, shown to the owner in chat on 2026-12-22; not a project document)."
 
 # --- B: analyst assistant -----------------------------------------------------
 
@@ -252,7 +252,7 @@ expected = "An authenticated request gets HTTP 200 with the answer schema."
 id = "AS-11"
 section = "B"
 title = "Match that is not in the team's library"
-expected = "HTTP 403 before any model is called, also when the match does not exist."
+expected = "HTTP 403 before any model is called (UC-06 E2 names 403 for a match of another team). Proposal: the same answer when the match does not exist, so that the reply does not reveal which matches exist; the requirements say nothing about that case."
 
 [[scenario]]
 id = "AS-12"

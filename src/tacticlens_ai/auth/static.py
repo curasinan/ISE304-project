@@ -25,10 +25,8 @@ class StaticTokenAuthProvider:
         The format is one JSON object:
         ``{"<token>": {"user_id": "...", "teams": {"<team id>": "<role>"}, "is_admin": false}}``.
         """
+        problem: str | None = None
         try:
-            raw = json.loads(text)
-            if not isinstance(raw, dict):
-                raise TypeError("not a JSON object")
             tokens = {
                 token: AuthContext(
                     user_id=entry["user_id"],
@@ -38,15 +36,18 @@ class StaticTokenAuthProvider:
                     ],
                     is_admin=entry.get("is_admin", False),
                 )
-                for token, entry in raw.items()
+                for token, entry in json.loads(text).items()
             }
         except (ValueError, TypeError, KeyError, AttributeError, ValidationError) as error:
+            problem = type(error).__name__
+        if problem is not None:
             # The setting holds secrets: say what kind of problem it is, not what the text was.
+            # Raised outside the handler, because the parser's error holds the whole text.
             raise ValueError(
                 "DEV_AUTH_TOKENS is not valid: expected a JSON object that maps each token to "
                 '{"user_id": "...", "teams": {"<team id>": "<role>"}, "is_admin": false} '
-                f"({type(error).__name__})"
-            ) from None
+                f"({problem})"
+            )
         return cls(tokens)
 
     async def authenticate(self, token: str) -> AuthContext:

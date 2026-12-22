@@ -1,17 +1,20 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.5 (2026-12-23). Nothing in this document is agreed yet.**
+**Status: proposal v0.6 (2026-12-23). Nothing in this document is agreed yet.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
 
-**Implementation status (section A, gateway):** the interfaces of sections 1, 2
-and 4 exist in `src/tacticlens_ai/` (`auth`, `usage`, `gateway`), with the
-stand-ins named there, and are covered by unit tests that run without a network
-and without an API key. No call to a real model has been made yet. Sections 3
-and 5 (assistant) and everything about evaluation, monitoring and deployment are
-still plans; see the status table in `README.md`. Version 0.5 records what an
-independent review of section A changed; the rows it changed are marked.
+**Implementation status (sections A and B, gateway and assistant):** the
+interfaces of sections 1 to 5 exist in `src/tacticlens_ai/` (`auth`, `usage`,
+`tools`, `gateway`, `assistant`, `api`), with the stand-ins named there, and are
+covered by unit tests that run without a network and without an API key. No
+call to a real model has been made yet. Everything about evaluation, monitoring
+and deployment is still a plan; see the status table in `README.md`. Version
+0.6 replaces the drafts of sections 3 and 5 by what was built: the model can no
+longer name a match or a team in a tool call, the number check is written out
+with its limits, the setting of the metrics provider is called
+`TACTICLENS_METRICS_PROVIDER`, and the error table has four more rows.
 
 This repository contains only the AI platform layer (LLM gateway, analyst
 assistant, evaluation, observability). Authentication, the database schema, the
@@ -30,7 +33,7 @@ when this was written, so the numbers must be re-checked against them.
 |---|---|---|---|
 | 1 | Authentication | Zeynep (WBS-1.2, WBS-1.3) | Static development tokens |
 | 2 | Usage records and quotas | Zeynep (WBS-1.1, WBS-10.1) | SQLite store |
-| 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2), served through the metrics API (WBS-3.3, Zeynep) | Fake provider with fixed sample data |
+| 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2), served through the metrics API (WBS-3.3, Zeynep) | `FakeMetricsProvider` with fixed sample data |
 | 4 | Gateway for other LLM features | Zeynep (WBS-7.1) | None needed |
 | 5 | Assistant HTTP API | Mert (WBS-6.3) | None needed |
 | 6 | Tests and CI | Mehmet (WBS-11.1, 11.3, 11.4) | None needed |
@@ -99,8 +102,8 @@ problem and never the content: text that is not JSON, the same token twice, an
 empty user or team ID, or a token that an HTTP header cannot carry (empty, with
 a space, or with a character outside printable ASCII). The HTTP dependency
 `require_auth` answers a missing, malformed or unknown token with HTTP 401
-before the route runs. The team and role checks (HTTP 403) come with the
-assistant endpoint in section B, which is also where the provider is attached
+before the route runs. The team and role checks (HTTP 403) are made by the
+assistant (section 5), and `tacticlens_ai.main.create_app` attaches the provider
 to the application.
 
 Open questions for Zeynep:
@@ -270,9 +273,9 @@ first model call, and the estimate is held until the request has ended.
   and a spend limit in the provider's console as the last line.
 - What bounds the damage of a wrong estimate: the output limit of a call
   (`max_output_tokens`), the input limit (`max_input_chars`) and the limit of
-  three model calls per question in the assistant. The gateway does not limit
-  the number of model calls under one admission; the assistant has to
-  (section B).
+  three model calls per question and model in the assistant. The gateway does
+  not limit the number of model calls under one admission; the assistant does
+  (`max_model_calls` in `config/assistant.toml`, at most three).
 - UC-14 step 5: the limit is read inside the same step that admits the request,
   so a changed quota applies from the next request of that team on.
 - A request to the local model is estimated at zero and is always admitted. A
@@ -323,7 +326,8 @@ Project Plan, the backend tool functions (WBS-6.1, Zeynep) implement the
 Pydantic tool schemas agreed in the assistant work item (WBS-6.2, Sinan), and
 the assistant is built against stub tools until the real ones exist. The AI
 layer therefore proposes the schemas, and the backend owns the functions behind
-them.
+them. The schemas are implemented in `tacticlens_ai.tools.schemas`, the
+interface in `tacticlens_ai.tools.base`.
 
 ```python
 class MetricsProvider(Protocol):
@@ -338,83 +342,184 @@ class MetricsProvider(Protocol):
     ) -> CompareTeamsOutput: ...
 ```
 
-| Tool | Returns |
-|---|---|
-| `team_metrics` | Possession, passing accuracy, PPDA and field tilt of one team in one match |
-| `shots` | Shots and xG of one team in one match |
-| `player_summary` | Summary statistics of one player in one match |
-| `compare_teams` | The same metrics for both teams of one match, with the differences |
+| Tool | Input, besides `match_id` and `team_id` | Statistic IDs of the stand-in |
+|---|---|---|
+| `team_metrics` | `team`: `"own"` or `"opponent"` | `possession`, `passing_accuracy`, `ppda`, `field_tilt` |
+| `shots` | `team`: `"own"` or `"opponent"` | `shots`, `shots_on_target`, `goals`, `xg` |
+| `player_summary` | `player`: a name or a part of one, 1 to 80 characters | `minutes`, `passes`, `progressive_passes`, `shots`, `goals`, `xg` (FR-12) |
+| `compare_teams` | none | every statistic of the first two tools for both teams, and `<id>_diff` for each |
 
-The field lists of the four input and output schemas are written together with
-the assistant (section B) and added here in the same change. Until then the
-table above and the rules below are the whole proposal.
+**What the model can and cannot say in a tool call.** Every input schema has
+the fields `match_id` and `team_id` (the team whose library holds the match).
+The assistant fills them in from the request. The tool definitions that the
+model sees do not contain them, and a call of the model that carries one of
+them is not run. The model therefore cannot name a match or a team at all; it
+only chooses `"own"` (the team of `team_id`: we, us, our team) or `"opponent"`
+(the other team of the match), or names a player. This replaces the earlier
+proposal ("the model names a match and the code refuses any other"), and it is
+the proposed answer to open question 4 below. A call of an unknown tool, with
+arguments that are not a JSON object, or with arguments that do not fit the
+schema is not run either; the model gets an error result that repeats nothing
+it sent.
+
+Every output has the same envelope:
+
+```python
+class Stat(BaseModel):
+    id: str  # stable identifier, e.g. "ppda"; at most 64 characters
+    name: str  # display name, e.g. "PPDA"; at most 200 characters
+    value: int | float  # no text, no true/false, no NaN or infinity
+    unit: str = ""  # "%", or empty; at most 16 characters
+    match_id: str  # has to be the match of the call
+    team: str | None = None  # display name, at most 80 characters
+    player: str | None = None  # display name, at most 80 characters
+
+
+class ToolOutput(BaseModel):
+    found: bool
+    reason: str | None = None  # when found is False; at most 300 characters
+    stats: tuple[Stat, ...] = ()
+```
+
+`found = True` needs at least one statistic and has no reason; `found = False`
+needs a reason and has no statistics. Every text field is a single line:
+control characters and line breaks are refused. The texts reach the model, so
+they are kept short.
 
 Rules that every implementation has to follow:
 
 - Every tool call carries the caller (`ctx`), because UC-11 step 3 says that
   the tools run with the permissions of the user. The provider must not return
   data that this user may not see (FR-04, NFR-02).
-- `check_access(match_id, team_id, ctx)` answers whether the match is in the
-  library of that team and visible to this user. The assistant calls it before
-  any model call.
-- The assistant runs a tool call only for the `match_id` of the request. If the
-  model asks for another match, the call is not run and the model gets an error
-  result. This will be enforced in code and will not depend on the prompt.
-- Every output has the same envelope:
-
-  ```python
-  class Stat(BaseModel):
-      id: str  # stable identifier, e.g. "ppda"
-      name: str  # display name, e.g. "PPDA"
-      value: int | float
-      unit: str  # "%", "" ...
-      match_id: str
-      team: str | None = None
-      player: str | None = None
-
-
-  class ToolOutput(BaseModel):
-      found: bool
-      reason: str | None = None  # set when found is False
-      stats: list[Stat] = []
-  ```
-
+- `check_access(match_id, team_id, ctx)` answers `True` or `False`: is the
+  match in the library of that team and visible to this user? The assistant
+  calls it before any model call. `False` is the answer for a match of another
+  team and for a match that does not exist; the assistant answers both with the
+  same HTTP 403.
+- A provider that fails is not a provider without data. An exception, a result
+  that is not the agreed output type, a statistic of another match than the one
+  asked for, an answer of `check_access` that is not a boolean, and no answer
+  within the time limit (10 seconds for the tools of one step, configurable)
+  all end the request with HTTP 503 `metrics_unavailable`. They are never
+  turned into "no data", and the model is not asked again.
 - A count is an `int` and stays one (12 shots, not 12.0). Other values are
   returned in the unit and rounding the user will see (54.3 for 54.3 %, not
-  0.543). The assistant will check in code that every number in an answer
-  appears in the tool results of that answer, so a provider that returns a
-  different representation makes correct answers fail that check. The exact
-  comparison rule (for example whether 54.3 and 54.30 are the same number) is
-  defined with the assistant in section B and added here in the same change.
-- The model does not calculate. A difference between two teams is returned by
-  `compare_teams` as its own statistic: the ID is `<metric>_diff`, the value is
-  the first team minus the second team, and the display name spells out the
-  direction (for example "PPDA difference (Team A minus Team B)"). "First" and
-  "second" mean the order of the two teams in the tool input *(proposal; the
-  field names are fixed in section B)*.
+  0.543 and not 54.29999923706055). The values are compared exactly, see "The
+  number check" below; a provider that returns a different representation makes
+  correct answers fail.
+- The model does not calculate. A difference between the two teams is returned
+  by `compare_teams` as its own statistic: the ID is `<metric>_diff`, the value
+  is the own team minus the opponent, and the display name spells out the
+  direction, for example "PPDA difference (Kartal SK minus Yıldız FK)".
 - When there is no data, the output has `found = False` and a short `reason`.
-  It is not an exception and it is not a list of zeros (FR-26, UC-11 A2).
+  It is not an exception and it is not a list of zeros (FR-26, UC-11 A2). The
+  reason should contain no digits: the model tends to repeat it, and a digit
+  that is not a statistic value makes the answer fail the number check.
 - Text fields are data. Nothing in a tool result is treated as an instruction
-  (NFR-03).
+  (NFR-03): a tool result is sent to the model as one JSON document in a `tool`
+  message and nowhere else, and the system prompt and the tool definitions are
+  the same for every request. The match ID of a statistic is not sent to the
+  model; it is kept for the answer (`used_stats`).
 
-Switching from the fake provider to the real one is one configuration value,
-for example `METRICS_PROVIDER=tacticlens_backend.assistant_tools:BackendMetricsProvider`.
+### The number check
 
-Planned stand-in: `FakeMetricsProvider` with fixed sample data in a fixture
-file.
+Requirement: "An answer is grounded when every number in the answer appears in
+the tool results of that answer" (notes on FR-24, FR-39, NFR-13). The check is
+code (`tacticlens_ai.assistant.grounding`), it runs on every answer before the
+answer is returned, and no prompt, question or tool result can switch it off.
+Its rule:
+
+1. The answer is cleaned before it is checked and before it is shown: invisible
+   format characters are removed (zero-width space, soft hyphen, direction
+   overrides). The user reads the text that was checked. The answer is plain
+   text; a client must not render it as Markdown or HTML.
+2. A name from the tool results that contains digits may be written ("Kartal
+   1923", "U19"). Only a text shaped like a name counts: at most 40 characters,
+   with a letter, at most two groups of at most four digits, no decimal number
+   and none of the characters `% = : ; ( ) [ ] { } < >`. Its digits are let
+   through only together with a neighbouring word of the name, so "Kartal 1923"
+   passes for the team "Kartal 1923 SK" and a bare "1923" does not.
+3. A number is a run of the digits 0 to 9, with one "." or "," and more digits
+   when they follow directly; ".5" is 0.5. A sign or a percent sign is not part
+   of it. "," between digits is a decimal point (Turkish "54,3"); there are no
+   thousands separators.
+4. Never grounded, whatever the tool results hold: a numeral that is not one of
+   the digits 0 to 9 (a superscript, a fraction, a circled or full-width
+   digit); a number that touches a letter ("2nd", "U19", "12k", "90min"); three
+   or more numbers joined by hyphens ("4-4-2"); digit groups joined by a
+   character that looks like a separator ("12'000", "54·3"); a number with a
+   needless leading zero ("007").
+5. The sources are the `value` fields of the statistics in the tool results of
+   this answer, from results with `found = True`. Nothing else is a source: not
+   the question, not an identifier, not the reason of a result without data,
+   not any other text of a tool result.
+6. A number has a source when it equals the absolute value of a source value as
+   a number (54.30 is 54.3; 3.6 has the source -3.6) and has no more decimals
+   than that value, or two ("12.000" is not 12). There is no rounding and no
+   arithmetic: "about 54" is not grounded by 54.3.
+
+An answer whose numbers all have a source is returned. Otherwise the model is
+asked once to write the answer again without the unsupported numbers; if the
+second answer fails too, or no model call is left, the request ends with HTTP
+502 `ungrounded_answer` and nothing the model wrote is returned.
+
+What the check knowingly does not do. These are limits of any check that
+compares numbers with a set of values, and they are the reason why the system
+prompt and the evaluation set (section C) exist:
+
+- It does not read numbers written as words ("three shots", "üç şut", "half").
+- It does not know what a number is said about: a value of another statistic,
+  of the other team, or a whole-match value given for one half passes when the
+  value itself is in the tool results. Small integers are in almost every
+  result, so a score or a count can pass by coincidence.
+- It does not check the sign or the direction of a difference, the unit, or a
+  word after the number that changes it ("3 times as many").
+- It does not check statements without numbers ("you dominated the match").
+
+Its strictness has a price: a correct answer can fail. Known cases are a number
+in the question that the answer repeats, an ordinal or a minute written in
+digits ("2. yarı", "after minute 60"), a rounded value, a value the model
+calculated itself, "90min" without a space, and a count of 1000 or more written
+with a separator. The system prompt tells the model to avoid each of them. How
+often a real model still fails is not measured yet; that needs real model calls
+(section C).
+
+### Configuration and stand-in
+
+Switching from the stand-in to the real provider is one configuration value:
+
+```
+TACTICLENS_METRICS_PROVIDER=tacticlens_backend.assistant_tools:BackendMetricsProvider
+```
+
+The value is `module:Class`. The class is created without arguments when the
+service starts, and a value that cannot work (module not importable, no such
+class, a method of the interface missing) stops the start with a message that
+names the setting.
+
+Stand-in (implemented): `tacticlens_ai.tools.fake:FakeMetricsProvider`, the
+default. It reads fixed sample data from
+`src/tacticlens_ai/tools/fixtures/matches.json`: match `m-001` with all
+statistics and five players, `m-002` without shot data and without players,
+`m-003` whose team and player names carry instructions (for the injection
+tests), all three in the library of team `t-01`, and `m-900` in the library of
+team `t-02`. A player is found by full name or by a part of the name that fits
+exactly one player; the comparison ignores case and the marks of Turkish
+letters.
 
 Not covered by the four tools that the owner of this repository listed. Both
 points are open decisions of the owner:
 
 - Metrics per period of a match. In scenario SC-07 the coach asks about "the
   second half", and the assistant answers with values "after minute 60" from a
-  tool for "shots by period". The four tools have no period parameter. Intended
-  behaviour: the assistant says that it has no data per period (`no_data`).
-  How it recognises such a question is defined in section B; this contract
-  does not solve it. The risk to test for: a whole-match number given as the
-  answer to a question about one half would pass the number check.
-- Progressive passes. FR-10 lists them among the metrics and UC-06 step 3 shows
-  them, but the owner's tool list does not contain them.
+  tool for "shots by period". The four tools have no period parameter and
+  return whole-match values only. Behaviour now: the system prompt tells the
+  model to say that only whole-match values exist. The number check cannot see
+  a whole-match value that is given as the value of one half (see its limits
+  above), so this case is a test case of the evaluation set.
+- Progressive passes of a team. FR-10 lists them among the team metrics and
+  UC-06 step 3 shows them, but the owner's list for the team tool does not
+  contain them. `player_summary` returns them per player (FR-12).
 
 Open questions for Zeynep and Asaf:
 
@@ -424,11 +529,16 @@ Open questions for Zeynep and Asaf:
 2. The notes below FR-10 to FR-13 define the metrics. Still open: the rounding
    and the unit as the UI shows them (54.3 % or 54 %), because the number check
    compares against exactly that representation.
-3. Format of match, team and player IDs. Are `Stat.team` and `Stat.player` IDs
-   or display names?
-4. How does a tool call name a team and a player: by ID, by name, or by
-   "home"/"away"? And how does the assistant learn which of the two teams of a
-   match is the user's own team, so that "our PPDA" can be answered?
+3. Format of match, team and player IDs. This proposal: `Stat.team` and
+   `Stat.player` are display names, because the model writes them into the
+   answer.
+4. How does a tool call name a team and a player? This proposal: `"own"` or
+   `"opponent"` for a team, because the request already names the team that
+   asks, and a name or a part of one for a player. Can the backend resolve both
+   that way?
+5. Do team, player or statistic names contain digits ("Kartal 1923", "U19")?
+   Rule 2 of the number check handles names of that shape; a name that carries
+   a decimal number or a bracket makes every answer that repeats it fail.
 
 ## 4. Gateway for other LLM features (offered to: Zeynep)
 
@@ -575,7 +685,8 @@ Open questions for Zeynep:
 
 ## 5. Assistant HTTP API (offered to: Mert)
 
-Draft; the final shape is fixed when the assistant is implemented (section B).
+Implemented in `tacticlens_ai.api.assistant`; the running service describes it
+at `/docs` and `/openapi.json`.
 
 ```http
 POST /assistant/ask
@@ -585,14 +696,21 @@ Content-Type: application/json
 {"team_id": "t-01", "match_id": "m-001", "question": "What was our PPDA in this match?"}
 ```
 
+All three fields are required and no other field is accepted. The user comes
+from the token, never from the body. The question has at most 2000 characters
+and the whole body at most 16384 bytes (both configurable in
+`config/assistant.toml`).
+
 Response, HTTP 200:
 
 ```json
 {
-  "answer": "…",
+  "request_id": "0b6f…",
+  "answer": "Kartal SK pressed intensively: a PPDA of 9.8.",
   "status": "answered",
   "used_stats": [
-    {"id": "ppda", "name": "PPDA", "value": 9.8, "unit": "", "match_id": "m-001", "team": "…"}
+    {"id": "ppda", "name": "PPDA", "value": 9.8, "unit": "", "match_id": "m-001",
+     "team": "Kartal SK", "player": null}
   ],
   "used_tools": ["team_metrics"],
   "model": "claude-sonnet-5-6",
@@ -601,20 +719,34 @@ Response, HTTP 200:
 ```
 
 - `status` is one of:
-  - `answered`: the answer is based on tool results;
-  - `no_data`: the tools were called and the data does not exist; the answer
-    says which data are missing (FR-26, UC-11 A2);
-  - `refused`: the question is not about the match data, or the model answered
-    without calling a tool. No statistics are shown (FR-26).
+  - `answered`: at least one tool returned data, and every number of the answer
+    is a value of the tool results (section 3, "The number check");
+  - `no_data`: the tools were called and none of them has data; the answer says
+    what is missing and contains no number (FR-26, UC-11 A2);
+  - `refused`: there is no answer from tool results. The model answered without
+    calling a tool (also for a question that is not about the match), its answer
+    was cut off, blocked or empty, or it did not finish within three model
+    calls. `answer` is then the fixed text "I cannot answer this question from
+    the statistics of this match." and never anything the model wrote. A client
+    can show its own text for this status, in its own language.
 
   All three are HTTP 200 *(proposal)*; the requirements name no status code for
   them.
-- `used_stats` gives name, value and match for every statistic the answer is
-  based on (FR-25). It is empty for `no_data` and `refused`.
-- `used_tools` lists the tools that were actually called for this answer. It
-  can be non-empty for `no_data` and is empty for `refused`.
-- `fallback_used` is true when the local model wrote the answer; the UI should
-  mark such answers (UC-11 A1).
+- `answer` is plain text. Do not render it as Markdown or HTML: the number
+  check reads it as plain text.
+- `used_stats` gives name, value and match of the statistics the answer is
+  based on (FR-25): the statistics whose values the answer states. When the
+  answer states no number, it lists every statistic the tools returned. It is
+  empty for `no_data` and `refused`. Two statistics with the same value are
+  both listed, because the check knows values and not meanings.
+- `used_tools` lists the tools that were run for this answer, each once, in the
+  order of the first call. It can be non-empty for `no_data` and is empty for
+  `refused`.
+- `model` is the model that wrote the answer; `fallback_used` is true when that
+  was the local model, and the UI should mark such answers (UC-11 A1). When
+  Claude cannot answer, the question starts again on the local model, which
+  calls the tools itself.
+- `request_id` is the ID of this question in the usage records (section 2).
 - The API is stateless *(proposal)*: one request, one answer, no conversation
   ID. The chat page keeps the conversation of the current session (FR-27). A
   follow-up question (UC-11 step 7) is answered without the earlier questions,
@@ -622,9 +754,12 @@ Response, HTTP 200:
   in the scope the owner gave this repository.
 - `match_id` is required: in FR-27 and in UC-11 the user chooses a match before
   asking.
-- A question about a part of a match (for example "in the second half") is
-  meant to get `no_data`, because the tools return whole-match data only. See
-  "Not covered" in section 3; this is not solved yet.
+- Only a coach or an analyst of the team may ask (UC-11). An administrator
+  without one of these roles in the team may not *(proposal; the roles are a
+  list in `config/assistant.toml`)*.
+- One question makes at most three model calls on Claude and, after a failure
+  of Claude, at most three on the local model. How long that takes with the
+  real models is not measured yet.
 
 Errors use one envelope:
 
@@ -632,46 +767,57 @@ Errors use one envelope:
 {"error": {"code": "quota_exceeded", "message": "…"}}
 ```
 
+`code` is stable; `message` is for people and may change.
+
 | HTTP | `code` | When |
 |---|---|---|
+| 400 | `bad_request` | The `Content-Length` header is not a number |
 | 401 | `invalid_credentials` | Missing or invalid token; the response has `WWW-Authenticate: Bearer` |
 | 402 | `quota_exceeded` | The team's monthly quota is used up *(status code is a proposal)* |
 | 403 | `forbidden` | Not a member of the team; role may not use the assistant; or the match is not in the team's library |
-| 413 | `input_too_large` | Question longer than the limit |
-| 422 | `invalid_request` | Body is not valid JSON, or a field is missing or has the wrong type |
+| 413 | `request_too_large` | The body is larger than the limit; it is not read to its end |
+| 413 | `input_too_large` | The question is longer than the limit |
+| 415 | `unsupported_media_type` | The body is not sent as `application/json` |
+| 422 | `invalid_request` | The body is not valid JSON, or a field is missing, unknown or of the wrong type; the message names the field and never repeats its value |
 | 500 | `internal_error` | Unexpected failure; the message carries no internal details |
 | 502 | `provider_rejected` | The model provider rejected the request itself |
-| 502 | `ungrounded_answer` | The answer contained a number without a source, twice |
-| 503 | `all_models_failed` | No model produced an answer: the requested model failed, and the local model failed too or rejected the request |
+| 502 | `ungrounded_answer` | The answer contained a number without a source, also at the second try; nothing of it is returned |
+| 503 | `all_models_failed` | No model produced an answer: Claude failed, and the local model failed too |
+| 503 | `metrics_unavailable` | The metrics provider failed or did not answer in time (section 3) |
 
+- The checks run in this order, and each one ends the request: token (401),
+  content type (415), body size (413), JSON and schema (422), membership and
+  role (403), question length (413), match in the library (403), quota (402).
+  No model and no tool is called before all of them have passed.
+- The token is checked before the body is read: a request without a valid token
+  gets 401 whatever its body is.
 - A match of another team gets 403, as in UC-06 E2. A match that does not exist
-  gets the same 403, so that the API does not reveal which match IDs exist.
-  The requirements never use 404.
-- One more case gets a row here when section B defines it *(proposal)*: the
-  metrics provider fails (an exception, not `found = False`). Until then a
-  client should treat any other 5xx as "no answer".
+  gets the same 403 with the same message, so that the API does not reveal
+  which match IDs exist. The requirements never use 404.
 - An unknown path is HTTP 404 with the code `not_found`. That is about paths
   only; a match is never answered with 404.
-- Known limit, to be closed with the endpoint in section B: the web framework
-  reads and parses the request body before the token is checked. A request
-  without a valid token whose body is not valid JSON is therefore answered with
-  422 `invalid_request` (or 400 `http_error` for a body the parser gives up on)
-  and not with 401. The route does not run and no model is called. The body
-  size is not limited yet either; section B adds a limit and a test for both.
-- The rows for 401, 402, 413, 422, 500, 502 `provider_rejected` and 503 are
-  implemented as error handlers and tested (section A). The endpoint itself
-  and the rows for 403 and `ungrounded_answer` come with section B.
+- A client should treat `ungrounded_answer` as "ask again": the model gave no
+  answer that its data support. It is not shown as an answer.
 
-Streaming over Server-Sent Events is planned as an option that is switched off
-by default. If it is enabled, the event names will be added here first.
+Streaming over Server-Sent Events is not offered. The assistant can already
+produce its work as events (`AssistantService.events`: one event per tool that
+was run, one when the question starts again on the local model, and the checked
+answer as the last one), so an SSE endpoint can be added without changing the
+assistant. No text of the model can be an event before it has passed the number
+check, so such a stream shows progress and then the whole answer, not the answer
+word by word. If the endpoint is added, the event names are written here first.
 
 Open questions for Mert:
 
 1. Is `match_id` always known to the chat page, as FR-27 implies?
-2. How should `no_data`, `refused` and fallback answers look in the UI?
+2. How should `no_data`, `refused`, `ungrounded_answer` and fallback answers
+   look in the UI? Should the fixed text for `refused` come from the UI, in
+   the language of the user?
 3. Does the UI need a separate 404 for a match that does not exist?
 4. Does the browser call the AI layer directly (then it needs CORS settings and
    its own public address), or through the backend or a reverse proxy?
+5. Is progress while the assistant works needed (then the SSE endpoint is
+   added), or is one answer after some seconds enough?
 
 ## 6. Tests and CI (shared with: Mehmet)
 
@@ -699,8 +845,8 @@ below hold in both cases:
   generated from a real test run. Both can be used as input for the team's
   Software Test Report.
 - Tests of the backend tool functions (WBS-6.1) and the assistant tests
-  (WBS-11.3) need the field lists of the tool schemas. Those arrive with
-  section B (see section 3).
+  (WBS-11.3) need the field lists of the tool schemas. They are in section 3
+  and in `tacticlens_ai.tools.schemas`.
 - Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see

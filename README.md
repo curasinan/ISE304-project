@@ -7,7 +7,7 @@ repository holds one part of it: the AI platform layer.
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
 | A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Not yet run against a real model, and not yet reviewed by a teammate |
-| B Analyst assistant | Answers questions only from tool results and checks every number against them | Not started |
+| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Not yet run against a real model, and not yet reviewed by a teammate |
 | C Evaluation | promptfoo question sets with a pass threshold and a cost cap per run | Not started |
 | D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions | Not started |
 
@@ -45,8 +45,8 @@ The unit tests need no API key. The test setup in `conftest.py`:
 It does not cover code that reads `.env` another way, for example
 `dotenv_values()` or the `env_file` setting of pydantic-settings. The
 application settings (`tacticlens_ai.settings.Settings`) read `.env` through
-that setting, so every test builds them with `_env_file=None`. The gateway unit
-tests also block network connections: a test that tries to open one fails.
+that setting, so every test builds them with `_env_file=None`. Every test also
+runs with network connections blocked: a test that tries to open one fails.
 
 ## Secrets
 
@@ -95,8 +95,51 @@ result = await gateway.complete(
 
 The local model needs [Ollama](https://ollama.com/) with `llama3.1:8b`. Without
 it the fallback fails and the caller gets an error and no answer; the log then
-carries an error record with `alert = "provider_model_missing"`. There is no
-HTTP endpoint yet; `POST /assistant/ask` arrives with section B.
+carries an error record with `alert = "provider_model_missing"`.
+
+## Analyst assistant
+
+A coach or an analyst asks one question about one match of their team. Start
+the service and ask:
+
+```bash
+uv run uvicorn --factory tacticlens_ai.main:create_app
+```
+
+```bash
+curl -s localhost:8000/assistant/ask -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{"team_id": "t-01", "match_id": "m-001", "question": "How intensively did we press?"}'
+```
+
+The token is one of the development tokens in `DEV_AUTH_TOKENS`
+([docs/contracts.md](docs/contracts.md), section 1); without that setting every
+request gets HTTP 401. A real answer needs a model: `ANTHROPIC_API_KEY` for
+Claude (a paid call), or the local model. Without both, the request ends with
+HTTP 503. The running service describes its API at `/docs`.
+
+How a question is answered:
+
+1. The token, the role (coach or analyst of the team), the length of the
+   question, the match (it has to be in the library of the team) and the quota
+   of the team are checked. No model is called before all of them have passed.
+2. The model gets the question and four tools: `team_metrics`, `shots`,
+   `player_summary` and `compare_teams`. It cannot name a match or a team: the
+   tools always run for the match and the team of the request. Match statistics
+   come from a `MetricsProvider`; the default one returns fixed sample data
+   (`m-001` to `m-003` for team `t-01`). The real one is one setting:
+   `TACTICLENS_METRICS_PROVIDER=module:Class`.
+3. The answer is checked in code: every number in it has to be a value of the
+   tool results of this answer. An answer with any other number is not
+   returned; the model is asked once to write it again, and after that the
+   request ends with HTTP 502. An answer that was written without a tool result
+   is replaced by a fixed "cannot answer" text.
+4. When Claude cannot answer, the question starts again on the local model and
+   the answer is marked with `fallback_used`.
+
+The rule of the number check, its known limits, the answer schema and the error
+codes are in [docs/contracts.md](docs/contracts.md), sections 3 and 5. The
+limits of one question (three model calls per model, eight tool calls per step,
+ten seconds for the tools) and the system prompt are in `config/assistant.toml`
+and `config/prompts/assistant_system.md`.
 
 ## Test report
 
@@ -133,11 +176,15 @@ through its name (`test_gw01_...` belongs to `GW-01`).
 ```text
 conftest.py          test setup for the whole repository (environment guard)
 config/models.toml   models, prices, time limits, retries, quotas
+config/assistant.toml  model, limits and roles of the assistant; prompts/ holds its system prompt
 src/tacticlens_ai/   the package
+  main.py            the HTTP service (create_app)
+  api/               POST /assistant/ask, bearer token check, the HTTP error envelope
+  assistant/         one question: checks, tool loop, number check (grounding.py), answer schema
+  tools/             tool schemas, the MetricsProvider interface, a stand-in with sample data
   gateway/           the single entry point to the models; client.py is the only LiteLLM import
   usage/             usage records and quotas: interface and SQLite implementation
   auth/              authentication interface and a development stand-in
-  api/               bearer token check and the HTTP error envelope
   settings.py        settings from the environment or .env
 tests/               unit tests, scenario catalog, test helpers
 scripts/             gen_test_results.py

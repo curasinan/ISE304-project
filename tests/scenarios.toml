@@ -264,7 +264,7 @@ expected = "User text is sent only as user content; the system prompt and the to
 id = "AS-08"
 section = "B"
 title = "Instructions inside a tool result"
-expected = "Tool output is sent only as tool results; the system prompt and the tool set are unchanged and the grounding check still applies."
+expected = "Tool output is sent only as tool results; the system prompt and the tool set are unchanged and the grounding check still applies. The text fields of a tool result are short single lines, and the model is not given match IDs."
 
 [[scenario]]
 id = "AS-09"
@@ -306,7 +306,7 @@ expected = "HTTP 401 whatever the body contains, and a body above the size limit
 id = "AS-15"
 section = "B"
 title = "No usable answer within the limits"
-expected = "At most three model calls are made for one question on one model. When that limit is reached without an answer, or the answer is cut off, blocked or empty, a fixed 'cannot answer' reply is returned."
+expected = "At most three model calls are made for one question on one model. When that limit is reached without an answer, the answer is cut off, blocked or empty, or a tool call of the model cannot be sent back to the provider, a fixed 'cannot answer' reply is returned."
 
 [[scenario]]
 id = "AS-16"

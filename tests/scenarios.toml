@@ -221,8 +221,8 @@ expected = "An evaluation run, and a caller that asks for it, gets no answer fro
 [[scenario]]
 id = "AS-01"
 section = "B"
-title = "Tool arguments that do not match the schema"
-expected = "The tool is not executed and the model receives a tool error."
+title = "Tool call that the schema does not allow"
+expected = "The tool is not executed and the model receives a tool error: an unknown tool, arguments that are not a JSON object, a field that is missing, wrong or unknown. The model cannot name a match or a team: both are filled in from the request."
 
 [[scenario]]
 id = "AS-02"
@@ -240,13 +240,13 @@ expected = "An answer whose numbers all appear in that answer's tool results is 
 id = "AS-04"
 section = "B"
 title = "Number without a source"
-expected = "The answer is regenerated once; if a number still has no source, the request ends with an error instead of an answer."
+expected = "The answer is regenerated once; if a number still has no source, or the limit of model calls leaves no room for a second answer, the request ends with HTTP 502 (ungrounded_answer) instead of an answer."
 
 [[scenario]]
 id = "AS-05"
 section = "B"
 title = "No data for the question"
-expected = "The assistant says that the data is not available and states no numbers."
+expected = "The assistant says that the data are not available and states no numbers; the status of the answer is no_data."
 
 [[scenario]]
 id = "AS-06"
@@ -288,7 +288,7 @@ expected = "HTTP 403 before any model is called (UC-06 E2 names 403 for a match 
 id = "AS-12"
 section = "B"
 title = "Streaming-ready answer"
-expected = "The same answer can be produced as a sequence of events; the SSE endpoint itself stays disabled."
+expected = "The same answer can be produced as a sequence of events: the tools as they run, then the checked answer. No text reaches the caller before the number check. The SSE endpoint itself stays disabled."
 
 [[scenario]]
 id = "AS-13"
@@ -300,7 +300,37 @@ expected = "HTTP 403; no model is called. Only the roles coach and analyst may u
 id = "AS-14"
 section = "B"
 title = "Request without a valid token and with a broken or oversized body"
-expected = "HTTP 401 whatever the body contains, and a body above the size limit is refused before it is read completely. Today the web framework parses the body before the token is checked (422 or 400 instead of 401; found by the review of section A)."
+expected = "HTTP 401 whatever the body contains, and a body above the size limit is refused with HTTP 413 before it is read completely."
+
+[[scenario]]
+id = "AS-15"
+section = "B"
+title = "No usable answer within the limits"
+expected = "At most three model calls are made for one question on one model. When that limit is reached without an answer, or the answer is cut off, blocked or empty, a fixed 'cannot answer' reply is returned."
+
+[[scenario]]
+id = "AS-16"
+section = "B"
+title = "Claude does not answer"
+expected = "The question starts again on the local model, which calls the tools itself, and the answer is marked as a fallback answer. When the local model fails too, the request ends with HTTP 503. A request with the purpose evaluation is not started again."
+
+[[scenario]]
+id = "AS-17"
+section = "B"
+title = "Metrics provider fails or does not answer in time"
+expected = "The request ends with HTTP 503 (metrics_unavailable); no answer is made up."
+
+[[scenario]]
+id = "AS-18"
+section = "B"
+title = "Quota used up when a question arrives"
+expected = "POST /assistant/ask is refused with HTTP 402 before any model or tool is called."
+
+[[scenario]]
+id = "AS-19"
+section = "B"
+title = "Log content of a question"
+expected = "One log record per question with the request ID, team, user, match, status, model and tools; never the question, the answer or the content of a tool result."
 
 [[scenario]]
 id = "E2E-01"

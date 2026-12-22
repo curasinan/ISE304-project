@@ -22,12 +22,9 @@ def _decimal_from_string(value: Any) -> Decimal:
     if not isinstance(value, str):
         raise ValueError('an amount of money has to be written as a string, for example "2.00"')
     try:
-        amount = Decimal(value)
+        return Decimal(value)  # pydantic refuses NaN and infinity for a Decimal field
     except InvalidOperation:
         raise ValueError(f"{value!r} is not a decimal number") from None
-    if not amount.is_finite():
-        raise ValueError(f"{value!r} is not a finite number")
-    return amount
 
 
 Money = Annotated[Decimal, BeforeValidator(_decimal_from_string), Field(ge=0)]

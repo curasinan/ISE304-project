@@ -32,6 +32,7 @@ class Provider:
     def __init__(self) -> None:
         self.mock: dict[str, Any] = {"mock_response": "PPDA was 9.4."}
         self.seen: list[dict[str, Any]] = []
+        self.closed = 0  # LiteLLM streams that the adapter closed
 
 
 @pytest.fixture
@@ -41,7 +42,16 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Provider:
 
     async def acompletion(**kwargs: Any) -> Any:
         provider.seen.append(kwargs)
-        return await real_acompletion(**kwargs, **provider.mock)
+        response = await real_acompletion(**kwargs, **provider.mock)
+        if kwargs.get("stream"):
+            real_close = response.aclose
+
+            async def aclose() -> None:
+                provider.closed += 1
+                await real_close()
+
+            response.aclose = aclose
+        return response
 
     monkeypatch.setattr(litellm, "acompletion", acompletion)
     return provider
@@ -447,3 +457,17 @@ async def test_gw14_a_stream_never_delivers_an_empty_piece(provider: Provider) -
 
     assert texts
     assert all(texts)
+
+
+async def test_gw14_the_librarys_stream_is_closed_when_the_caller_stops_reading(
+    provider: Provider,
+) -> None:
+    provider.mock = {"mock_response": "PPDA was 9.4 in this match."}
+
+    stream = make_client().stream(call())
+    await anext(stream)
+    assert provider.closed == 0
+    await stream.aclose()
+
+    # LiteLLM closes a stream by itself only when it was read to the end.
+    assert provider.closed == 1

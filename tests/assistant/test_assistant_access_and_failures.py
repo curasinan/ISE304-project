@@ -1,0 +1,442 @@
+"""Who may ask, and what happens when a model, the quota or the metrics provider fails.
+
+Scenarios AS-11, AS-13, AS-16, AS-17, AS-18 and AS-19.
+"""
+
+import logging
+
+import pytest
+from tacticlens_ai.assistant import Forbidden, UngroundedAnswer
+
+from support.assistant_factory import (
+    OWN_METRICS,
+    QUESTION,
+    SYSTEM_PROMPT,
+    ask,
+    asks_for,
+    assistant_config,
+    make_assistant,
+    rows,
+    says,
+)
+from support.fake_llm import CHEAP, LOCAL, PRIMARY, Fail
+from support.gateway_factory import ONE_REQUEST, in_flight
+from support.metrics import ANALYST, COACH, OUTSIDER, PLAYER, TEAM, Slow, SpyProvider
+from tacticlens_ai.auth import AuthContext, Membership
+from tacticlens_ai.gateway import AllModelsFailed, InputTooLarge, ProviderRejected, QuotaExceeded
+from tacticlens_ai.tools import MetricsUnavailable
+
+GROUNDED = "Kartal SK pressed intensively: a PPDA of 9.8 with 54.3 % possession."
+ANSWERS = [asks_for(OWN_METRICS), says(GROUNDED)]
+
+
+def nothing_was_called(rig) -> bool:
+    return rig.client.calls == [] and rig.provider.called("team_metrics") == []
+
+
+# --- AS-13 and AS-11: who may ask about which match -----------------------------------
+
+
+@pytest.mark.parametrize("ctx", [COACH, ANALYST])
+async def test_as13_a_coach_and_an_analyst_of_the_team_may_ask(ctx: AuthContext) -> None:
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+
+    answer = await ask(rig, ctx=ctx)
+
+    assert answer.status == "answered"
+    assert {r.user_id for r in await rows(rig)} == {ctx.user_id}
+
+
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        PLAYER,  # a member with the read-only role
+        OUTSIDER,  # a coach, but of another team
+        AuthContext(user_id="u-07"),  # no team at all
+        AuthContext(user_id="u-08", is_admin=True),  # UC-11 does not name the administrator
+        AuthContext(user_id="u-10", memberships=(Membership(team_id=TEAM, role="Coach"),)),
+        AuthContext(user_id="u-11", memberships=(Membership(team_id=TEAM, role="admin"),)),
+    ],
+)
+async def test_as13_nobody_else_may_ask_and_nothing_is_called_for_them(ctx: AuthContext) -> None:
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+
+    with pytest.raises(Forbidden):
+        await ask(rig, ctx=ctx)
+
+    assert nothing_was_called(rig)
+    assert rig.provider.calls == []  # not even the question whether the match exists
+    assert await rows(rig) == []
+
+
+async def test_as13_the_role_counts_for_the_team_of_the_request_only() -> None:
+    both = AuthContext(
+        user_id="u-05",
+        memberships=(
+            Membership(team_id="t-02", role="coach"),
+            Membership(team_id=TEAM, role="player"),
+        ),
+    )
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+
+    with pytest.raises(Forbidden):
+        await ask(rig, ctx=both)
+
+    assert nothing_was_called(rig)
+
+
+async def test_as13_the_roles_that_may_ask_are_a_configuration_value() -> None:
+    rig = make_assistant(
+        {PRIMARY: list(ANSWERS)}, config=assistant_config(allowed_roles=("coach",))
+    )
+
+    with pytest.raises(Forbidden):
+        await ask(rig, ctx=ANALYST)
+
+    assert nothing_was_called(rig)
+
+
+async def test_as11_a_match_outside_the_library_of_the_team_is_refused_before_any_model() -> None:
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=SpyProvider(access=False))
+
+    with pytest.raises(Forbidden) as refused:
+        await ask(rig, match_id="m-900")
+
+    assert rig.provider.calls == [("check_access", ("m-900", TEAM), COACH)]
+    assert nothing_was_called(rig)
+    assert await rows(rig) == []
+    assert await in_flight(rig.h) == 0
+    assert "m-900" not in str(refused.value)
+
+
+async def test_as11_the_refusal_does_not_say_whether_the_match_exists() -> None:
+    # The same exception text for a match of another team and for a match nobody has.
+    texts = set()
+    for match_id in ("m-900", "m-404"):
+        rig = make_assistant(provider=SpyProvider(access=False))
+        with pytest.raises(Forbidden) as refused:
+            await ask(rig, match_id=match_id)
+        texts.add(str(refused.value))
+
+    assert len(texts) == 1
+
+
+async def test_as11_the_three_refusals_say_which_rule_applied() -> None:
+    not_member = make_assistant()
+    wrong_role = make_assistant()
+    no_match = make_assistant(provider=SpyProvider(access=False))
+
+    with pytest.raises(Forbidden) as first:
+        await ask(not_member, ctx=OUTSIDER)
+    with pytest.raises(Forbidden) as second:
+        await ask(wrong_role, ctx=PLAYER)
+    with pytest.raises(Forbidden) as third:
+        await ask(no_match)
+
+    assert len({str(first.value), str(second.value), str(third.value)}) == 3
+    assert {first.value.code, second.value.code, third.value.code} == {"forbidden"}
+
+
+async def test_as11_a_question_that_is_too_long_is_refused_before_anything_is_called() -> None:
+    rig = make_assistant(config=assistant_config(max_question_chars=50))
+
+    with pytest.raises(InputTooLarge) as refused:
+        await ask(rig, "x" * 51)
+
+    assert (refused.value.limit_chars, refused.value.actual_chars) == (50, 51)
+    assert rig.provider.calls == []
+    assert rig.client.calls == []
+
+
+async def test_as11_a_question_of_exactly_the_allowed_length_is_answered() -> None:
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, config=assistant_config(max_question_chars=50))
+
+    answer = await ask(rig, "x" * 50)
+
+    assert answer.status == "answered"
+
+
+# --- AS-18: quota ---------------------------------------------------------------------
+
+
+async def test_as18_a_team_without_quota_left_gets_no_model_call_and_no_tool() -> None:
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+    await rig.h.store.set_quota(TEAM, ONE_REQUEST - 1, updated_by="test")
+
+    with pytest.raises(QuotaExceeded):
+        await ask(rig)
+
+    assert nothing_was_called(rig)
+
+
+async def test_as18_one_question_holds_one_share_of_the_quota_for_all_its_calls() -> None:
+    held: list[int] = []
+
+    class Watching(SpyProvider):
+        async def team_metrics(self, args, ctx):
+            held.append(await in_flight(rig.h))
+            return await super().team_metrics(args, ctx)
+
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=Watching())
+
+    await ask(rig)
+
+    assert held == [ONE_REQUEST]
+    assert await in_flight(rig.h) == 0
+
+
+# --- AS-16: Claude does not answer ----------------------------------------------------
+
+
+async def test_as16_the_question_starts_again_on_the_local_model() -> None:
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)})
+
+    answer = await ask(rig)
+
+    assert answer.status == "answered"
+    assert answer.fallback_used is True
+    assert answer.model == "llama3.1:8b"
+    assert answer.answer == GROUNDED
+    first_local = rig.calls(LOCAL)[0]
+    assert first_local.messages == [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": QUESTION},
+    ]
+    assert first_local.tools == rig.calls(PRIMARY)[0].tools
+
+
+async def test_as16_a_failure_in_the_middle_starts_the_whole_question_again() -> None:
+    # The local model never continues a conversation that Claude began: it gets the
+    # question from the start and calls the tools itself.
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: list(ANSWERS)})
+
+    answer = await ask(rig)
+
+    assert answer.fallback_used is True
+    assert [len(call.messages) for call in rig.calls(LOCAL)] == [2, 4]
+    assert len(rig.provider.called("team_metrics")) == 2
+    assert answer.used_tools == ["team_metrics"]
+
+
+async def test_as16_both_attempts_are_one_request_under_one_share_of_the_quota() -> None:
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)})
+
+    answer = await ask(rig)
+
+    recorded = await rows(rig)
+    assert {r.request_id for r in recorded} == {answer.request_id}
+    assert [(r.model, r.status) for r in recorded] == [
+        (PRIMARY, "timeout"),
+        (LOCAL, "ok"),
+        (LOCAL, "ok"),
+    ]
+    assert [r.attempt_no for r in recorded] == [1, 2, 3]
+    assert await in_flight(rig.h) == 0
+
+
+async def test_as16_when_the_local_model_fails_too_there_is_no_answer() -> None:
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: Fail("connection")})
+
+    with pytest.raises(AllModelsFailed):
+        await ask(rig)
+
+    assert await in_flight(rig.h) == 0
+
+
+async def test_as16_a_request_that_the_provider_rejects_is_not_sent_to_the_local_model() -> None:
+    rig = make_assistant({PRIMARY: Fail("bad_request"), LOCAL: list(ANSWERS)})
+
+    with pytest.raises(ProviderRejected):
+        await ask(rig)
+
+    assert rig.calls(LOCAL) == []
+
+
+async def test_as16_an_unsupported_answer_is_not_a_reason_to_ask_the_local_model() -> None:
+    rig = make_assistant(
+        {
+            PRIMARY: [asks_for(OWN_METRICS), says("PPDA 7.5."), says("PPDA 8.")],
+            LOCAL: list(ANSWERS),
+        }
+    )
+
+    with pytest.raises(UngroundedAnswer):
+        await ask(rig)
+
+    assert rig.calls(LOCAL) == []
+
+
+async def test_as16_an_evaluation_question_is_not_started_again() -> None:
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)})
+
+    with pytest.raises(AllModelsFailed):
+        await ask(rig, purpose="evaluation")
+
+    assert rig.calls(LOCAL) == []
+    assert {r.purpose for r in await rows(rig)} == {"evaluation"}
+
+
+async def test_as16_the_caller_can_name_another_model_for_a_question() -> None:
+    rig = make_assistant({CHEAP: list(ANSWERS)})
+
+    answer = await ask(rig, model="cheap", purpose="evaluation")
+
+    assert answer.model == "claude-haiku-5-5"
+    assert rig.calls(PRIMARY) == []
+    assert {r.model for r in await rows(rig)} == {CHEAP}
+
+
+async def test_as16_without_a_configured_local_model_the_failure_is_final() -> None:
+    rig = make_assistant(
+        {PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)},
+        config=assistant_config(fallback_model=None),
+    )
+
+    with pytest.raises(AllModelsFailed):
+        await ask(rig)
+
+    assert rig.calls(LOCAL) == []
+
+
+async def test_as16_the_gateway_never_switches_models_inside_a_conversation() -> None:
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: says("x")})
+
+    await ask(rig)
+
+    # Every call to the local model that exists is a restart with two messages; none
+    # carries the four messages of the conversation that Claude began.
+    assert all(len(call.messages) == 2 for call in rig.calls(LOCAL))
+
+
+async def test_as16_the_local_model_has_its_own_three_calls() -> None:
+    rig = make_assistant(
+        {
+            PRIMARY: [asks_for(OWN_METRICS), asks_for(OWN_METRICS), Fail("timeout")],
+            LOCAL: asks_for(OWN_METRICS),
+        }
+    )
+
+    answer = await ask(rig)
+
+    assert len(rig.calls(PRIMARY)) == 3
+    assert len(rig.calls(LOCAL)) == 3
+    assert answer.status == "refused"
+    assert answer.fallback_used is True
+
+
+# --- AS-17: the metrics provider fails ------------------------------------------------
+
+
+async def test_as17_a_failing_tool_ends_the_question_without_an_answer() -> None:
+    provider = SpyProvider(team_metrics_result=RuntimeError("database is gone"))
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=provider)
+
+    with pytest.raises(MetricsUnavailable):
+        await ask(rig)
+
+    assert len(rig.calls()) == 1  # the model is not asked again
+    assert await in_flight(rig.h) == 0
+
+
+async def test_as17_a_tool_that_does_not_answer_in_time_ends_the_question() -> None:
+    provider = SpyProvider(team_metrics_result=Slow(5.0))
+    rig = make_assistant(
+        {PRIMARY: list(ANSWERS)},
+        provider=provider,
+        config=assistant_config(tool_timeout_seconds=0.05),
+    )
+
+    with pytest.raises(MetricsUnavailable):
+        await ask(rig)
+
+    assert provider.running == 0  # the call that hung was cancelled
+    assert len(rig.calls()) == 1
+
+
+async def test_as17_a_failing_access_check_is_not_read_as_no_access() -> None:
+    rig = make_assistant(provider=SpyProvider(access=RuntimeError("database is gone")))
+
+    with pytest.raises(MetricsUnavailable):
+        await ask(rig)
+
+    assert rig.client.calls == []
+
+
+async def test_as17_an_access_check_that_does_not_answer_in_time_ends_the_question() -> None:
+    rig = make_assistant(
+        provider=SpyProvider(access=Slow(5.0, True)),
+        config=assistant_config(tool_timeout_seconds=0.05),
+    )
+
+    with pytest.raises(MetricsUnavailable):
+        await ask(rig)
+
+    assert rig.client.calls == []
+
+
+async def test_as17_an_access_answer_that_is_not_true_or_false_is_a_failure() -> None:
+    rig = make_assistant(provider=SpyProvider(access="yes"))
+
+    with pytest.raises(MetricsUnavailable):
+        await ask(rig)
+
+    assert rig.client.calls == []
+
+
+# --- AS-19: log content ---------------------------------------------------------------
+
+MARKED_QUESTION = "zq-question-4471: how did Emre play?"
+MARKED_ANSWER = "zq-answer-9912: a PPDA of 9.8."
+
+
+async def test_as19_one_record_describes_the_question(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says(MARKED_ANSWER)]})
+
+    answer = await ask(rig, MARKED_QUESTION)
+
+    (record,) = [r for r in caplog.records if r.name == "tacticlens_ai.assistant"]
+    assert record.levelno == logging.INFO
+    assert record.request_id == answer.request_id
+    assert (record.team_id, record.user_id, record.match_id) == (TEAM, "u-01", "m-001")
+    assert (record.status, record.model, record.fallback_used) == (
+        "answered",
+        "claude-sonnet-5-6",
+        False,
+    )
+    assert record.tools == ["team_metrics"]
+    assert record.model_calls == 2
+    assert record.prompt_version == rig.service.config.prompt_version
+
+
+async def test_as19_no_log_record_holds_the_question_the_answer_or_a_tool_result(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), says("zq-first-5519: PPDA 7.5."), says(MARKED_ANSWER)]}
+    )
+
+    await ask(rig, MARKED_QUESTION)
+
+    assert caplog.records
+    for record in caplog.records:
+        text = record.getMessage() + repr(record.__dict__)
+        assert "zq-" not in text
+        assert "Kartal SK" not in text  # content of a tool result
+        assert "7.5" not in text  # the unsupported number of the first answer
+
+
+async def test_as19_a_question_without_an_answer_is_logged_with_its_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says("PPDA 7.5."), says("PPDA 8.")]})
+
+    with pytest.raises(UngroundedAnswer):
+        await ask(rig)
+
+    (record,) = [r for r in caplog.records if r.name == "tacticlens_ai.assistant"]
+    assert record.levelno == logging.WARNING
+    assert record.status == "ungrounded_answer"
+    assert record.ungrounded_numbers == 1

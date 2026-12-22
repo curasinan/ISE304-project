@@ -36,6 +36,8 @@ class Reply:
     tool_calls: tuple[ToolCall, ...] = ()
     delay: float = 0.0
     finish_reason: str = "stop"
+    # Further fields of the assistant message, as a provider adds them (thinking blocks).
+    extra: tuple[tuple[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,7 @@ class FakeLLMClient:
                 }
                 for call in step.tool_calls
             ]
+        message.update(dict(step.extra))
         return RawResponse(
             text=content,
             tool_calls=step.tool_calls,

@@ -49,6 +49,13 @@ class Hang:
 
 
 @dataclass(frozen=True)
+class Crash:
+    """The client itself breaks with an error that is not a provider error (a bug)."""
+
+    error: Exception
+
+
+@dataclass(frozen=True)
 class Stream:
     """The provider streams these pieces of text and then does what ``then`` says.
 
@@ -56,10 +63,10 @@ class Stream:
     """
 
     deltas: tuple[str, ...]
-    then: Reply | Fail | Hang | None = field(default_factory=Reply)
+    then: Reply | Fail | Hang | Crash | None = field(default_factory=Reply)
 
 
-Step = Reply | Fail | Hang | Stream
+Step = Reply | Fail | Hang | Crash | Stream
 
 
 class FakeLLMClient:
@@ -108,9 +115,11 @@ class FakeLLMClient:
         finally:
             self.open_streams -= 1
 
-    async def _finish(self, step: Reply | Fail | Hang, text: str | None) -> RawResponse:
+    async def _finish(self, step: Reply | Fail | Hang | Crash, text: str | None) -> RawResponse:
         if isinstance(step, Hang):
             await asyncio.Event().wait()
+        if isinstance(step, Crash):
+            raise step.error
         if step.delay:
             await asyncio.sleep(step.delay)
         if isinstance(step, Fail):

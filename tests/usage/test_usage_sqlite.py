@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -335,3 +336,44 @@ def test_gw15_several_processes_on_one_file_cannot_reserve_more_than_the_limit(
 
     assert [error for _, error in outputs] == [""] * 4  # no "database is locked"
     assert sum(int(out) for out, _ in outputs) == 10  # 100 tries, room for exactly 10
+
+
+@pytest.mark.parametrize("limit", [-1, True, 2.7, float("inf"), float("nan"), 2**63, "5", None])
+async def test_gw15_a_quota_has_to_be_a_whole_amount_that_is_not_negative(limit: object) -> None:
+    # The backend's admin action is likely to compute dollars times a million with floats.
+    store = SqliteUsageStore(":memory:")
+    await store.set_quota("t-01", 900, updated_by="admin-1")
+
+    with pytest.raises(ValueError, match="quota"):
+        await store.set_quota("t-01", limit, updated_by="admin-1")
+
+    assert await store.get_quota("t-01") == 900
+
+
+_OPENER = """
+import sys, time
+from tacticlens_ai.usage import SqliteUsageStore
+
+time.sleep(max(0.0, float(sys.argv[2]) - time.time()))  # every worker opens at the same moment
+SqliteUsageStore(sys.argv[1]).close()
+"""
+
+
+def test_gw15_several_processes_can_create_the_database_at_the_same_moment(
+    tmp_path: Path,
+) -> None:
+    # Two workers of one service start together and both find no database yet.
+    path = tmp_path / "new" / "usage.sqlite3"
+    start_at = str(time.time() + 1.5)
+
+    workers = [
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", _OPENER, str(path), start_at],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(6)
+    ]
+    errors = [worker.communicate(timeout=60)[1] for worker in workers]
+
+    assert [error.strip().splitlines()[-1:] for error in errors] == [[]] * 6

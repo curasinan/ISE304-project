@@ -24,7 +24,7 @@ def test_without_any_configuration_the_settings_have_safe_defaults() -> None:
 
 
 def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
-    s = settings(anthropic_api_key="sk-ant-unit-test-1234", dev_auth_tokens='{"zq-token-1": {}}')
+    s = settings(ANTHROPIC_API_KEY="sk-ant-unit-test-1234", DEV_AUTH_TOKENS='{"zq-token-1": {}}')
 
     assert "sk-ant-unit-test-1234" not in repr(s)
     assert "zq-token-1" not in repr(s)
@@ -34,10 +34,45 @@ def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
 
 
 def test_an_empty_value_as_in_the_example_file_means_not_set() -> None:
-    s = settings(anthropic_api_key="", dev_auth_tokens="  ")
+    s = settings(ANTHROPIC_API_KEY="", DEV_AUTH_TOKENS="  ")
 
     assert s.anthropic_api_key is None
     assert s.dev_auth_tokens is None
+
+
+NAMES = ("ANTHROPIC_API_KEY", "DEV_AUTH_TOKENS", "TACTICLENS_GATEWAY_CONFIG", "TACTICLENS_USAGE_DB")
+
+
+def assert_defaults(s: Settings) -> None:
+    assert s.anthropic_api_key is None
+    assert s.dev_auth_tokens is None
+    assert s.gateway_config == Path("config/models.toml")
+    assert s.usage_db == Path("data/usage.sqlite3")
+
+
+def test_a_copy_of_the_example_file_gives_the_defaults(tmp_path: Path) -> None:
+    # README: copy .env.example to .env and fill in what is needed. The optional lines
+    # stay as they are, and an empty line must not become an empty path.
+    copy = tmp_path / "copied.env"
+    copy.write_text((ROOT / ".env.example").read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert_defaults(Settings(_env_file=copy))
+
+
+def test_an_empty_variable_in_the_environment_means_not_set(monkeypatch) -> None:
+    for name in NAMES:
+        monkeypatch.setenv(name, "")
+
+    assert_defaults(settings())
+
+
+def test_only_the_documented_names_are_settings(monkeypatch) -> None:
+    # Another service in the same environment may have a variable called USAGE_DB.
+    monkeypatch.setenv("USAGE_DB", "/srv/backend/analytics.db")
+    monkeypatch.setenv("GATEWAY_CONFIG", "/srv/backend/gateway.yaml")
+    monkeypatch.setenv("usage_db", "/srv/backend/lower.db")
+
+    assert_defaults(settings())
 
 
 def test_settings_are_read_from_the_environment(monkeypatch) -> None:
@@ -74,7 +109,8 @@ def test_a_gateway_can_be_built_from_the_settings_without_a_key_or_a_network(
     tmp_path: Path,
 ) -> None:
     s = settings(
-        gateway_config=ROOT / "config" / "models.toml", usage_db=tmp_path / "usage.sqlite3"
+        TACTICLENS_GATEWAY_CONFIG=ROOT / "config" / "models.toml",
+        TACTICLENS_USAGE_DB=tmp_path / "usage.sqlite3",
     )
 
     gateway = build_gateway(s)

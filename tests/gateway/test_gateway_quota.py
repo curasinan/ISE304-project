@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from support.fake_llm import PRIMARY, Fail, Reply
+from support.fake_llm import LOCAL, PRIMARY, Fail, Reply
 from support.gateway_factory import ONE_REQUEST, ask, config_data, in_flight, make_gateway
-from tacticlens_ai.gateway import AllModelsFailed, ProviderRejected, QuotaExceeded
+from tacticlens_ai.gateway import Admission, AllModelsFailed, ProviderRejected, QuotaExceeded
 from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.usage import SqliteUsageStore
 
@@ -305,3 +305,57 @@ def test_gw09_amounts_in_messages_have_two_to_six_decimal_places() -> None:
         "1.50",
         "123.456789",
     ]
+
+
+@pytest.mark.parametrize(("model", "quota"), [("local", 0), ("cheap", 40)])
+async def test_gw09_an_admission_for_a_cheaper_model_does_not_cover_a_dearer_one(
+    model: str, quota: int
+) -> None:
+    # The free local model is always admitted and holds nothing; the cheap model holds
+    # 35 micro-USD. Neither may pay for a call to the primary model.
+    h = make_gateway()
+    await h.store.set_quota("t-01", quota, updated_by="admin-1")
+
+    async with h.gateway.admission(team_id="t-01", purpose="assistant", model=model) as admission:
+        with pytest.raises(ValueError, match="primary"):
+            await h.gateway.complete(ask(model="primary"), admission=admission)
+
+    assert h.client.calls == []
+    assert await h.store.month_spend("t-01", "2026-12") == 0
+
+
+async def test_gw09_an_admission_for_a_dearer_model_covers_a_restart_on_a_cheaper_one() -> None:
+    h = make_gateway({PRIMARY: Fail("timeout")})
+
+    async with h.gateway.admission(team_id="t-01", purpose="assistant") as admission:
+        with pytest.raises(AllModelsFailed):
+            await h.gateway.complete(ask(allow_fallback=False), admission=admission)
+        result = await h.gateway.complete(
+            ask(model="local", allow_fallback=False), admission=admission
+        )
+
+    assert result.provider_model == LOCAL
+
+
+async def test_gw09_an_admission_cannot_be_used_after_it_was_released() -> None:
+    h = make_gateway()
+    async with h.gateway.admission(team_id="t-01", purpose="assistant") as admission:
+        await h.gateway.complete(ask(), admission=admission)
+
+    with pytest.raises(ValueError, match="not open"):
+        await h.gateway.complete(ask(), admission=admission)
+
+    assert len(h.client.calls) == 1
+
+
+async def test_gw09_only_an_admission_that_the_gateway_issued_is_accepted() -> None:
+    h = make_gateway()
+    await h.store.set_quota("t-01", 0, updated_by="admin-1")
+    made_by_hand = Admission(
+        team_id="t-01", purpose="assistant", request_id="r-1", reservation_id=None
+    )
+
+    with pytest.raises(ValueError, match="not open"):
+        await h.gateway.complete(ask(), admission=made_by_hand)
+
+    assert h.client.calls == []

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from support.fake_llm import LOCAL, PRIMARY, Fail, Hang, Reply
-from support.gateway_factory import NOW, ask, in_flight, make_gateway
+from support.fake_llm import LOCAL, PRIMARY, Crash, Fail, Hang, Reply
+from support.gateway_factory import NOW, ONE_REQUEST, ask, in_flight, make_gateway
 from tacticlens_ai.usage import SqliteUsageStore
 
 QUESTION = "What was our PPDA in this match?"
@@ -162,3 +162,113 @@ async def test_gw07_one_missing_token_count_is_enough_to_make_the_cost_an_estima
     assert (row.input_tokens, row.output_tokens) == (input_tokens, output_tokens)
     assert row.cost_estimated is True
     assert row.cost_micro_usd == math.ceil(len(QUESTION) / 3) * 2 + 10 * 10
+
+
+class TroubledStore:
+    """A usage store whose calls can be slow or fail, as a remote or a locked database would."""
+
+    def __init__(self, *, delay: float = 0.0) -> None:
+        self._inner = SqliteUsageStore(":memory:")
+        self._delay = delay
+        self.fail_record = False
+        self.fail_release = False
+
+    def __getattr__(self, name: str):
+        method = getattr(self._inner, name)
+        if name == "list_records" or not asyncio.iscoroutinefunction(method):
+            return method
+
+        async def call(*args, **kwargs):
+            if self._delay:
+                await asyncio.sleep(self._delay)
+            if getattr(self, f"fail_{name}", False):
+                raise OSError("disk I/O error")
+            return await method(*args, **kwargs)
+
+        return call
+
+
+async def test_gw07_when_a_record_cannot_be_written_the_answer_still_arrives_with_an_alert(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = TroubledStore()
+    store.fail_record = True
+    h = make_gateway(store=store)
+
+    with caplog.at_level(logging.ERROR, logger="tacticlens_ai.gateway"):
+        result = await h.gateway.complete(ask())
+
+    assert result.text == "answer"
+    (alert,) = [r for r in caplog.records if getattr(r, "alert", None) == "usage_record_failed"]
+    assert (alert.model, alert.status, alert.cost_micro_usd) == (PRIMARY, "ok", ONE_REQUEST)
+    assert (alert.input_tokens, alert.output_tokens) == (100, 50)
+    assert alert.request_id == result.request_id
+    assert QUESTION not in caplog.text
+    # The spend is not in the store. Its share of the quota therefore stays held until it
+    # runs out by itself, instead of being given back at once.
+    assert await in_flight(h) == ONE_REQUEST
+
+
+async def test_gw07_a_store_failure_does_not_hide_that_the_request_was_cancelled() -> None:
+    store = TroubledStore()
+    store.fail_record = True
+    h = make_gateway({PRIMARY: Hang()}, store=store)
+
+    task = asyncio.create_task(h.gateway.complete(ask()))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert task.cancelled()
+
+
+async def test_gw07_when_the_held_amount_cannot_be_given_back_the_answer_still_arrives() -> None:
+    store = TroubledStore()
+    store.fail_release = True
+    h = make_gateway(store=store)
+
+    result = await h.gateway.complete(ask())
+
+    assert result.text == "answer"
+    assert len(await h.store.list_records()) == 1
+
+
+async def test_gw07_a_second_cancellation_does_not_lose_the_record_of_the_abandoned_call() -> None:
+    # With a store whose calls take time (a database on the network) a request can be
+    # cancelled again while its abandoned call is being written down.
+    h = make_gateway({PRIMARY: Hang()}, store=TroubledStore(delay=0.02))
+
+    task = asyncio.create_task(h.gateway.complete(ask()))
+    await asyncio.sleep(0.1)  # admitted, and waiting for the model
+    task.cancel()
+    await asyncio.sleep(0.005)  # the abandoned call is being recorded
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.1)  # the cleanup that had begun runs to its end
+
+    (row,) = await h.store.list_records()
+    assert (row.status, row.error_kind) == ("interrupted", "abandoned")
+    assert await in_flight(h) == 0
+
+
+async def test_gw07_an_unexpected_error_of_the_model_client_is_recorded_like_a_failed_call(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    h = make_gateway({PRIMARY: Crash(RuntimeError("unexpected: the question was ..."))})
+
+    with caplog.at_level(logging.ERROR, logger="tacticlens_ai.gateway"):
+        result = await h.gateway.complete(ask())
+
+    assert result.fallback_used is True
+    rows = await h.store.list_records()
+    assert [(r.model, r.status, r.error_kind) for r in rows] == [
+        (PRIMARY, "provider_error", "server_error"),
+        (PRIMARY, "provider_error", "server_error"),
+        (PRIMARY, "provider_error", "server_error"),
+        (LOCAL, "ok", None),
+    ]
+    # The kind of error is logged; its text could hold a part of a message.
+    assert "RuntimeError" in caplog.text
+    assert "the question was" not in caplog.text

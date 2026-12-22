@@ -74,3 +74,16 @@ def test_tr10_guard_is_installed_at_the_repository_root() -> None:
     root_conftest = REPOSITORY_ROOT / "conftest.py"
 
     assert "scrub_provider_environment(os.environ)" in root_conftest.read_text(encoding="utf-8")
+
+
+def test_tr10_scrub_removes_every_setting_of_the_service_too() -> None:
+    # A shell or an IDE that exports the developer's .env must not change a test run.
+    from tacticlens_ai.settings import Settings
+
+    names = [field.validation_alias for field in Settings.model_fields.values()]
+    assert "DEV_AUTH_TOKENS" in names
+    environ = dict.fromkeys(names, "placeholder") | {"HOME": "/home/someone"}
+
+    scrub_provider_environment(environ)
+
+    assert environ == {"HOME": "/home/someone", **GUARD_SETTINGS}

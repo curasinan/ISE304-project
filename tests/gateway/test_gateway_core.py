@@ -329,3 +329,41 @@ async def test_gw06_earlier_tool_calls_and_structured_content_count_as_input() -
             await h.gateway.complete(ask(messages=messages))
 
     assert h.client.calls == []
+
+
+async def test_gw06_every_field_of_a_message_counts_as_input() -> None:
+    h = make_gateway()
+    with_name = [{"role": "user", "content": "hi", "name": "n" * 2100}]
+    thinking = {"type": "thinking", "thinking": "t" * 1500, "signature": "s" * 700}
+    with_thinking = [
+        {"role": "user", "content": "short"},
+        # What a model's own answer looks like when it is sent back unchanged.
+        {"role": "assistant", "content": "", "thinking_blocks": [thinking]},
+    ]
+
+    for messages in (with_name, with_thinking):
+        with pytest.raises(InputTooLarge):
+            await h.gateway.complete(ask(messages=messages))
+
+    assert h.client.calls == []
+
+
+async def test_gw10_a_fallback_model_that_rejects_the_request_is_one_more_failed_model() -> None:
+    # For example: the local model was never pulled, and Ollama answers 404.
+    h = make_gateway({PRIMARY: Fail("server_error"), LOCAL: Fail("bad_request")})
+
+    with pytest.raises(AllModelsFailed) as caught:
+        await h.gateway.complete(ask())
+
+    assert caught.value.failures == ((PRIMARY, "server_error"), (LOCAL, "bad_request"))
+
+
+async def test_gw17_an_evaluation_does_not_fall_back_when_the_configuration_says_nothing() -> None:
+    data = config_data()
+    del data["fallback"]
+    h = make_gateway({PRIMARY: Fail("server_error")}, config=data)
+
+    with pytest.raises(AllModelsFailed):
+        await h.gateway.complete(ask(purpose="evaluation"))
+
+    assert h.client.calls_to(LOCAL) == []

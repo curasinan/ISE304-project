@@ -214,3 +214,23 @@ def test_gw13_retries_and_time_limits_have_to_be_sensible(field: str, value: int
 
     with pytest.raises(ValidationError, match=field):
         GatewayConfig.model_validate(data)
+
+
+@pytest.mark.parametrize("alias", ["cheap", "local"])
+def test_gw13_a_fallback_has_to_be_a_free_model(alias: str) -> None:
+    # The quota check prices the requested model only: a paid fallback would run unchecked.
+    data = config_data()
+    data["models"][alias]["fallback"] = "primary"
+
+    with pytest.raises(ValidationError, match="free"):
+        GatewayConfig.model_validate(data)
+
+
+@pytest.mark.parametrize("part", ["input", "output"])
+def test_gw13_a_request_estimate_cannot_be_zero(part: str) -> None:
+    # An estimate of nothing is always admitted: the quota would be switched off.
+    data = config_data()
+    data["quota"]["request_estimate_tokens"]["assistant"][part] = 0
+
+    with pytest.raises(ValidationError, match="request_estimate_tokens"):
+        GatewayConfig.model_validate(data)

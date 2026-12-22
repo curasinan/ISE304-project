@@ -1,5 +1,7 @@
 """HTTP layer: bearer token check and the error envelope (GW-02; HTTP side of GW-06, 09, 10, 11)."""
 
+import json
+import logging
 from typing import Annotated
 
 import httpx
@@ -10,7 +12,14 @@ from support.fake_llm import LOCAL, PRIMARY, Fail
 from support.gateway_factory import Harness, ask, make_gateway
 from tacticlens_ai.api.deps import require_auth
 from tacticlens_ai.api.errors import install_error_handlers
-from tacticlens_ai.auth import AuthContext, Membership, StaticTokenAuthProvider
+from tacticlens_ai.auth import (
+    AuthContext,
+    InvalidCredentials,
+    Membership,
+    StaticTokenAuthProvider,
+    build_auth_provider,
+)
+from tacticlens_ai.settings import Settings
 
 GOOD_TOKEN = "unit-test-token-coach"  # noqa: S105
 COACH = AuthContext(user_id="u-01", memberships=[Membership(team_id="t-01", role="coach")])
@@ -149,7 +158,23 @@ def test_gw02_a_broken_token_setting_is_reported_without_printing_its_content() 
 
 @pytest.mark.parametrize(
     "text",
-    ['["tok"]', '"tok"', "null", '{"tok": "u-01"}', '{"tok": {}}', '{"tok": {"user_id": 5}}'],
+    [
+        '["tok"]',
+        '"tok"',
+        "null",
+        '{"tok": "u-01"}',
+        '{"tok": {}}',
+        '{"tok": {"user_id": 5}}',
+        # an identity nobody can use: every request with it would fail inside the service
+        '{"tok": {"user_id": ""}}',
+        '{"tok": {"user_id": "u-01", "teams": {"": "coach"}}}',
+        '{"tok": {"user_id": "u-01", "teams": {"t-01": ""}}}',
+        # the same token twice: the second entry would silently replace the first
+        '{"tok": {"user_id": "u-01"}, "tok": {"user_id": "u-02", "is_admin": true}}',
+        # a token that cannot be sent in an HTTP header as it is written here
+        '{"t\u00f6k\u00e9n": {"user_id": "u-01"}}',
+        '{"two words": {"user_id": "u-01"}}',
+    ],
 )
 def test_gw02_a_token_setting_of_the_wrong_shape_is_refused(text: str) -> None:
     with pytest.raises(ValueError, match="DEV_AUTH_TOKENS"):
@@ -209,6 +234,7 @@ async def test_gw02_a_request_that_fails_validation_uses_the_same_error_envelope
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_request"
     assert "chars" in response.json()["error"]["message"]
+    assert "many" not in response.text  # where the problem is, never the value that was sent
 
 
 async def test_gw02_an_unexpected_failure_is_http_500_without_internal_details() -> None:
@@ -238,3 +264,53 @@ async def test_gw01_an_unknown_model_alias_is_http_422() -> None:
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_request"
     assert h.client.calls == []
+
+
+async def test_gw02_an_unexpected_failure_is_written_to_the_log_with_its_details(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.ERROR, logger="tacticlens_ai.api"):
+        async with client_for(make_app(make_gateway())) as client:
+            await client.get("/broken")
+
+    (record,) = [r for r in caplog.records if r.name.startswith("tacticlens_ai.api")]
+    assert "/broken" in record.getMessage()
+    assert record.exc_info is not None
+    assert isinstance(record.exc_info[1], RuntimeError)
+
+
+async def test_gw10_which_models_failed_is_written_to_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    h = make_gateway({PRIMARY: Fail("server_error"), LOCAL: Fail("connection")})
+
+    with caplog.at_level(logging.ERROR, logger="tacticlens_ai.api"):
+        await post(make_app(h), bearer(GOOD_TOKEN))
+
+    (record,) = [r for r in caplog.records if r.name.startswith("tacticlens_ai.api")]
+    for expected in (PRIMARY, "server_error", LOCAL, "connection"):
+        assert expected in record.getMessage()
+
+
+async def test_gw02_without_the_token_setting_no_token_is_accepted() -> None:
+    provider = build_auth_provider(Settings(_env_file=None))
+
+    with pytest.raises(InvalidCredentials):
+        await provider.authenticate(GOOD_TOKEN)
+
+
+async def test_gw02_the_token_setting_becomes_the_token_table() -> None:
+    setting = json.dumps({GOOD_TOKEN: {"user_id": "u-01", "teams": {"t-01": "coach"}}})
+
+    provider = build_auth_provider(Settings(_env_file=None, DEV_AUTH_TOKENS=setting))
+
+    assert await provider.authenticate(GOOD_TOKEN) == COACH
+
+
+async def test_gw02_an_identity_cannot_be_changed_by_the_code_that_receives_it() -> None:
+    # Every request with one token receives the same object.
+    provider = StaticTokenAuthProvider({GOOD_TOKEN: COACH})
+
+    context = await provider.authenticate(GOOD_TOKEN)
+
+    assert isinstance(context.memberships, tuple)

@@ -471,3 +471,18 @@ async def test_gw14_the_librarys_stream_is_closed_when_the_caller_stops_reading(
 
     # LiteLLM closes a stream by itself only when it was read to the end.
     assert provider.closed == 1
+
+
+async def test_gw14_the_library_logs_no_message_text_even_at_debug_level(
+    provider: Provider, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import logging
+
+    client = make_client()
+
+    with caplog.at_level(logging.DEBUG):  # somebody debugs the service with the root logger
+        await client.complete(call())
+
+    printed = capsys.readouterr()
+    for text in (caplog.text, printed.out, printed.err):
+        assert "PPDA" not in text  # neither the question nor the answer

@@ -44,6 +44,15 @@ logger = logging.getLogger("tacticlens_ai.gateway")
 _RETRIED = frozenset({"rate_limited", "server_error", "connection", "incomplete"})
 
 
+# Failures that need a person: the name of the alert and what it says.
+_ALERTS = {
+    # Revoked key, no credit.
+    "auth": ("provider_auth_failed", "provider rejects the account"),
+    # A wrong or retired model id in the configuration, or a local model that was never pulled.
+    "not_found": ("provider_model_missing", "provider does not know the model"),
+}
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -519,16 +528,18 @@ class Gateway:
     def _log_failure(self, kind: str, model: ModelConfig, attempt_no: int, request_id: str) -> None:
         # Never the text of a message: only which call failed and how.
         details = {"model": model.litellm_model, "error_kind": kind, "request_id": request_id}
-        if kind == "auth":
-            # The provider does not accept the account (revoked key, no credit). Users still
-            # get answers from the local model, so somebody has to be told (GW-12).
+        if kind in _ALERTS:
+            # A fault of the deployment that no retry repairs. Users still get answers from
+            # the other model, so somebody has to be told (GW-12).
+            alert, what = _ALERTS[kind]
             logger.error(
-                "ALERT provider rejects the account: model=%s kind=%s attempt=%d request=%s",
+                "ALERT %s: model=%s kind=%s attempt=%d request=%s",
+                what,
                 model.litellm_model,
                 kind,
                 attempt_no,
                 request_id,
-                extra={**details, "alert": "provider_auth_failed"},
+                extra={**details, "alert": alert},
             )
         else:
             logger.warning(

@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 ErrorKind = Literal[
-    "timeout",  # no answer within the time limit
+    "timeout",  # no answer within the time limit (or HTTP 408)
     "rate_limited",  # HTTP 429 from the provider
     "server_error",  # HTTP 5xx, or an error nobody expected
     "connection",  # the provider could not be reached
     "auth",  # HTTP 401, 402 or 403: the provider does not accept the account
-    "bad_request",  # HTTP 400, 404 or 422: the provider rejects the request itself
+    "not_found",  # HTTP 404: the provider does not know the model (wrong id, never pulled)
+    "bad_request",  # any other HTTP 4xx: the provider rejects the request itself
     "incomplete",  # a stream ended without its final message
 ]
 
@@ -61,7 +62,11 @@ class RawResponse:
 
 @dataclass(frozen=True)
 class StreamChunk:
-    """A piece of streamed text, or (last) the complete response."""
+    """A piece of streamed text, or (last) the complete response.
+
+    The text may be empty: the provider sent something that is not text (thinking, the
+    arguments of a tool call). Such a piece only shows that the provider is alive.
+    """
 
     text: str = ""
     final: RawResponse | None = None

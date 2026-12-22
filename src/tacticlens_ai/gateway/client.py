@@ -94,10 +94,11 @@ class LiteLLMClient:
             response = await litellm.acompletion(**arguments)
             async for chunk in response:
                 chunks.append(chunk)
-                # The last chunk carries the token counts and has no choices.
+                # Every chunk is passed on, also one without text (thinking, the arguments
+                # of a tool call, the token counts at the end, which have no choices): the
+                # gateway's time limit is a wait for the next sign of life.
                 text = chunk.choices[0].delta.content if chunk.choices else None
-                if text:
-                    yield StreamChunk(text=text)
+                yield StreamChunk(text=text or "")
             if not chunks:
                 return
             final = _translate(litellm.stream_chunk_builder(chunks, messages=call.messages))
@@ -131,6 +132,8 @@ def _kind(error: Exception) -> ErrorKind:
         return "rate_limited"
     if status in (401, 402, 403):
         return "auth"
+    if status == 404:
+        return "not_found"  # the model, not the request: a wrong id, or a model never pulled
     if isinstance(status, int) and 400 <= status < 500:
         return "bad_request"  # the request itself is refused: sending it again cannot help
     # HTTP 5xx, and anything nobody expected: the local model can still answer.

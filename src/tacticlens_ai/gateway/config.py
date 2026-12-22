@@ -97,8 +97,9 @@ class Retry(_Section):
 
 
 class TokenEstimate(_Section):
-    input: int = Field(ge=0)
-    output: int = Field(ge=0)
+    # Not zero: an estimate that costs nothing is always admitted, whatever the quota says.
+    input: int = Field(gt=0)
+    output: int = Field(gt=0)
 
 
 class Quota(_Section):
@@ -128,7 +129,8 @@ class Quota(_Section):
 
 
 class Fallback(_Section):
-    disabled_for_purposes: tuple[Purpose, ...] = ()
+    # An evaluation measures the model it names. The rule holds without this table too.
+    disabled_for_purposes: tuple[Purpose, ...] = ("evaluation",)
 
 
 class GatewayConfig(_Section):
@@ -148,6 +150,12 @@ class GatewayConfig(_Section):
             if model.fallback not in self.models:
                 raise ValueError(
                     f"model {alias!r} falls back to {model.fallback!r}, which is not configured"
+                )
+            if not self.models[model.fallback].free:
+                # The quota check prices the requested model only.
+                raise ValueError(
+                    f"model {alias!r} falls back to {model.fallback!r}, which is not free: "
+                    "a paid fallback would be called without a quota check"
                 )
         most_retries = max(model.max_retries for model in self.models.values())
         if len(self.retry.backoff_seconds) < most_retries:

@@ -20,8 +20,10 @@ GUARD_SETTINGS = {
     "LITELLM_LOCAL_MODEL_COST_MAP": "True",  # bundled price table, no download
     "LITELLM_OFFLINE_MODE": "true",  # none of LiteLLM's own downloads
     "LITELLM_MODE": "PRODUCTION",  # LiteLLM does not load .env on import
-    "PYTHON_DOTENV_DISABLED": "1",  # python-dotenv loads no .env at all
+    "PYTHON_DOTENV_DISABLED": "1",  # python-dotenv's load_dotenv() does nothing
 }
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_tr10_scrub_removes_provider_settings_and_keeps_everything_else() -> None:
@@ -61,3 +63,10 @@ def test_tr10_dotenv_file_is_not_loaded_into_the_test_process(tmp_path: Path) ->
 
     assert loaded is False
     assert "TACTICLENS_DOTENV_PROBE" not in os.environ
+
+
+def test_tr10_guard_is_installed_at_the_repository_root() -> None:
+    # A conftest.py in tests/ would not be loaded for a test file elsewhere in the repository.
+    root_conftest = REPOSITORY_ROOT / "conftest.py"
+
+    assert "scrub_provider_environment(os.environ)" in root_conftest.read_text(encoding="utf-8")

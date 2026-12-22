@@ -142,7 +142,7 @@ expected = "When the primary model times out, the local model answers and the re
 id = "GW-05"
 section = "A"
 title = "Stream cut off mid-way"
-expected = "The client gets an explicit error event and the attempt is recorded as interrupted, with an estimated cost. Nothing is retried and no fallback is made once output has started, because the client already holds a part of the answer (owner's decision of 2026-12-22; FR-35 names no such exception). A failure before any output is handled like a failed call: retry, then fallback."
+expected = "The client gets an explicit error event and the attempt is recorded as interrupted, with an estimated cost. Nothing is retried and no fallback is made once output has started, because the client already holds a part of the answer (owner's decision of 2026-12-22; FR-35 names no such exception). A failure before any output is handled like a failed call: retry, then fallback. If the provider had already begun to answer without text (thinking, the arguments of a tool call), the failed attempt gets an estimated cost."
 
 [[scenario]]
 id = "GW-06"
@@ -172,7 +172,7 @@ expected = "A request is admitted only if the quota left for the month, less the
 id = "GW-10"
 section = "A"
 title = "Primary and fallback model both fail"
-expected = "The gateway returns an error and no answer."
+expected = "The gateway returns an error and no answer. A local model that rejects the request or was never pulled counts as a failed model."
 
 [[scenario]]
 id = "GW-11"
@@ -183,8 +183,8 @@ expected = "The error is returned without a retry and without a fallback to the 
 [[scenario]]
 id = "GW-12"
 section = "A"
-title = "Provider authentication error (HTTP 401 or 403 from the provider)"
-expected = "No retry; the local model answers and the error is logged as an alert (owner's decision of 2026-12-22; FR-35 makes no exception for this error). The alert metric follows with the metrics in section D."
+title = "Provider does not accept the account (HTTP 401, 402, 403) or does not know the model (HTTP 404)"
+expected = "No retry; the local model answers and the error is logged as an alert (owner's decision of 2026-12-22 for 401 and 403; FR-35 makes no exception for this error). HTTP 404 was moved here from GW-11 after the review of 2026-12-23, because it describes the deployment and not the request; the owner's confirmation is pending. The alert metric follows with the metrics in section D."
 
 [[scenario]]
 id = "GW-13"
@@ -295,6 +295,12 @@ id = "AS-13"
 section = "B"
 title = "Team member with the player role asks a question"
 expected = "HTTP 403; no model is called. Only the roles coach and analyst may use the assistant."
+
+[[scenario]]
+id = "AS-14"
+section = "B"
+title = "Request without a valid token and with a broken or oversized body"
+expected = "HTTP 401 whatever the body contains, and a body above the size limit is refused before it is read completely. Today the web framework parses the body before the token is checked (422 or 400 instead of 401; found by the review of section A)."
 
 [[scenario]]
 id = "E2E-01"

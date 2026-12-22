@@ -6,7 +6,6 @@ Scenarios AS-03 to AS-06, AS-09, AS-12 and AS-15.
 import json
 
 import pytest
-from tacticlens_ai.assistant import CANNOT_ANSWER, AssistantAnswer, UngroundedAnswer
 
 from support.assistant_factory import (
     OWN_METRICS,
@@ -35,6 +34,7 @@ from support.metrics import (
     nothing,
     stat,
 )
+from tacticlens_ai.assistant import CANNOT_ANSWER, AssistantAnswer, UngroundedAnswer
 from tacticlens_ai.tools.registry import tool_definitions
 
 GROUNDED = "Kartal SK pressed intensively: a PPDA of 9.8 with 54.3 % possession."
@@ -185,6 +185,18 @@ async def test_as03_every_model_call_of_a_question_is_one_request_in_the_usage_r
     assert await in_flight(rig.h) == 0  # the share of the quota is given back
 
 
+async def test_as03_the_answer_is_delivered_as_it_was_checked() -> None:
+    # A right-to-left override would show 8.9 where the check read 9.8.
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), says("  A PPDA of \u202e9.8\u202c\u200b.\n")]}
+    )
+
+    answer = await ask(rig)
+
+    assert answer.answer == "A PPDA of 9.8."
+    assert answer.status == "answered"
+
+
 # --- AS-09: the answer schema, and which statistics it lists --------------------------
 
 
@@ -276,6 +288,8 @@ async def test_as04_an_answer_with_an_unsupported_number_is_written_again_once()
     assert correction["role"] == "user"
     assert "7.5" in correction["content"]
     assert "55" in correction["content"]
+    # The way out is to drop the claim, not to write the number in another form.
+    assert "words" in correction["content"]
     assert third.messages[:4] == rig.calls()[1].messages  # nothing earlier was changed
 
 
@@ -485,6 +499,52 @@ async def test_as15_more_tool_calls_in_one_step_than_allowed_are_not_run() -> No
     assert [m["tool_call_id"] for m in results] == [f"toolu_{n}" for n in range(5)]  # one each
     assert ["error" in json.loads(m["content"]) for m in results] == [False] * 3 + [True] * 2
     assert answer.status == "answered"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ['{"team": "ow', "team=own", '["own"]', '"own"', "null", '{"team": "own"}{}', "", "  "],
+)
+async def test_as15_a_tool_call_whose_arguments_are_not_a_json_object_ends_the_question(
+    arguments: str,
+) -> None:
+    # Sent back to the provider, such a call makes the next request fail as a whole.
+    broken = tool_call("team_metrics", arguments)
+    rig = make_assistant({PRIMARY: [asks_for(OWN_SHOTS, broken), says(GROUNDED)]})
+
+    answer = await ask(rig)
+
+    assert answer.status == "refused"
+    assert answer.answer == CANNOT_ANSWER
+    assert len(rig.calls()) == 1  # the broken message was not sent back
+    assert rig.provider.called("shots") == []  # and no tool of that step was run
+    assert rig.provider.called("team_metrics") == []
+
+
+async def test_as15_a_tool_call_with_an_empty_object_is_a_call_without_arguments() -> None:
+    rig = make_assistant(
+        {
+            PRIMARY: [
+                asks_for(tool_call("compare_teams", "{}")),
+                says("There is no comparison for this match."),
+            ]
+        }
+    )
+
+    answer = await ask(rig)
+
+    assert answer.status == "no_data"  # the stand-in of the tests has no comparison
+    assert answer.used_tools == ["compare_teams"]
+    assert len(rig.calls()) == 2
+
+
+async def test_as15_a_step_that_announces_tools_and_names_none_ends_the_question() -> None:
+    rig = make_assistant({PRIMARY: [asks_for(), says(GROUNDED)]})
+
+    answer = await ask(rig)
+
+    assert answer.status == "refused"
+    assert len(rig.calls()) == 1
 
 
 # --- AS-12: the answer as a sequence of events ---------------------------------------

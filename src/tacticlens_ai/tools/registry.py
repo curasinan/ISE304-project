@@ -136,7 +136,11 @@ class ToolRun:
         elif self.output.found:
             payload = {
                 "found": True,
-                "stats": [stat.model_dump(exclude_none=True) for stat in self.output.stats],
+                # Without the match ID: the model cannot name a match and has no use for it.
+                "stats": [
+                    stat.model_dump(exclude_none=True, exclude={"match_id"})
+                    for stat in self.output.stats
+                ],
             }
         else:
             payload = {"found": False, "reason": self.output.reason}

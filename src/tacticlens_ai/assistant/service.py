@@ -17,6 +17,7 @@ to it.
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -30,7 +31,7 @@ from tacticlens_ai.assistant.errors import (
     RoleNotAllowed,
     UngroundedAnswer,
 )
-from tacticlens_ai.assistant.grounding import check_grounding
+from tacticlens_ai.assistant.grounding import check_grounding, presentable
 from tacticlens_ai.assistant.schemas import CANNOT_ANSWER, AssistantAnswer, AssistantEvent
 from tacticlens_ai.auth.base import AuthContext
 from tacticlens_ai.gateway.errors import AllModelsFailed, GatewayError, InputTooLarge
@@ -79,9 +80,28 @@ def _correction(numbers: tuple[str, ...]) -> str:
     return (
         "Your answer was not shown to the user, because these numbers are not values in "
         f"the tool results: {', '.join(numbers[:_MAX_NAMED_NUMBERS])}. Write the answer "
-        "again. Use only numbers that are values in the tool results, written exactly as "
-        "they are there, and no other digits."
+        "again. Leave out every statement that needs one of these numbers, or say that "
+        "the data for it are missing. Do not write such a number in another form either: "
+        "not in words, not rounded, not as a symbol. The numbers you do write have to be "
+        "values of the tool results, in digits, exactly as they are there."
     )
+
+
+def _sendable(calls: tuple[ToolCall, ...]) -> bool:
+    """Can a message with these tool calls be sent back to the provider?
+
+    The arguments of every call have to be one JSON object. A message with anything
+    else (text that was cut off, a list) is refused when the next request is built, and
+    the whole question would end as a rejected request.
+    """
+    for call in calls:
+        try:
+            arguments = json.loads(call.arguments)
+        except ValueError:
+            return False
+        if not isinstance(arguments, dict):
+            return False
+    return True
 
 
 class AssistantService:
@@ -271,8 +291,8 @@ class AssistantService:
             trace.model = _model_name(result)
 
             if result.tool_calls and result.finish_reason == "tool_calls":
-                if last_call:
-                    break  # nobody would read the results
+                if last_call or not _sendable(result.tool_calls):
+                    break  # nobody would read the results, or they could not be sent
                 messages.append(result.message)
                 for run in await self._run_tools(result.tool_calls, asked):
                     messages.append(
@@ -289,7 +309,7 @@ class AssistantService:
                     )
                 continue
 
-            text = result.text.strip()
+            text = presentable(result.text)
             if result.finish_reason != "stop" or not text or not outputs:
                 # Cut off, blocked, empty, or written without any tool result.
                 break

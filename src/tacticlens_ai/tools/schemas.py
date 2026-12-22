@@ -5,9 +5,18 @@ implements the functions behind them (docs/contracts.md, section 3); until then
 ``tacticlens_ai.tools.fake`` returns fixed sample data in the same shapes.
 """
 
+import unicodedata
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 # The two teams of a match, seen from the team that asks: "own" is the team whose
 # library holds the match, "opponent" is the other one.
@@ -20,18 +29,36 @@ StatValue = (
 )
 
 
+def _one_line(text: str) -> str:
+    # Control characters and line or paragraph separators: no text of a tool result can
+    # start a "new line" in front of the model or in a log.
+    if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in text):
+        raise ValueError("the text has to be a single line without control characters")
+    return text
+
+
+def _line(max_length: int, min_length: int = 1) -> type[str]:
+    """A single line of text. Every text of a tool result reaches the model, so it is short."""
+    return Annotated[  # type: ignore[return-value]
+        str,
+        StringConstraints(strip_whitespace=True, min_length=min_length, max_length=max_length),
+        AfterValidator(_one_line),
+    ]
+
+
 class Stat(BaseModel):
     """One statistic: what the answer of the assistant is built from and checked against."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str = Field(min_length=1)  # stable identifier, e.g. "ppda"
-    name: str = Field(min_length=1)  # display name, e.g. "PPDA"
+    id: _line(64)  # stable identifier, e.g. "ppda"
+    # Display name, e.g. "PPDA"; the name of a difference names both teams.
+    name: _line(200)
     value: StatValue
-    unit: str = ""  # "%", or empty
-    match_id: str = Field(min_length=1)
-    team: str | None = None  # display name of the team the value belongs to
-    player: str | None = None  # display name of the player the value belongs to
+    unit: _line(16, min_length=0) = ""  # "%", or empty
+    match_id: _line(100)
+    team: _line(80) | None = None  # display name of the team the value belongs to
+    player: _line(80) | None = None  # display name of the player the value belongs to
 
 
 class ToolOutput(BaseModel):
@@ -44,7 +71,7 @@ class ToolOutput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     found: StrictBool
-    reason: str | None = None
+    reason: _line(300, min_length=0) | None = None
     stats: tuple[Stat, ...] = ()
 
     @model_validator(mode="after")

@@ -1,0 +1,82 @@
+"""Settings come from the environment or from ``.env``; secrets never show in text output."""
+
+import re
+from pathlib import Path
+
+from tacticlens_ai.settings import Settings
+
+from tacticlens_ai.gateway import Gateway, build_gateway
+
+ROOT = Path(__file__).parents[1]
+
+
+def settings(**values: object) -> Settings:
+    # ``_env_file=None``: a developer's own ``.env`` must not leak into a test.
+    return Settings(_env_file=None, **values)
+
+
+def test_without_any_configuration_the_settings_have_safe_defaults() -> None:
+    s = settings()
+
+    assert s.anthropic_api_key is None
+    assert s.dev_auth_tokens is None
+    assert s.gateway_config == Path("config/models.toml")
+    assert s.usage_db == Path("data/usage.sqlite3")
+
+
+def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
+    s = settings(anthropic_api_key="sk-ant-unit-test-1234", dev_auth_tokens='{"tok": {}}')
+
+    assert "sk-ant-unit-test-1234" not in repr(s)
+    assert "tok" not in repr(s)
+    assert "sk-ant-unit-test-1234" not in s.model_dump_json()
+    assert s.anthropic_api_key.get_secret_value() == "sk-ant-unit-test-1234"
+
+
+def test_an_empty_value_as_in_the_example_file_means_not_set() -> None:
+    s = settings(anthropic_api_key="", dev_auth_tokens="  ")
+
+    assert s.anthropic_api_key is None
+    assert s.dev_auth_tokens is None
+
+
+def test_settings_are_read_from_the_environment(monkeypatch) -> None:
+    monkeypatch.setenv("TACTICLENS_USAGE_DB", "/var/lib/tacticlens/usage.sqlite3")
+    monkeypatch.setenv("TACTICLENS_GATEWAY_CONFIG", "/etc/tacticlens/models.toml")
+
+    s = settings()
+
+    assert s.usage_db == Path("/var/lib/tacticlens/usage.sqlite3")
+    assert s.gateway_config == Path("/etc/tacticlens/models.toml")
+
+
+def test_the_example_file_lists_every_setting_and_holds_no_value() -> None:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    assignments = dict(line.split("=", 1) for line in lines if re.match(r"^[A-Z_]+=", line))
+
+    assert set(assignments) >= {
+        "ANTHROPIC_API_KEY",
+        "DEV_AUTH_TOKENS",
+        "TACTICLENS_GATEWAY_CONFIG",
+        "TACTICLENS_USAGE_DB",
+    }
+    assert all(value == "" for value in assignments.values())
+
+
+def test_the_local_data_directory_is_not_committed() -> None:
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    assert "data/" in ignored
+    assert ".env" in ignored
+
+
+def test_a_gateway_can_be_built_from_the_settings_without_a_key_or_a_network(
+    tmp_path: Path,
+) -> None:
+    s = settings(
+        gateway_config=ROOT / "config" / "models.toml", usage_db=tmp_path / "usage.sqlite3"
+    )
+
+    gateway = build_gateway(s)
+
+    assert isinstance(gateway, Gateway)

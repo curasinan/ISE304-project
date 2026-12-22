@@ -1,0 +1,235 @@
+"""SQLite usage store: usage rows, quotas and the atomic reservation (GW-15)."""
+
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from tacticlens_ai.usage import SqliteUsageStore, UsageRecord
+
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+MONTH = "2026-12"
+_counter = iter(range(1, 10_000))
+
+
+def record(**changes: object) -> UsageRecord:
+    n = next(_counter)
+    values: dict[str, object] = {
+        "attempt_id": f"00000000-0000-4000-8000-{n:012d}",
+        "request_id": f"10000000-0000-4000-8000-{n:012d}",
+        "attempt_no": 1,
+        "team_id": "t-01",
+        "user_id": "u-01",
+        "purpose": "assistant",
+        "model": "anthropic/claude-sonnet-5-6",
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "cost_micro_usd": 700,
+        "cost_estimated": False,
+        "latency_ms": 840,
+        "status": "ok",
+        "error_kind": None,
+        "created_at": NOW,
+    }
+    values.update(changes)
+    return UsageRecord(**values)
+
+
+async def reserve(store: SqliteUsageStore, amount: int = 700, **changes: object):
+    values: dict[str, object] = {
+        "team_id": "t-01",
+        "month": MONTH,
+        "amount_micro_usd": amount,
+        "default_limit_micro_usd": 2000,
+        "system_limit_micro_usd": 1_000_000,
+        "now": NOW,
+        "ttl_seconds": 600,
+    }
+    values.update(changes)
+    return await store.reserve(**values)
+
+
+async def test_gw15_usage_rows_and_quotas_survive_a_restart(tmp_path: Path) -> None:
+    path = tmp_path / "usage.sqlite3"
+    first = SqliteUsageStore(path)
+    row = record(input_tokens=None, output_tokens=None, cost_estimated=True, error_kind="timeout")
+    await first.record(row)
+    await first.set_quota("t-01", 5_000_000, updated_by="admin-1")
+    first.close()
+
+    second = SqliteUsageStore(path)
+
+    assert await second.list_records() == [row]
+    assert await second.get_quota("t-01") == 5_000_000
+    assert await second.month_spend("t-01", MONTH) == 700
+    second.close()
+
+
+async def test_gw15_the_store_creates_the_directory_of_its_file(tmp_path: Path) -> None:
+    store = SqliteUsageStore(tmp_path / "data" / "nested" / "usage.sqlite3")
+
+    await store.record(record())
+
+    assert (tmp_path / "data" / "nested" / "usage.sqlite3").is_file()
+    store.close()
+
+
+async def test_gw15_spend_is_counted_per_team_and_per_calendar_month_in_utc() -> None:
+    store = SqliteUsageStore(":memory:")
+    istanbul = timezone(timedelta(hours=3))
+    await store.record(record(cost_micro_usd=100))
+    await store.record(record(cost_micro_usd=250, status="timeout", cost_estimated=True))
+    await store.record(record(cost_micro_usd=40, team_id="t-02"))
+    # 02:00 on 1 January in Istanbul is still 31 December in UTC.
+    await store.record(
+        record(cost_micro_usd=5, created_at=datetime(2027, 1, 1, 2, 0, tzinfo=istanbul))
+    )
+    await store.record(record(cost_micro_usd=7, created_at=datetime(2027, 1, 1, 0, 0, tzinfo=UTC)))
+
+    assert await store.month_spend("t-01", "2026-12") == 355
+    assert await store.month_spend("t-01", "2027-01") == 7
+    assert await store.month_spend("t-02", "2026-12") == 40
+    assert await store.month_spend("t-03", "2026-12") == 0
+    assert await store.total_month_spend("2026-12") == 395
+
+
+async def test_gw15_records_can_be_listed_per_team_and_month_in_the_order_they_were_written() -> (
+    None
+):
+    store = SqliteUsageStore(":memory:")
+    a, b, c = record(), record(team_id="t-02"), record(created_at=datetime(2027, 1, 3, tzinfo=UTC))
+    for row in (a, b, c):
+        await store.record(row)
+
+    assert await store.list_records() == [a, b, c]
+    assert await store.list_records(team_id="t-01") == [a, c]
+    assert await store.list_records(team_id="t-01", month="2026-12") == [a]
+
+
+async def test_gw15_a_time_without_a_time_zone_is_refused() -> None:
+    with pytest.raises(ValueError, match="time zone"):
+        record(created_at=datetime(2026, 12, 22, 12, 0))
+
+
+async def test_gw15_a_reservation_is_granted_while_the_limit_covers_it_and_refused_after() -> None:
+    store = SqliteUsageStore(":memory:")
+
+    first = await reserve(store)
+    second = await reserve(store)
+    third = await reserve(store)
+
+    assert (first.granted, second.granted, third.granted) == (True, True, False)
+    assert first.reservation_id != second.reservation_id
+    assert third.reservation_id is None
+    assert (third.scope, third.limit_micro_usd, third.remaining_micro_usd) == ("team", 2000, 600)
+    assert await store.reserved("t-01", MONTH, now=NOW) == 1400
+
+
+async def test_gw15_recorded_spend_and_reservations_both_count_against_the_limit() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.record(record(cost_micro_usd=700))
+
+    first = await reserve(store)
+    second = await reserve(store)
+
+    assert (first.granted, second.granted) == (True, False)
+    assert second.remaining_micro_usd == 600
+
+
+async def test_gw15_a_released_reservation_frees_its_amount() -> None:
+    store = SqliteUsageStore(":memory:")
+    first = await reserve(store, amount=2000)
+    assert (await reserve(store)).granted is False
+
+    await store.release(first.reservation_id)
+    await store.release(first.reservation_id)  # releasing twice does no harm
+
+    assert await store.reserved("t-01", MONTH, now=NOW) == 0
+    assert (await reserve(store)).granted is True
+
+
+async def test_gw15_a_reservation_that_was_never_released_stops_counting_after_its_time_limit() -> (
+    None
+):
+    store = SqliteUsageStore(":memory:")
+    await reserve(store, amount=2000, ttl_seconds=600)
+
+    just_before = await reserve(store, now=NOW + timedelta(seconds=599))
+    just_after = await reserve(store, now=NOW + timedelta(seconds=600))
+
+    assert (just_before.granted, just_after.granted) == (False, True)
+    assert await store.reserved("t-01", MONTH, now=NOW + timedelta(seconds=600)) == 700
+
+
+async def test_gw15_the_quota_row_of_a_team_wins_over_the_default() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.set_quota("t-01", 700, updated_by="admin-1")
+
+    first = await reserve(store)
+    second = await reserve(store)
+
+    assert (first.granted, second.granted) == (True, False)
+    assert (second.limit_micro_usd, second.remaining_micro_usd) == (700, 0)
+    assert await store.get_quota("t-02") is None
+
+
+async def test_gw15_a_negative_quota_is_refused_and_the_old_one_stays() -> None:
+    # UC-14 E1.
+    store = SqliteUsageStore(":memory:")
+    await store.set_quota("t-01", 900, updated_by="admin-1")
+
+    with pytest.raises(ValueError, match="negative"):
+        await store.set_quota("t-01", -1, updated_by="admin-2")
+
+    assert await store.get_quota("t-01") == 900
+
+
+async def test_gw15_a_quota_can_be_changed_and_a_quota_of_zero_blocks_the_team() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.set_quota("t-01", 900, updated_by="admin-1")
+    await store.set_quota("t-01", 0, updated_by="admin-2")
+
+    refused = await reserve(store, amount=1)
+
+    assert await store.get_quota("t-01") == 0
+    assert (refused.granted, refused.limit_micro_usd) == (False, 0)
+
+
+async def test_gw15_the_system_limit_counts_the_spend_and_the_reservations_of_all_teams() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.record(record(team_id="t-01", cost_micro_usd=400))
+    held = await reserve(store, team_id="t-02", amount=500, system_limit_micro_usd=1500)
+
+    refused = await reserve(store, team_id="t-03", amount=700, system_limit_micro_usd=1500)
+    granted = await reserve(store, team_id="t-03", amount=600, system_limit_micro_usd=1500)
+
+    assert held.granted is True
+    assert (refused.granted, refused.scope) == (False, "system")
+    assert (refused.limit_micro_usd, refused.remaining_micro_usd) == (1500, 600)
+    assert granted.granted is True
+
+
+async def test_gw15_an_amount_of_zero_is_always_granted_and_holds_nothing() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.set_quota("t-01", 0, updated_by="admin-1")
+
+    decision = await reserve(store, amount=0)
+
+    assert decision.granted is True
+    assert await store.reserved("t-01", MONTH, now=NOW) == 0
+
+
+async def test_gw15_two_connections_to_one_file_see_each_others_reservations(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "usage.sqlite3"
+    first, second = SqliteUsageStore(path), SqliteUsageStore(path)
+
+    one = await reserve(first, amount=1500)
+    two = await reserve(second, amount=1500)
+    await first.release(one.reservation_id)
+    three = await reserve(second, amount=1500)
+
+    assert (one.granted, two.granted, three.granted) == (True, False, True)
+    first.close()
+    second.close()

@@ -1,0 +1,112 @@
+"""Gateway: what is written about every model call, and what is not (GW-07)."""
+
+import logging
+import math
+import uuid
+from pathlib import Path
+
+from support.fake_llm import LOCAL, PRIMARY, Fail, Reply
+from support.gateway_factory import NOW, ask, make_gateway
+from tacticlens_ai.usage import SqliteUsageStore
+
+QUESTION = "What was our PPDA in this match?"
+
+
+async def test_gw07_the_record_names_who_why_which_model_the_tokens_cost_and_latency() -> None:
+    h = make_gateway({PRIMARY: Reply(delay=0.02)})
+
+    result = await h.gateway.complete(ask(team_id="t-07", user_id="u-42", purpose="report"))
+
+    (row,) = await h.store.list_records()
+    assert (row.team_id, row.user_id, row.purpose) == ("t-07", "u-42", "report")
+    assert row.model == PRIMARY
+    assert (row.input_tokens, row.output_tokens) == (100, 50)
+    assert (row.cost_micro_usd, row.cost_estimated) == (700, False)
+    assert isinstance(row.latency_ms, int)
+    assert 15 <= row.latency_ms < 5000
+    assert (row.status, row.error_kind) == ("ok", None)
+    assert row.created_at == NOW
+    assert (row.request_id, row.attempt_no) == (result.request_id, 1)
+    assert uuid.UUID(row.attempt_id)
+    assert uuid.UUID(row.request_id)
+    assert result.latency_ms >= row.latency_ms
+
+
+async def test_gw07_every_attempt_of_a_request_has_its_own_record() -> None:
+    h = make_gateway({PRIMARY: Fail("server_error"), LOCAL: Reply()})
+
+    result = await h.gateway.complete(ask())
+
+    rows = await h.store.list_records()
+    assert [(r.attempt_no, r.model, r.status, r.error_kind) for r in rows] == [
+        (1, PRIMARY, "provider_error", "server_error"),
+        (2, PRIMARY, "provider_error", "server_error"),
+        (3, PRIMARY, "provider_error", "server_error"),
+        (4, LOCAL, "ok", None),
+    ]
+    assert len({r.attempt_id for r in rows}) == 4
+    assert {r.request_id for r in rows} == {result.request_id}
+
+
+async def test_gw07_a_caller_can_name_the_request_so_that_several_calls_share_one_id() -> None:
+    h = make_gateway()
+    request_id = str(uuid.uuid4())
+
+    await h.gateway.complete(ask(request_id=request_id))
+    await h.gateway.complete(ask(request_id=request_id))
+
+    rows = await h.store.list_records()
+    assert [(r.request_id, r.attempt_no) for r in rows] == [(request_id, 1), (request_id, 2)]
+
+
+async def test_gw07_missing_token_counts_of_a_paid_model_give_an_estimated_cost() -> None:
+    h = make_gateway({PRIMARY: Reply(text="x" * 30, input_tokens=None, output_tokens=None)})
+
+    result = await h.gateway.complete(ask())
+
+    (row,) = await h.store.list_records()
+    assert (row.input_tokens, row.output_tokens) == (None, None)
+    assert row.cost_estimated is True
+    # One token per three characters: the question at the input price, the answer at the
+    # output price.
+    assert row.cost_micro_usd == math.ceil(len(QUESTION) / 3) * 2 + 10 * 10
+    assert result.cost_estimated is True
+
+
+async def test_gw07_the_local_model_is_recorded_with_a_cost_of_zero() -> None:
+    h = make_gateway({LOCAL: Reply(input_tokens=None, output_tokens=None)})
+
+    await h.gateway.complete(ask(model="local"))
+
+    (row,) = await h.store.list_records()
+    assert (row.model, row.cost_micro_usd, row.cost_estimated) == (LOCAL, 0, False)
+
+
+async def test_gw07_neither_the_question_nor_the_answer_is_written_to_the_store(
+    tmp_path: Path,
+) -> None:
+    store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+    h = make_gateway({PRIMARY: Reply(text="ANSWER-7731-PRIVATE")}, store=store)
+
+    await h.gateway.complete(ask(messages=[{"role": "user", "content": "QUESTION-9917-PRIVATE"}]))
+    store.close()
+
+    written = b"".join(path.read_bytes() for path in sorted(tmp_path.iterdir()))  # noqa: ASYNC240
+    assert b"u-01" in written  # the record itself is there
+    assert b"QUESTION-9917" not in written
+    assert b"ANSWER-7731" not in written
+
+
+async def test_gw07_the_log_names_the_failure_but_carries_no_message_text(
+    caplog: logging.LogCaptureFixture,
+) -> None:
+    h = make_gateway({PRIMARY: Fail("auth"), LOCAL: Reply(text="ANSWER-7731-PRIVATE")})
+
+    with caplog.at_level(logging.DEBUG):
+        await h.gateway.complete(
+            ask(messages=[{"role": "user", "content": "QUESTION-9917-PRIVATE"}])
+        )
+
+    assert "auth" in caplog.text
+    assert "QUESTION-9917" not in caplog.text
+    assert "ANSWER-7731" not in caplog.text

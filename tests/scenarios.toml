@@ -210,6 +210,12 @@ section = "A"
 title = "System-wide monthly cap"
 expected = "When the recorded spend of all teams plus the requests in flight would pass the system-wide cap, the request is refused with a clear message and no model is called, whatever the team's own quota is."
 
+[[scenario]]
+id = "GW-17"
+section = "A"
+title = "Requests that must not fall back"
+expected = "An evaluation run, and a caller that asks for it, gets no answer from the local model: when the requested model fails, the request fails with an error. An evaluation must measure the model it names, and the assistant restarts a question on the local model itself."
+
 # --- B: analyst assistant -----------------------------------------------------
 
 [[scenario]]

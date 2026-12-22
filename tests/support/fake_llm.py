@@ -1,0 +1,131 @@
+"""A scripted stand-in for the model provider, used by the gateway unit tests.
+
+It implements the ``LLMClient`` interface of the gateway. A test writes down, per
+model, what the provider does on each call: answer, fail in a given way, never
+answer, or stream some text and then stop. Nothing here talks to a network.
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+
+from tacticlens_ai.gateway.llm import (
+    ErrorKind,
+    ModelCall,
+    ProviderError,
+    RawResponse,
+    StreamChunk,
+    ToolCall,
+)
+
+PRIMARY = "anthropic/claude-sonnet-5-6"
+CHEAP = "anthropic/claude-haiku-5-5"
+LOCAL = "ollama_chat/llama3.1:8b"
+
+
+@dataclass(frozen=True)
+class Reply:
+    """The provider answers."""
+
+    text: str = "answer"
+    input_tokens: int | None = 100
+    output_tokens: int | None = 50
+    tool_calls: tuple[ToolCall, ...] = ()
+    delay: float = 0.0
+    finish_reason: str = "stop"
+
+
+@dataclass(frozen=True)
+class Fail:
+    """The provider call ends with an error of this kind."""
+
+    kind: ErrorKind
+    delay: float = 0.0
+
+
+@dataclass(frozen=True)
+class Hang:
+    """The provider never answers."""
+
+
+@dataclass(frozen=True)
+class Stream:
+    """The provider streams these pieces of text and then does what ``then`` says.
+
+    ``then=None`` means that the stream simply ends without a final message.
+    """
+
+    deltas: tuple[str, ...]
+    then: Reply | Fail | Hang | None = field(default_factory=Reply)
+
+
+Step = Reply | Fail | Hang | Stream
+
+
+class FakeLLMClient:
+    """Plays a script: ``{model: [step, step, ...]}`` or ``{model: step}`` (repeated)."""
+
+    def __init__(self, script: dict[str, Step | list[Step]] | None = None) -> None:
+        self._script = {
+            model: list(steps) if isinstance(steps, list) else steps
+            for model, steps in (script or {}).items()
+        }
+        self.calls: list[ModelCall] = []
+
+    def calls_to(self, model: str) -> list[ModelCall]:
+        return [call for call in self.calls if call.model == model]
+
+    def _next_step(self, call: ModelCall) -> Step:
+        self.calls.append(call)
+        planned = self._script.get(call.model)
+        if isinstance(planned, list):
+            return planned.pop(0) if planned else Reply()
+        return planned if planned is not None else Reply()
+
+    async def complete(self, call: ModelCall) -> RawResponse:
+        step = self._next_step(call)
+        if isinstance(step, Stream):
+            raise AssertionError("the script has a stream where a plain call was made")
+        return await self._finish(step, text=None)
+
+    async def stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
+        step = self._next_step(call)
+        if not isinstance(step, Stream):
+            step = (
+                Stream(deltas=(step.text,), then=step)
+                if isinstance(step, Reply)
+                else Stream((), step)
+            )
+        for delta in step.deltas:
+            await asyncio.sleep(0)
+            yield StreamChunk(text=delta)
+        if step.then is None:
+            return
+        yield StreamChunk(final=await self._finish(step.then, text="".join(step.deltas)))
+
+    async def _finish(self, step: Reply | Fail | Hang, text: str | None) -> RawResponse:
+        if isinstance(step, Hang):
+            await asyncio.Event().wait()
+        if step.delay:
+            await asyncio.sleep(step.delay)
+        if isinstance(step, Fail):
+            raise ProviderError(step.kind, f"simulated provider failure: {step.kind}")
+        content = step.text if text is None else text
+        message: dict = {"role": "assistant", "content": content}
+        if step.tool_calls:
+            message["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in step.tool_calls
+            ]
+        return RawResponse(
+            text=content,
+            tool_calls=step.tool_calls,
+            message=message,
+            finish_reason=step.finish_reason,
+            input_tokens=step.input_tokens,
+            output_tokens=step.output_tokens,
+        )

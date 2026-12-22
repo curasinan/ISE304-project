@@ -1,0 +1,75 @@
+# Gateway configuration: which models exist, what they cost, how long a call may
+# take, how often it is retried, and how much a team may spend in a month.
+#
+# Callers name a model by its alias (primary, cheap, local), never by its
+# provider name. Money is written as a string so that it stays an exact decimal.
+# A model without prices is refused when this file is loaded.
+
+[models.primary]
+litellm_model = "anthropic/claude-sonnet-5-6"
+api_base = "https://api.anthropic.com"
+# US dollars per million tokens, as published by Anthropic; checked on 2026-12-22.
+input_usd_per_mtok = "2.00"
+output_usd_per_mtok = "10.00"
+timeout_seconds = 45
+max_retries = 2
+fallback = "local"
+
+[models.cheap]
+litellm_model = "anthropic/claude-haiku-5-5"
+api_base = "https://api.anthropic.com"
+input_usd_per_mtok = "0.10"
+output_usd_per_mtok = "0.50"
+# A prompt of more than 100,000 tokens is charged at the higher rates below.
+long_prompt_threshold_tokens = 100000
+long_input_usd_per_mtok = "0.50"
+long_output_usd_per_mtok = "2.50"
+timeout_seconds = 30
+max_retries = 2
+fallback = "local"
+
+[models.local]
+# Runs in Ollama on the project's own machine. "ollama_chat/" (not "ollama/") is the
+# LiteLLM prefix that passes tool definitions to the model.
+litellm_model = "ollama_chat/llama3.1:8b"
+api_base = "http://localhost:11434"
+free = true
+input_usd_per_mtok = "0"
+output_usd_per_mtok = "0"
+timeout_seconds = 120
+max_retries = 0
+
+[limits]
+# Characters of all messages and tool definitions of one call (about 20,000 tokens).
+max_input_chars = 60000
+# Claude Sonnet 5.6 always thinks, and thinking counts as output: the limit has to
+# leave room for the thinking and for the answer.
+default_max_output_tokens = 4096
+max_output_tokens = 8192
+
+[retry]
+# Seconds to wait before the first and before the second retry of the same model.
+backoff_seconds = [1.0, 4.0]
+
+[quota]
+# Monthly limit of a team that has no quota row of its own (FR-37). An
+# administrator changes the limit of a team through the usage store (UC-14).
+default_team_monthly_usd = "5.00"
+# All teams together, evaluation runs included. NFR-14 allows 100 US dollars a
+# month; the difference is a margin for calls that cost more than their estimate.
+system_monthly_usd = "95.00"
+# How long a request may hold its share of the quota. A request that never
+# reports back (a crashed process) stops counting after this time.
+reservation_ttl_seconds = 600
+
+# What one request is expected to use. Priced with the model the request names,
+# this is the amount a request has to find in the quota to be admitted. A request
+# of the assistant is one question with up to three model calls.
+[quota.request_estimate_tokens]
+assistant = { input = 12000, output = 4000 }
+report = { input = 8000, output = 4000 }
+evaluation = { input = 12000, output = 4000 }
+
+[fallback]
+# An evaluation run measures the model it names: no answer from another model.
+disabled_for_purposes = ["evaluation"]

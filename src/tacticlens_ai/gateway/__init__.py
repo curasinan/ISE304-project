@@ -1,0 +1,50 @@
+"""The LLM gateway: one entry point for every model call of the platform."""
+
+from typing import TYPE_CHECKING
+
+from tacticlens_ai.gateway.config import GatewayConfig, ModelConfig, load_gateway_config
+from tacticlens_ai.gateway.errors import (
+    AllModelsFailed,
+    GatewayError,
+    InputTooLarge,
+    ProviderRejected,
+    QuotaExceeded,
+    UnknownModel,
+)
+from tacticlens_ai.gateway.gateway import Gateway
+from tacticlens_ai.gateway.schemas import Admission, LLMRequest, LLMResult, StreamEvent
+
+if TYPE_CHECKING:
+    from tacticlens_ai.settings import Settings
+
+__all__ = [
+    "Admission",
+    "AllModelsFailed",
+    "Gateway",
+    "GatewayConfig",
+    "GatewayError",
+    "InputTooLarge",
+    "LLMRequest",
+    "LLMResult",
+    "ModelConfig",
+    "ProviderRejected",
+    "QuotaExceeded",
+    "StreamEvent",
+    "UnknownModel",
+    "build_gateway",
+    "load_gateway_config",
+]
+
+
+def build_gateway(settings: "Settings") -> Gateway:
+    """A gateway on LiteLLM and the SQLite usage store, as the settings describe it."""
+    # Imported here: LiteLLM is slow to import, and only a running service needs it.
+    from tacticlens_ai.gateway.client import LiteLLMClient
+    from tacticlens_ai.usage.sqlite import SqliteUsageStore
+
+    config = load_gateway_config(settings.gateway_config)
+    return Gateway(
+        config=config,
+        client=LiteLLMClient(config, anthropic_api_key=settings.anthropic_api_key),
+        store=SqliteUsageStore(settings.usage_db),
+    )

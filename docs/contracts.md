@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.4 (2026-12-22). Nothing in this document is agreed yet.**
+**Status: proposal v0.5 (2026-12-23). Nothing in this document is agreed yet.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -10,7 +10,8 @@ and 4 exist in `src/tacticlens_ai/` (`auth`, `usage`, `gateway`), with the
 stand-ins named there, and are covered by unit tests that run without a network
 and without an API key. No call to a real model has been made yet. Sections 3
 and 5 (assistant) and everything about evaluation, monitoring and deployment are
-still plans; see the status table in `README.md`.
+still plans; see the status table in `README.md`. Version 0.5 records what an
+independent review of section A changed; the rows it changed are marked.
 
 This repository contains only the AI platform layer (LLM gateway, analyst
 assistant, evaluation, observability). Authentication, the database schema, the
@@ -50,14 +51,14 @@ D-01; WBS-1.2). The AI layer never checks passwords or issues tokens. For every
 request it turns the bearer token into an identity:
 
 ```python
-class Membership(BaseModel):
-    team_id: str
-    role: str  # role names are defined by the backend
+class Membership(BaseModel):  # frozen
+    team_id: str  # not empty
+    role: str  # not empty; role names are defined by the backend
 
 
-class AuthContext(BaseModel):
-    user_id: str
-    memberships: list[Membership]
+class AuthContext(BaseModel):  # frozen
+    user_id: str  # not empty
+    memberships: tuple[Membership, ...] = ()
     is_admin: bool = False
 
 
@@ -66,10 +67,14 @@ class AuthProvider(Protocol):
         """Raise InvalidCredentials for a missing, malformed, expired or unknown token."""
 ```
 
+An identity cannot be changed after it was built (the memberships are a tuple),
+so that code handling one request cannot alter what a later request sees.
+
 How the AI layer uses it:
 
 - No token or `InvalidCredentials`: the request ends with HTTP 401 and no model
-  is called.
+  is called. One known exception concerns the status code only, see "Known
+  limit" in section 5.
 - The request names the team it acts for. If the user is not a member of that
   team, the request ends with HTTP 403 and no model is called (team isolation,
   FR-04, NFR-02).
@@ -84,13 +89,19 @@ How the AI layer uses it:
   team. `user_id` is written as well; the requirements do not ask for it, the
   owner of this repository does.
 
-Stand-in (implemented): `StaticTokenAuthProvider`. It reads a table of
-development tokens from the `DEV_AUTH_TOKENS` setting in `.env`, one JSON object
-of the form `{"<token>": {"user_id": "...", "teams": {"<team id>": "<role>"},
-"is_admin": false}}`. Without that setting no token is accepted. The HTTP
-dependency `require_auth` answers a missing, malformed or unknown token with
-HTTP 401 before the route runs. The team and role checks (HTTP 403) come with
-the assistant endpoint in section B.
+Stand-in (implemented): `StaticTokenAuthProvider`, built by
+`build_auth_provider(settings)`. It reads a table of development tokens from
+the `DEV_AUTH_TOKENS` setting in `.env`, one JSON object of the form
+`{"<token>": {"user_id": "...", "teams": {"<team id>": "<role>"},
+"is_admin": false}}`. Without that setting no token is accepted. A table that
+cannot work is refused when the service starts, with a message that names the
+problem and never the content: text that is not JSON, the same token twice, an
+empty user or team ID, or a token that an HTTP header cannot carry (empty, with
+a space, or with a character outside printable ASCII). The HTTP dependency
+`require_auth` answers a missing, malformed or unknown token with HTTP 401
+before the route runs. The team and role checks (HTTP 403) come with the
+assistant endpoint in section B, which is also where the provider is attached
+to the application.
 
 Open questions for Zeynep:
 
@@ -144,8 +155,10 @@ The authoritative definition is `src/tacticlens_ai/usage/base.py`.
   month" and names no time zone; this proposal uses UTC *(proposal)*.
 - `get_quota` returns `None` when the team has no quota row. The gateway then
   uses its configured default quota. A missing row never means "unlimited".
-- `set_quota` refuses a negative limit and keeps the old one (UC-14 E1).
-  `updated_by` is the user ID of the administrator who made the change.
+- `set_quota` accepts a whole number of micro-USD from 0 to 2^63 - 1. It
+  refuses everything else with `ValueError` (a negative amount, a fraction,
+  infinity, `True`) and keeps the old limit (UC-14 E1). `updated_by` is the user
+  ID of the administrator who made the change.
 - The default quota of a team and a system-wide monthly cap are configuration
   values of the gateway. The cap protects the limit of 100 US dollars per month
   for the whole system, evaluation runs included (NFR-14).
@@ -157,7 +170,14 @@ requests hold, and either holds the new amount or refuses it. It checks the
 team's limit first and the system-wide limit second, and its answer
 (`QuotaDecision`) says which of the two refused and how much was left. A held
 amount stops counting when it is released, or `ttl_seconds` after it was granted
-if the process that held it never reports back. The SQLite stand-in does this in
+if the process that held it never reports back. Two known limits follow from
+that. A request that runs longer than `ttl_seconds` loses its hold while it is
+still running; the shipped value (900 seconds) is above the longest path of one
+assistant question with all its retries (about 780 seconds), and nothing checks
+that relation when the configuration is loaded. And a hold belongs to the month
+in which it was made: a request that starts just before midnight UTC on the
+last day of a month is charged to the new month, where its hold does not count.
+In both cases at most the one request overshoots. The SQLite stand-in does this in
 one `BEGIN IMMEDIATE` transaction with a third table, `reservation`
 (`reservation_id`, `team_id`, `month`, `amount_micro_usd`, `expires_at`); a
 PostgreSQL implementation needs the same guarantee, for example with a row lock
@@ -188,15 +208,35 @@ Proposed quota table: `team_id` (primary key), `monthly_limit_micro_usd`,
 |---|---|---|---|
 | `ok` | empty | The model answered | From the provider's token counts; estimated if it reported none |
 | `timeout` | `timeout` | No answer within the time limit | Estimated: the provider may have read the prompt |
-| `interrupted` | `connection`, `timeout`, `incomplete`, `server_error`, ... | A streamed answer broke after its first piece | Estimated: prompt plus the pieces that arrived |
+| `interrupted` | `connection`, `timeout`, `incomplete`, `server_error`, ... | A streamed answer broke after its first piece of text | Estimated: prompt plus the pieces that arrived |
 | `interrupted` | `abandoned` | The caller went away during the call | Estimated in the same way |
-| `provider_error` | `rate_limited`, `server_error`, `connection`, `auth`, `incomplete` | The provider did not process the call | 0 |
+| `provider_error` | `rate_limited`, `server_error`, `connection`, `auth`, `not_found`, `incomplete` | The call failed before any text arrived | 0; estimated (the prompt) if a stream had already delivered something that is not text, such as thinking or the arguments of a tool call |
 | `rejected` | `bad_request` | The provider rejected the request itself | 0 |
+
+A fault inside the model client that is not a provider error (a bug) is
+recorded as `provider_error` with `server_error`, because the call may have
+been made.
 
 An estimated cost (`cost_estimated` is true) counts one token per three
 characters of text, at the model's prices. It is a stand-in for a number that
 only the provider's invoice knows, and it counts against the quota like any
-other cost. The usage table never holds the text of a question or of an answer.
+other cost. For a call that timed out or was cut off it is a lower bound: what
+the provider generated and never delivered is not in it, and Claude Sonnet 5.6
+thinks before it writes and bills that thinking as output. Whether to count
+such a call at its full output limit instead is an open decision of the owner;
+the first run against the real API has to compare these estimates with the
+invoice. The usage table never holds the text of a question or of an answer.
+
+When the store fails *(implemented)*: `record` and `release` may raise. If
+`record` raises, the answer is still delivered, because the model has been
+called and may have been paid. The gateway writes an error-level log record
+with `alert = "usage_record_failed"` that carries the request ID, the model,
+the status, the token counts and the cost (never a message text), and the
+request keeps its hold on the quota until `ttl_seconds` have passed, instead of
+giving it back at once. If `release` raises, the hold runs out in the same
+way. A store whose calls can be interrupted (a database on the network) must
+make `record` and `release` safe to finish after the caller has gone away; the
+gateway shields both calls from a cancellation.
 
 Money is stored as integer micro-USD so that the quota comparison gives the same
 result on SQLite and PostgreSQL.
@@ -214,10 +254,25 @@ first model call, and the estimate is held until the request has ended.
   what is left no longer covers a request. This reading takes "the cost of one
   request" as the estimate. A request that costs less than its estimate leaves
   the difference in the quota; one that costs more takes the quota below zero
-  by the difference, once, and the next request is refused.
+  by the difference, and the next request is refused.
+- **Known limit, open decision of the owner.** The hold is an estimate and not
+  the largest amount a request can cost, so the quota is a soft limit when
+  requests arrive at the same time: every request that is admitted in the same
+  moment can cost more than it holds. With the shipped configuration an
+  assistant request on the primary model holds 0.064 USD, while the limits allow
+  up to 0.122 USD per model call and 0.366 USD for three calls. The independent
+  review measured, with mocked models, 78 requests admitted at once on a fresh
+  quota of 5 USD and a worst case of about 28 USD spent; for the system-wide
+  cap of 95 USD the worst case was about 114 USD. Holding the largest possible
+  amount instead would refuse the second request of the FR-37 acceptance test
+  far too early. What can limit it: higher estimates or lower output limits in
+  the configuration, a limit on requests per team at the same time (backend),
+  and a spend limit in the provider's console as the last line.
 - What bounds the damage of a wrong estimate: the output limit of a call
   (`max_output_tokens`), the input limit (`max_input_chars`) and the limit of
-  three model calls per question in the assistant.
+  three model calls per question in the assistant. The gateway does not limit
+  the number of model calls under one admission; the assistant has to
+  (section B).
 - UC-14 step 5: the limit is read inside the same step that admits the request,
   so a changed quota applies from the next request of that team on.
 - A request to the local model is estimated at zero and is always admitted. A
@@ -419,10 +474,14 @@ Errors, all subclasses of `GatewayError` with a stable `code`:
 | Error | When | A model was called |
 |---|---|---|
 | `UnknownModel` | The request names a model alias that is not configured | No |
-| `InputTooLarge` | Messages and tool definitions are longer than `max_input_chars` | No |
+| `InputTooLarge` | What would be sent to the model is longer than `max_input_chars`: every field of every message (text, earlier tool calls, thinking blocks) and the tool definitions | No |
 | `QuotaExceeded` | The team's monthly quota or the system-wide cap does not cover another request; the message names the limit, what is left and who can change it | No |
-| `ProviderRejected` | The provider rejected the request itself (HTTP 400, 404 or 422) | Yes, once |
+| `ProviderRejected` | The requested model's provider rejected the request itself (HTTP 400, 422 or another 4xx that the table below does not name) | Yes, at least once: retries of an earlier failure can come before the rejection |
 | `AllModelsFailed` | No model produced an answer; `failures` lists the last error kind per model. There is no answer (NFR-11) | Yes |
+
+`gateway.admit`, `gateway.complete` and `gateway.stream` raise `ValueError`
+for a mistake of the calling code (see the admission rules below); no model is
+called then either.
 
 What the gateway does with a failed call *(decided by the owner of this
 repository on 2026-12-22; FR-35 asks for the fallback "when the service fails or
@@ -430,18 +489,36 @@ is unreachable" and names no exception)*:
 
 | Failure | Same model again | Local model |
 |---|---|---|
-| Rate limit (429), server error (5xx), connection error | Up to `max_retries` times, with the configured waits | Yes, after the retries |
-| Timeout | No: the call has already used its whole time limit | Yes, at once |
+| Rate limit (429), server error (5xx, HTTP 504 included), connection error, a stream that ends without its final message, an unexpected fault in the model client | Up to `max_retries` times, with the configured waits | Yes, after the retries |
+| Timeout: the gateway's own time limit ran out (or the provider answered HTTP 408) | No: the call has already used its whole time limit | Yes, at once |
 | Provider does not accept the account (401, 402, 403; or no API key configured) | No | Yes, and an error-level log record with `alert = "provider_auth_failed"`; the alert metric follows in section D |
-| Provider rejects the request (400, 404, 422) | No | No: `ProviderRejected` |
-| A streamed answer breaks after its first piece | No | No: the stream ends with an `error` event |
+| Provider does not know the model (404): a wrong or retired model ID, or a local model that was never pulled *(changed on 2026-12-23, see below)* | No | Yes, and an error-level log record with `alert = "provider_model_missing"` |
+| The requested model's provider rejects the request (400, 422, another 4xx) | No | No: `ProviderRejected` |
+| The local model rejects a request it got as a fallback *(changed on 2026-12-23)* | No | It is one more failed model: `AllModelsFailed` |
+| A streamed answer breaks after its first piece of text | No | No: the stream ends with an `error` event |
 | The caller goes away (cancelled request, closed stream) | No | No; the attempt is recorded as `interrupted` |
 
+Two rows differ from the table the owner decided on 2026-12-22 and need the
+owner's confirmation. That table listed HTTP 404 with 400 and 422. The review
+showed what that meant in practice: with Claude down and the Ollama model not
+pulled, the caller was told that its request had been rejected (HTTP 502), and
+a retired Claude model ID stopped every request although the local model could
+have answered. A 404 describes the deployment and not the request, so it is now
+handled like a rejected account. For the same reason a rejection by the local
+model no longer ends as `ProviderRejected`.
+
 No fallback at all for the purpose `evaluation` (an evaluation measures the
-model it names) and for a request with `allow_fallback=False`. Known gap:
-Anthropic reports an exhausted credit balance as HTTP 400, which the gateway
-cannot tell from a malformed request, so that case ends as `ProviderRejected`
-and not with an answer from the local model.
+model it names; this also holds for a configuration file without a `[fallback]`
+table) and for a request with `allow_fallback=False`. Known gap: Anthropic
+reports an exhausted credit balance as HTTP 400, which the gateway cannot tell
+from a malformed request, so that case ends as `ProviderRejected` and not with
+an answer from the local model.
+
+A configuration that would switch the quota off is refused when it is loaded:
+a fallback has to be a model without a price (otherwise a request that was
+checked against the quota at the price of one model could be answered at the
+price of a dearer one), and the token estimate of a purpose has to be above
+zero.
 
 Several model calls that belong to one request, for example the steps of one
 assistant question, are admitted once:
@@ -455,12 +532,24 @@ async with gateway.admission(team_id=team_id, purpose="assistant") as admission:
 They share `admission.request_id`, and their attempts are numbered through in
 the usage table. A call without an admission admits itself.
 
+Rules of an admission *(implemented)*: it is priced with the model named when
+it is opened (`model=`, default `"primary"`) and covers calls to that model or
+to a cheaper one. A call is refused with `ValueError`, before any model is
+called, when the admission belongs to another team or purpose, when the call
+names a dearer model than the admission was priced for, or when the admission
+is not open any more (its block has ended, or this gateway did not issue it).
+The number of calls under one admission is not limited here.
+
 `gateway.stream(request)` returns the answer in pieces: `StreamEvent` objects of
 type `delta` (text), then one `done` (with the `LLMResult`) or one `error`.
-Everything that fails before the first piece behaves as in `complete`. A caller
-that stops reading has to close the stream, so that the call is recorded and
-its share of the quota is given back. For a streamed call the time limit applies
-to the wait for each piece.
+Everything that fails before the first piece of text behaves as in `complete`.
+A caller that stops reading has to close the stream, so that the call is
+recorded and its share of the quota is given back. For a streamed call the time
+limit applies to the wait for the next sign of life from the provider: a piece
+of text, of thinking or of the arguments of a tool call. Known limit: Claude's
+thinking is hidden by default, and the provider then sends nothing the gateway
+can see while the model thinks, so `timeout_seconds` has to be longer than the
+longest silent pause.
 
 Limits of this version: prompt caching is not used and has no price in the
 price table; the gateway does not validate structured output; the prices are
@@ -553,7 +642,7 @@ Errors use one envelope:
 | 500 | `internal_error` | Unexpected failure; the message carries no internal details |
 | 502 | `provider_rejected` | The model provider rejected the request itself |
 | 502 | `ungrounded_answer` | The answer contained a number without a source, twice |
-| 503 | `all_models_failed` | Primary and local model both failed |
+| 503 | `all_models_failed` | No model produced an answer: the requested model failed, and the local model failed too or rejected the request |
 
 - A match of another team gets 403, as in UC-06 E2. A match that does not exist
   gets the same 403, so that the API does not reveal which match IDs exist.
@@ -563,6 +652,12 @@ Errors use one envelope:
   client should treat any other 5xx as "no answer".
 - An unknown path is HTTP 404 with the code `not_found`. That is about paths
   only; a match is never answered with 404.
+- Known limit, to be closed with the endpoint in section B: the web framework
+  reads and parses the request body before the token is checked. A request
+  without a valid token whose body is not valid JSON is therefore answered with
+  422 `invalid_request` (or 400 `http_error` for a body the parser gives up on)
+  and not with 401. The route does not run and no model is called. The body
+  size is not limited yet either; section B adds a limit and a test for both.
 - The rows for 401, 402, 413, 422, 500, 502 `provider_rejected` and 503 are
   implemented as error handlers and tested (section A). The endpoint itself
   and the rows for 403 and `ungrounded_answer` come with section B.

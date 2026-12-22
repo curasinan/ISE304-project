@@ -5,8 +5,8 @@ repository holds one part of it: the AI platform layer.
 
 | Part | What it does | Status |
 |---|---|---|
-| S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Implemented, awaiting the owner's approval |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Not started |
+| S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider. Not yet run against a real model |
 | B Analyst assistant | Answers questions only from tool results and checks every number against them | Not started |
 | C Evaluation | promptfoo question sets with a pass threshold and a cost cap per run | Not started |
 | D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions | Not started |
@@ -40,15 +40,54 @@ The unit tests need no API key. The test setup in `conftest.py`:
   price table and to offline mode.
 
 It does not cover code that reads `.env` another way, for example
-`dotenv_values()` or the `env_file` setting of pydantic-settings. When the
-application settings arrive in section A, their tests will build them without an
-env file.
+`dotenv_values()` or the `env_file` setting of pydantic-settings. The
+application settings (`tacticlens_ai.settings.Settings`) read `.env` through
+that setting, so every test builds them with `_env_file=None`. The gateway unit
+tests also block network connections: a test that tries to open one fails.
 
 ## Secrets
 
 Secrets live only in `.env`, which is git-ignored. Copy `.env.example` to `.env`
 and fill in the values. Never put a real value into `.env.example` or any other
 tracked file.
+
+## Gateway
+
+Every model call goes through `tacticlens_ai.gateway.Gateway`:
+
+```python
+from tacticlens_ai.gateway import LLMRequest, build_gateway
+from tacticlens_ai.settings import Settings
+
+gateway = build_gateway(Settings())
+result = await gateway.complete(
+    LLMRequest(
+        team_id="t-01",
+        user_id="u-01",
+        purpose="assistant",  # or "report", "evaluation"
+        model="primary",  # an alias from config/models.toml
+        messages=[{"role": "user", "content": "..."}],
+    )
+)
+```
+
+- [config/models.toml](config/models.toml) holds the model names, the prices,
+  the time limits, the number of retries and the quotas. Nothing of that is
+  written in code.
+- A failed call is retried a bounded number of times and then answered by the
+  local model, depending on how it failed; the table is in
+  [docs/contracts.md](docs/contracts.md), section 4.
+- Every attempt is written to the usage store with team, user, purpose, model,
+  tokens, cost and latency. The text of a question or an answer is never stored
+  or logged.
+- A team has a monthly quota in US dollars. A request that the quota no longer
+  covers is refused before any model is called.
+- LiteLLM is used as a library for one call at a time. The usage store is SQLite
+  behind an interface (`UsageStore`), to be replaced by the team's PostgreSQL.
+
+The local model needs [Ollama](https://ollama.com/) with `llama3.1:8b`. Without
+it the fallback fails and the caller gets an error and no answer. There is no
+HTTP endpoint yet; `POST /assistant/ask` arrives with section B.
 
 ## Test report
 
@@ -84,7 +123,13 @@ through its name (`test_gw01_...` belongs to `GW-01`).
 
 ```text
 conftest.py          test setup for the whole repository (environment guard)
-src/tacticlens_ai/   the package (gateway, assistant, tools, observability arrive section by section)
+config/models.toml   models, prices, time limits, retries, quotas
+src/tacticlens_ai/   the package
+  gateway/           the single entry point to the models; client.py is the only LiteLLM import
+  usage/             usage records and quotas: interface and SQLite implementation
+  auth/              authentication interface and a development stand-in
+  api/               bearer token check and the HTTP error envelope
+  settings.py        settings from the environment or .env
 tests/               unit tests, scenario catalog, test helpers
 scripts/             gen_test_results.py
 docs/                contracts.md, test-results.md, ai-usage.md

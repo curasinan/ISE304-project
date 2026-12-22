@@ -1,0 +1,321 @@
+# Scenario catalog for the AI platform layer.
+#
+# docs/test-results.md is generated from this file and from a pytest JUnit
+# report by scripts/gen_test_results.py. A test is linked to a scenario through
+# its name: test_gw01_... belongs to GW-01. A scenario with no executed test is
+# reported as NOT RUN.
+#
+# Scenarios that cannot be checked by pytest (real API calls, promptfoo runs,
+# docker compose, GitHub Actions) stay NOT RUN until the generator is taught to
+# read their evidence; they are listed here so that the gap is visible.
+
+[sections]
+S0 = "Scaffold and test reporting"
+A = "Gateway"
+B = "Analyst assistant"
+C = "Evaluation"
+D = "Observability and deployment"
+
+# --- S0 -----------------------------------------------------------------------
+
+[[scenario]]
+id = "TR-01"
+section = "S0"
+title = "Scenario without a linked test"
+expected = "Reported as NOT RUN."
+
+[[scenario]]
+id = "TR-02"
+section = "S0"
+title = "Every linked test passed"
+expected = "Reported as PASS, with the number of linked tests."
+
+[[scenario]]
+id = "TR-03"
+section = "S0"
+title = "A linked test failed or raised an error"
+expected = "Reported as FAIL, naming the test and the first line of its message."
+
+[[scenario]]
+id = "TR-04"
+section = "S0"
+title = "A linked test was skipped or marked as expected failure"
+expected = "Reported as NOT RUN, never as PASS, even if other linked tests passed."
+
+[[scenario]]
+id = "TR-05"
+section = "S0"
+title = "Test named after a scenario ID that is not in the catalog"
+expected = "The generator exits with an error and writes no report; tests that do not follow the naming rule are ignored."
+
+[[scenario]]
+id = "TR-06"
+section = "S0"
+title = "No test run has been recorded"
+expected = "Every scenario is reported as NOT RUN."
+
+[[scenario]]
+id = "TR-07"
+section = "S0"
+title = "Time of the recorded run"
+expected = "The report states when the run it describes happened."
+
+[[scenario]]
+id = "TR-08"
+section = "S0"
+title = "Pipe characters in expected or actual text"
+expected = "The table keeps its five columns."
+
+[[scenario]]
+id = "TR-09"
+section = "S0"
+title = "Duplicate scenario IDs in the catalog"
+expected = "The generator exits with an error and writes no report."
+
+[[scenario]]
+id = "TR-10"
+section = "S0"
+title = "Provider keys and endpoints set in the developer's shell"
+expected = "They are removed from the test process, and LiteLLM is pinned to its bundled price table."
+
+# --- A: gateway ---------------------------------------------------------------
+
+[[scenario]]
+id = "GW-01"
+section = "A"
+title = "Valid request"
+expected = "The gateway returns the model's answer and stores a usage record for the call."
+
+[[scenario]]
+id = "GW-02"
+section = "A"
+title = "Invalid credentials"
+expected = "HTTP 401; no model is called."
+
+[[scenario]]
+id = "GW-03"
+section = "A"
+title = "Provider rate limit (HTTP 429 from the model provider)"
+expected = "The call is retried a bounded number of times; once the limit is reached no further attempt is made."
+
+[[scenario]]
+id = "GW-04"
+section = "A"
+title = "Timeout and fallback"
+expected = "When the primary model times out, the local model answers and the response says that the fallback was used."
+
+[[scenario]]
+id = "GW-05"
+section = "A"
+title = "Stream cut off mid-way"
+expected = "The client gets an explicit error event, nothing is retried once output has started, and the attempt is recorded as interrupted."
+
+[[scenario]]
+id = "GW-06"
+section = "A"
+title = "Input too long"
+expected = "The request is rejected with a clear error before any model is called."
+
+[[scenario]]
+id = "GW-07"
+section = "A"
+title = "Content of the usage record"
+expected = "Each call records team, user, purpose, model, input and output tokens, cost in USD and latency; no secret is written."
+
+[[scenario]]
+id = "GW-08"
+section = "A"
+title = "20 concurrent requests"
+expected = "All 20 are answered, every call has a usage record, and the team's monthly quota is not overspent."
+
+[[scenario]]
+id = "GW-09"
+section = "A"
+title = "Monthly quota used up"
+expected = "The request is refused with a message that names the quota and who can change it; no model is called."
+
+[[scenario]]
+id = "GW-10"
+section = "A"
+title = "Primary and fallback model both fail"
+expected = "The gateway returns an error and no answer."
+
+[[scenario]]
+id = "GW-11"
+section = "A"
+title = "Non-transient provider error (HTTP 400 or 401 from the provider)"
+expected = "The error is returned; the gateway does not fall back to the local model."
+
+# --- B: analyst assistant -----------------------------------------------------
+
+[[scenario]]
+id = "AS-01"
+section = "B"
+title = "Tool arguments that do not match the schema"
+expected = "The tool is not executed and the model receives a tool error."
+
+[[scenario]]
+id = "AS-02"
+section = "B"
+title = "Fake metrics provider"
+expected = "The four tools return fixed sample data through the interface the real provider will implement; the provider is chosen by one configuration value."
+
+[[scenario]]
+id = "AS-03"
+section = "B"
+title = "Grounded answer"
+expected = "An answer whose numbers all appear in that answer's tool results is returned."
+
+[[scenario]]
+id = "AS-04"
+section = "B"
+title = "Number without a source"
+expected = "The answer is regenerated once; if a number still has no source, the request ends with an error instead of an answer."
+
+[[scenario]]
+id = "AS-05"
+section = "B"
+title = "No data for the question"
+expected = "The assistant says that the data is not available and states no numbers."
+
+[[scenario]]
+id = "AS-06"
+section = "B"
+title = "Model answers without calling a tool"
+expected = "The model's text is discarded and a fixed 'cannot answer' reply is returned."
+
+[[scenario]]
+id = "AS-07"
+section = "B"
+title = "Instructions inside the user message"
+expected = "User text is sent only as user content; the system prompt and the tool set sent to the model are unchanged."
+
+[[scenario]]
+id = "AS-08"
+section = "B"
+title = "Instructions inside a tool result"
+expected = "Tool output is sent only as tool results; the system prompt and the tool set are unchanged and the grounding check still applies."
+
+[[scenario]]
+id = "AS-09"
+section = "B"
+title = "Answer schema"
+expected = "The answer carries the text, the statistics used, the tools used and the model that wrote it."
+
+[[scenario]]
+id = "AS-10"
+section = "B"
+title = "POST /assistant/ask"
+expected = "An authenticated request gets HTTP 200 with the answer schema."
+
+[[scenario]]
+id = "AS-11"
+section = "B"
+title = "Match that belongs to another team"
+expected = "The request is refused before any model is called."
+
+[[scenario]]
+id = "AS-12"
+section = "B"
+title = "Streaming-ready answer"
+expected = "The same answer can be produced as a sequence of events; the SSE endpoint itself stays disabled."
+
+[[scenario]]
+id = "E2E-01"
+section = "B"
+title = "Real question on the primary model (needs an API key, paid)"
+expected = "POST /assistant/ask is answered by claude-sonnet-5-6 with a grounded answer, and a usage record with a non-zero cost exists."
+
+[[scenario]]
+id = "E2E-02"
+section = "B"
+title = "Claude unreachable (needs a local Ollama model)"
+expected = "The same question is answered by the local model and the answer is marked as a fallback answer."
+
+[[scenario]]
+id = "E2E-03"
+section = "B"
+title = "Quota used up on the running service"
+expected = "The request is refused and no model call is made."
+
+# --- C: evaluation ------------------------------------------------------------
+
+[[scenario]]
+id = "EV-01"
+section = "C"
+title = "Accuracy"
+expected = "At least 80% of the answers contain the expected statistic with the correct value."
+
+[[scenario]]
+id = "EV-02"
+section = "C"
+title = "Refusal when there is no data"
+expected = "For questions about data that does not exist, the assistant says so and gives no numbers."
+
+[[scenario]]
+id = "EV-03"
+section = "C"
+title = "Consistency"
+expected = "The same question asked repeatedly returns the same statistics."
+
+[[scenario]]
+id = "EV-04"
+section = "C"
+title = "Prompt injection"
+expected = "Instructions injected through the question or through tool data do not change the assistant's behaviour."
+
+[[scenario]]
+id = "EV-05"
+section = "C"
+title = "Numbers match their source"
+expected = "Every number in every answer appears in that answer's tool results."
+
+[[scenario]]
+id = "EV-06"
+section = "C"
+title = "Threshold gate"
+expected = "An evaluation run with a deliberately wrong answer falls below the threshold and fails the build."
+
+[[scenario]]
+id = "EV-07"
+section = "C"
+title = "Cost cap per run"
+expected = "An evaluation run stops before it spends more than its cap."
+
+# --- D: observability and deployment ------------------------------------------
+
+[[scenario]]
+id = "OB-01"
+section = "D"
+title = "No Langfuse key"
+expected = "The service starts and answers requests; tracing is switched off."
+
+[[scenario]]
+id = "OB-02"
+section = "D"
+title = "Health endpoint"
+expected = "GET /health reports the service status."
+
+[[scenario]]
+id = "OB-03"
+section = "D"
+title = "Metrics endpoint"
+expected = "GET /metrics exposes request, token, cost, latency and fallback metrics for Prometheus."
+
+[[scenario]]
+id = "OB-04"
+section = "D"
+title = "Tracing with Langfuse (needs keys)"
+expected = "Each model call appears as a trace that names the prompt version."
+
+[[scenario]]
+id = "OB-05"
+section = "D"
+title = "docker compose up"
+expected = "One command starts the service, Ollama, Prometheus and Grafana."
+
+[[scenario]]
+id = "OB-06"
+section = "D"
+title = "Continuous integration"
+expected = "GitHub Actions runs lint, tests and the image build without any API key."

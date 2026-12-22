@@ -79,6 +79,9 @@ class FakeLLMClient:
         }
         self.calls: list[ModelCall] = []
         self.open_streams = 0  # provider streams that were started and not yet closed
+        # Every stream stays referenced here, so the garbage collector never closes one:
+        # only the reader can, as with a network connection that has to be given back.
+        self._streams: list[AsyncIterator[StreamChunk]] = []
 
     def calls_to(self, model: str) -> list[ModelCall]:
         return [call for call in self.calls if call.model == model]
@@ -96,7 +99,12 @@ class FakeLLMClient:
             raise AssertionError("the script has a stream where a plain call was made")
         return await self._finish(step, text=None)
 
-    async def stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
+    def stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
+        stream = self._stream(call)
+        self._streams.append(stream)
+        return stream
+
+    async def _stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
         step = self._next_step(call)
         if not isinstance(step, Stream):
             step = (

@@ -1,6 +1,7 @@
 """Gateway: what is written about every model call, and what is not (GW-07)."""
 
 import asyncio
+import collections
 import logging
 import math
 import uuid
@@ -172,6 +173,8 @@ class TroubledStore:
         self._delay = delay
         self.fail_record = False
         self.fail_release = False
+        # Set when a call of that name has begun, so a test can act in the middle of it.
+        self.entered: dict[str, asyncio.Event] = collections.defaultdict(asyncio.Event)
 
     def __getattr__(self, name: str):
         method = getattr(self._inner, name)
@@ -179,6 +182,7 @@ class TroubledStore:
             return method
 
         async def call(*args, **kwargs):
+            self.entered[name].set()
             if self._delay:
                 await asyncio.sleep(self._delay)
             if getattr(self, f"fail_{name}", False):
@@ -272,3 +276,39 @@ async def test_gw07_an_unexpected_error_of_the_model_client_is_recorded_like_a_f
     # The kind of error is logged; its text could hold a part of a message.
     assert "RuntimeError" in caplog.text
     assert "the question was" not in caplog.text
+
+
+async def test_gw09_a_caller_that_leaves_while_the_held_amount_is_given_back_does_not_keep_it() -> (
+    None
+):
+    # With a store whose calls take time, the caller can go away at the very end of a
+    # request. What the request held has to be given back all the same.
+    store = TroubledStore(delay=0.02)
+    h = make_gateway(store=store)
+
+    task = asyncio.create_task(h.gateway.complete(ask()))
+    await store.entered["release"].wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.1)  # the cleanup that had begun runs to its end
+
+    assert await in_flight(h) == 0
+
+
+async def test_gw09_the_same_holds_for_an_admission_that_the_caller_opened_itself() -> None:
+    store = TroubledStore(delay=0.02)
+    h = make_gateway(store=store)
+
+    async def question() -> None:
+        async with h.gateway.admission(team_id="t-01", purpose="assistant") as admission:
+            await h.gateway.complete(ask(), admission=admission)
+
+    task = asyncio.create_task(question())
+    await store.entered["release"].wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.1)
+
+    assert await in_flight(h) == 0

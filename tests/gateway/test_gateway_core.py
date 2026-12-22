@@ -367,3 +367,47 @@ async def test_gw17_an_evaluation_does_not_fall_back_when_the_configuration_says
         await h.gateway.complete(ask(purpose="evaluation"))
 
     assert h.client.calls_to(LOCAL) == []
+
+
+async def test_gw12_a_model_the_provider_does_not_know_falls_back_at_once_with_an_alert(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # HTTP 404: the model id in the configuration is wrong or retired. That is a fault of
+    # the deployment, not of the request, so the user still gets an answer.
+    h = make_gateway({PRIMARY: Fail("not_found")})
+
+    with caplog.at_level(logging.WARNING, logger="tacticlens_ai.gateway"):
+        result = await h.gateway.complete(ask())
+
+    assert result.fallback_used is True
+    assert len(h.client.calls_to(PRIMARY)) == 1  # the same call would get the same answer
+    assert h.sleeps == []
+    (alert,) = [r for r in caplog.records if getattr(r, "alert", None)]
+    assert (alert.alert, alert.levelno, alert.model) == (
+        "provider_model_missing",
+        logging.ERROR,
+        PRIMARY,
+    )
+    first, _ = await h.store.list_records()
+    assert (first.status, first.error_kind, first.cost_micro_usd) == (
+        "provider_error",
+        "not_found",
+        0,
+    )
+
+
+async def test_gw10_a_local_model_that_was_never_pulled_is_a_failed_model_with_an_alert(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    h = make_gateway({PRIMARY: Fail("timeout"), LOCAL: Fail("not_found")})
+
+    with (
+        caplog.at_level(logging.ERROR, logger="tacticlens_ai.gateway"),
+        pytest.raises(AllModelsFailed) as caught,
+    ):
+        await h.gateway.complete(ask())
+
+    assert caught.value.failures == ((PRIMARY, "timeout"), (LOCAL, "not_found"))
+    assert [(r.alert, r.model) for r in caplog.records if getattr(r, "alert", None)] == [
+        ("provider_model_missing", LOCAL)
+    ]

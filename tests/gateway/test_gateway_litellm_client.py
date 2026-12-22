@@ -6,6 +6,8 @@ writes down the arguments the adapter passed.
 """
 
 import json
+import time
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -33,6 +35,8 @@ class Provider:
         self.mock: dict[str, Any] = {"mock_response": "PPDA was 9.4."}
         self.seen: list[dict[str, Any]] = []
         self.closed = 0  # LiteLLM streams that the adapter closed
+        # When set: the server-sent events of one streamed Claude answer (see anthropic_stream).
+        self.events: list[dict[str, Any]] | None = None
 
 
 @pytest.fixture
@@ -42,6 +46,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Provider:
 
     async def acompletion(**kwargs: Any) -> Any:
         provider.seen.append(kwargs)
+        if provider.events is not None:
+            return anthropic_stream(provider.events)
         response = await real_acompletion(**kwargs, **provider.mock)
         if kwargs.get("stream"):
             real_close = response.aclose
@@ -55,6 +61,115 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Provider:
 
     monkeypatch.setattr(litellm, "acompletion", acompletion)
     return provider
+
+
+def anthropic_stream(events: list[dict[str, Any]]) -> Any:
+    """What LiteLLM returns for a streamed Claude call whose answer is these events.
+
+    The events go through LiteLLM's own parser for Anthropic's event stream, so the
+    adapter sees the chunks it would see in production, without a network.
+    """
+    from litellm.litellm_core_utils.litellm_logging import Logging
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.llms.anthropic.chat.handler import ModelResponseIterator
+
+    async def lines() -> AsyncIterator[str]:
+        for event in events:
+            yield "data: " + json.dumps(event)
+
+    logging_obj = Logging(
+        model="claude-sonnet-5-6",
+        messages=MESSAGES,
+        stream=True,
+        call_type="acompletion",
+        start_time=time.time(),
+        litellm_call_id=str(uuid.uuid4()),
+        function_id="unit-test",
+    )
+    logging_obj.model_call_details["litellm_params"] = {}
+    return CustomStreamWrapper(
+        completion_stream=ModelResponseIterator(
+            streaming_response=lines(), sync_stream=False, json_mode=False
+        ),
+        model="claude-sonnet-5-6",
+        custom_llm_provider="anthropic",
+        logging_obj=logging_obj,
+        stream_options={"include_usage": True},
+    )
+
+
+def block(index: int, kind: dict[str, Any], *deltas: dict[str, Any]) -> list[dict[str, Any]]:
+    """The events of one content block of a streamed Claude answer."""
+    return [
+        {"type": "content_block_start", "index": index, "content_block": kind},
+        *({"type": "content_block_delta", "index": index, "delta": delta} for delta in deltas),
+        {"type": "content_block_stop", "index": index},
+    ]
+
+
+def ending(stop_reason: str) -> list[dict[str, Any]]:
+    delta = {"stop_reason": stop_reason, "stop_sequence": None}
+    return [
+        {"type": "message_delta", "delta": delta, "usage": {"output_tokens": 40}},
+        {"type": "message_stop"},
+    ]
+
+
+START = {
+    "type": "message_start",
+    "message": {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-6",
+        "content": [],
+        "stop_reason": None,
+        "usage": {"input_tokens": 30, "output_tokens": 1},
+    },
+}
+THINKING = block(
+    0,
+    {"type": "thinking", "thinking": "", "signature": ""},
+    {"type": "thinking_delta", "thinking": "first "},
+    {"type": "thinking_delta", "thinking": "second"},
+    {"type": "signature_delta", "signature": "SIG"},
+)
+TEXT = block(1, {"type": "text", "text": ""}, {"type": "text_delta", "text": "PPDA was 9.4."})
+TOOL_CALL = block(
+    0,
+    {"type": "tool_use", "id": "toolu_1", "name": "shots", "input": {}},
+    {"type": "input_json_delta", "partial_json": '{"match_id": "'},
+    {"type": "input_json_delta", "partial_json": 'm-1"}'},
+)
+OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
+
+
+def as_litellm_maps_it(provider: str, status: int, body: str) -> Exception:
+    """The exception LiteLLM raises for this HTTP answer of a provider (its own mapping)."""
+    from litellm.litellm_core_utils.exception_mapping_utils import exception_type
+    from litellm.llms.anthropic.common_utils import AnthropicError
+    from litellm.llms.ollama.common_utils import OllamaError
+
+    original = (
+        AnthropicError(status_code=status, message=body)
+        if provider == "anthropic"
+        else OllamaError(status_code=status, message=body, headers={})
+    )
+    try:
+        exception_type(
+            model="m",
+            original_exception=original,
+            custom_llm_provider=provider,
+            completion_kwargs={"messages": MESSAGES},
+            extra_kwargs={},
+        )
+    except Exception as mapped:
+        return mapped
+    raise AssertionError("LiteLLM mapped the error to nothing")
+
+
+def anthropic_error(kind: str, message: str) -> str:
+    return json.dumps({"type": "error", "error": {"type": kind, "message": message}})
 
 
 def make_client(key: str | None = KEY) -> LiteLLMClient:
@@ -240,8 +355,10 @@ async def test_gw14_thinking_blocks_stay_in_the_message_unchanged(provider: Prov
         (RuntimeError("something nobody expected"), "server_error"),
         (
             litellm.NotFoundError("no such model", model="m", llm_provider="anthropic"),
-            "bad_request",
+            "not_found",
         ),
+        (api_error(404), "not_found"),
+        (api_error(504), "server_error"),
         (
             litellm.UnprocessableEntityError(
                 "422", model="m", llm_provider="anthropic", response=http_error(422)
@@ -375,7 +492,7 @@ async def test_gw14_a_streamed_tool_call_is_rebuilt_from_its_pieces(provider: Pr
 
     texts, final = await read(make_client().stream(call(tools=TOOLS)))
 
-    assert texts == []
+    assert not any(texts)  # pieces arrive, but none of them carries text
     assert final.tool_calls == (ToolCall(id="call_9", name="shots", arguments="{}"),)
     assert (final.input_tokens, final.output_tokens) == (321, 45)
 
@@ -383,12 +500,84 @@ async def test_gw14_a_streamed_tool_call_is_rebuilt_from_its_pieces(provider: Pr
 async def test_gw14_an_error_in_the_middle_of_a_stream_becomes_a_provider_error(
     provider: Provider,
 ) -> None:
-    provider.mock = {"mock_response": "Exception: mock_streaming_error"}
+    provider.events = [START, *TEXT[:2], OVERLOADED]
+    texts: list[str] = []
+
+    async def collect() -> None:
+        async for chunk in make_client().stream(call()):
+            texts.append(chunk.text)
 
     with pytest.raises(ProviderError) as caught:
+        await collect()
+
+    assert "PPDA was 9.4." in texts  # this piece had been delivered when the error came
+    assert caught.value.kind == "server_error"
+
+
+async def test_gw14_a_stream_that_is_cut_off_is_an_error_and_not_a_short_answer(
+    provider: Provider,
+) -> None:
+    provider.events = [START, *TEXT[:2]]  # the connection ends without the closing events
+
+    with pytest.raises(ProviderError):
         await read(make_client().stream(call()))
 
-    assert caught.value.kind == "server_error"
+
+async def test_gw14_pieces_without_text_are_passed_on_as_signs_of_life(
+    provider: Provider,
+) -> None:
+    # Claude thinks before it writes. The gateway's time limit is a wait for the next
+    # piece, so it has to see that the provider is sending, whatever it sends.
+    provider.events = [START, *THINKING, *TEXT, *ending("end_turn")]
+
+    texts, final = await read(make_client().stream(call()))
+
+    assert [text for text in texts if text] == ["PPDA was 9.4."]
+    assert texts.index("PPDA was 9.4.") >= 2  # the pieces of thinking came first, without text
+    assert final is not None
+    assert final.message["thinking_blocks"] == [
+        {"type": "thinking", "thinking": "first second", "signature": "SIG"}
+    ]
+    assert (final.input_tokens, final.output_tokens) == (30, 40)
+
+
+async def test_gw14_a_streamed_tool_call_shows_signs_of_life_and_arrives_whole(
+    provider: Provider,
+) -> None:
+    provider.events = [START, *TOOL_CALL, *ending("tool_use")]
+
+    texts, final = await read(make_client().stream(call(tools=TOOLS)))
+
+    assert len(texts) >= 2
+    assert not any(texts)  # a tool call has no text at all
+    assert final is not None
+    assert final.tool_calls == (
+        ToolCall(id="toolu_1", name="shots", arguments='{"match_id": "m-1"}'),
+    )
+    assert final.finish_reason == "tool_calls"
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "status", "body", "kind"),
+    [
+        # An answer that arrives at once: it is retried, unlike a call that used up its time.
+        ("anthropic", 504, anthropic_error("timeout_error", "Gateway timeout"), "server_error"),
+        ("anthropic", 529, anthropic_error("overloaded_error", "Overloaded"), "server_error"),
+        ("anthropic", 400, anthropic_error("invalid_request_error", "bad field"), "bad_request"),
+        # The model id is wrong or retired, or the local model was never pulled.
+        ("anthropic", 404, anthropic_error("not_found_error", "model: claude-x"), "not_found"),
+        ("ollama_chat", 404, '{"error":"model \'llama3.1:8b\' not found"}', "not_found"),
+    ],
+)
+async def test_gw14_http_answers_of_the_providers_as_litellm_reports_them(
+    provider: Provider, provider_name: str, status: int, body: str, kind: str
+) -> None:
+    provider.mock = {"mock_response": as_litellm_maps_it(provider_name, status, body)}
+
+    with pytest.raises(ProviderError) as caught:
+        await make_client().complete(call())
+
+    assert caught.value.kind == kind
 
 
 async def test_gw14_an_error_before_a_stream_starts_keeps_its_kind(provider: Provider) -> None:
@@ -448,15 +637,6 @@ async def test_gw14_an_answer_without_text_is_an_empty_text(provider: Provider) 
     # A tool call without arguments is an empty JSON object, so that it always parses.
     assert response.tool_calls == (ToolCall(id="call_9", name="shots", arguments="{}"),)
     assert "function_call" not in response.message
-
-
-async def test_gw14_a_stream_never_delivers_an_empty_piece(provider: Provider) -> None:
-    provider.mock = {"mock_response": "PPDA was 9.4 in this match."}
-
-    texts, _ = await read(make_client().stream(call()))
-
-    assert texts
-    assert all(texts)
 
 
 async def test_gw14_the_librarys_stream_is_closed_when_the_caller_stops_reading(

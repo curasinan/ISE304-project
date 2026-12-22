@@ -5,11 +5,11 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
-from tacticlens_ai.api.deps import require_auth
-from tacticlens_ai.api.errors import install_error_handlers
 
 from support.fake_llm import LOCAL, PRIMARY, Fail
 from support.gateway_factory import Harness, ask, make_gateway
+from tacticlens_ai.api.deps import require_auth
+from tacticlens_ai.api.errors import install_error_handlers
 from tacticlens_ai.auth import AuthContext, Membership, StaticTokenAuthProvider
 
 GOOD_TOKEN = "unit-test-token-coach"  # noqa: S105
@@ -25,8 +25,11 @@ def make_app(h: Harness, tokens: dict[str, AuthContext] | None = None) -> FastAP
     )
 
     @app.post("/probe")
-    async def probe(ctx: Annotated[AuthContext, Depends(require_auth)], chars: int = 10) -> dict:
+    async def probe(
+        ctx: Annotated[AuthContext, Depends(require_auth)], chars: int = 10, model: str = "primary"
+    ) -> dict:
         request = ask(
+            model=model,
             user_id=ctx.user_id,
             team_id=ctx.memberships[0].team_id,
             messages=[{"role": "user", "content": "x" * chars}],
@@ -47,7 +50,7 @@ def client_for(app: FastAPI) -> httpx.AsyncClient:
 
 
 async def post(
-    app: FastAPI, headers: dict[str, str] | None = None, **params: int
+    app: FastAPI, headers: dict[str, str] | None = None, **params: int | str
 ) -> httpx.Response:
     async with client_for(app) as client:
         return await client.post("/probe", headers=headers or {}, params=params)
@@ -139,6 +142,18 @@ def test_gw02_a_broken_token_setting_is_reported_without_printing_its_content() 
         StaticTokenAuthProvider.from_json('{"secret-token-value": {"user_id": 5')
 
     assert "secret-token-value" not in str(caught.value)
+    # The parser's own error holds the whole text of the setting: it must not travel along.
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ['["tok"]', '"tok"', "null", '{"tok": "u-01"}', '{"tok": {}}', '{"tok": {"user_id": 5}}'],
+)
+def test_gw02_a_token_setting_of_the_wrong_shape_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="DEV_AUTH_TOKENS"):
+        StaticTokenAuthProvider.from_json(text)
 
 
 async def test_gw09_a_used_up_quota_is_http_402_with_the_gateways_message() -> None:
@@ -213,3 +228,13 @@ async def test_gw02_an_unknown_path_uses_the_error_envelope_too() -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+
+
+async def test_gw01_an_unknown_model_alias_is_http_422() -> None:
+    h = make_gateway()
+
+    response = await post(make_app(h), bearer(GOOD_TOKEN), model="claude-opus")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert h.client.calls == []

@@ -147,3 +147,18 @@ async def test_gw07_the_log_names_the_failure_but_carries_no_message_text(
     assert "auth" in caplog.text
     assert "QUESTION-9917" not in caplog.text
     assert "ANSWER-7731" not in caplog.text
+
+
+@pytest.mark.parametrize(("input_tokens", "output_tokens"), [(None, 50), (100, None)])
+async def test_gw07_one_missing_token_count_is_enough_to_make_the_cost_an_estimate(
+    input_tokens: int | None, output_tokens: int | None
+) -> None:
+    reply = Reply(text="x" * 30, input_tokens=input_tokens, output_tokens=output_tokens)
+    h = make_gateway({PRIMARY: reply})
+
+    await h.gateway.complete(ask())
+
+    (row,) = await h.store.list_records()
+    assert (row.input_tokens, row.output_tokens) == (input_tokens, output_tokens)
+    assert row.cost_estimated is True
+    assert row.cost_micro_usd == math.ceil(len(QUESTION) / 3) * 2 + 10 * 10

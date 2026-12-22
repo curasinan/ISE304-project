@@ -14,12 +14,12 @@ import litellm
 import pytest
 from litellm import ModelResponse
 from pydantic import SecretStr
-from tacticlens_ai.gateway.client import LiteLLMClient
-from tacticlens_ai.gateway.llm import ModelCall, ProviderError, RawResponse, ToolCall
 
 from support.fake_llm import LOCAL, PRIMARY
 from support.gateway_factory import config_data
 from tacticlens_ai.gateway import GatewayConfig
+from tacticlens_ai.gateway.client import LiteLLMClient
+from tacticlens_ai.gateway.llm import ModelCall, ProviderError, RawResponse, ToolCall
 
 KEY = "sk-ant-unit-test-0000-not-a-real-key"
 MESSAGES = [{"role": "user", "content": "What was our PPDA in this match?"}]
@@ -65,6 +65,13 @@ def call(model: str = PRIMARY, **changes: Any) -> ModelCall:
     return ModelCall(**values)
 
 
+def api_error(status: int) -> litellm.APIError:
+    """A provider error that LiteLLM knows only by its HTTP status."""
+    return litellm.APIError(
+        status_code=status, message=f"HTTP {status}", llm_provider="anthropic", model="m"
+    )
+
+
 def http_error(status: int) -> httpx.Response:
     return httpx.Response(
         status, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages")
@@ -72,13 +79,22 @@ def http_error(status: int) -> httpx.Response:
 
 
 async def read(stream: AsyncIterator) -> tuple[list[str], RawResponse | None]:
+    """Every piece of text the stream delivered, and its final response."""
     texts, final = [], None
     async for chunk in stream:
-        if chunk.text:
-            texts.append(chunk.text)
         if chunk.final is not None:
             final = chunk.final
+        else:
+            texts.append(chunk.text)
     return texts, final
+
+
+def answer(message: dict[str, Any]) -> ModelResponse:
+    return ModelResponse(
+        model="claude-sonnet-5-6",
+        choices=[{"index": 0, "finish_reason": "tool_calls", "message": message}],
+        usage={"prompt_tokens": 321, "completion_tokens": 45, "total_tokens": 366},
+    )
 
 
 async def test_gw14_a_plain_answer_is_translated_with_its_token_counts(provider: Provider) -> None:
@@ -89,8 +105,8 @@ async def test_gw14_a_plain_answer_is_translated_with_its_token_counts(provider:
     assert response.finish_reason == "stop"
     # LiteLLM's mock reports 10 input and 20 output tokens.
     assert (response.input_tokens, response.output_tokens) == (10, 20)
-    assert response.message["role"] == "assistant"
-    assert response.message["content"] == "PPDA was 9.4."
+    # Plain data without empty fields: exactly what goes back into the conversation.
+    assert response.message == {"role": "assistant", "content": "PPDA was 9.4."}
 
 
 async def test_gw14_every_call_sets_the_model_address_timeout_and_token_limit(
@@ -212,8 +228,31 @@ async def test_gw14_thinking_blocks_stay_in_the_message_unchanged(provider: Prov
             "server_error",
         ),
         (RuntimeError("something nobody expected"), "server_error"),
+        (
+            litellm.NotFoundError("no such model", model="m", llm_provider="anthropic"),
+            "bad_request",
+        ),
+        (
+            litellm.UnprocessableEntityError(
+                "422", model="m", llm_provider="anthropic", response=http_error(422)
+            ),
+            "bad_request",
+        ),
+        (litellm.PaymentRequiredError("pay", model="m", llm_provider="anthropic"), "auth"),
+        (api_error(402), "auth"),
+        (api_error(403), "auth"),
+        (api_error(408), "timeout"),
+        (api_error(409), "bad_request"),
+        (api_error(413), "bad_request"),
+        (api_error(429), "rate_limited"),
+        (api_error(500), "server_error"),
+        (api_error(529), "server_error"),
     ],
-    ids=lambda value: value if isinstance(value, str) else type(value).__name__,
+    ids=lambda value: (
+        value
+        if isinstance(value, str)
+        else f"{type(value).__name__}-{getattr(value, 'status_code', '')}"
+    ),
 )
 async def test_gw14_every_provider_error_becomes_one_of_the_gateways_error_kinds(
     provider: Provider, mock: object, kind: str
@@ -349,3 +388,62 @@ async def test_gw14_an_error_before_a_stream_starts_keeps_its_kind(provider: Pro
         await read(make_client().stream(call()))
 
     assert caught.value.kind == "rate_limited"
+
+
+async def test_gw14_a_key_in_an_error_text_is_removed_whatever_it_looks_like(
+    provider: Provider,
+) -> None:
+    own_key = "plain-looking-key-0123456789"  # no recognisable prefix
+    foreign_key = "sk-proj-AbCdEf0123456789"  # not the configured key
+    provider.mock = {
+        "mock_response": litellm.AuthenticationError(
+            f"rejected {own_key} and {foreign_key}", llm_provider="anthropic", model="m"
+        )
+    }
+
+    with pytest.raises(ProviderError) as caught:
+        await make_client(key=own_key).complete(call())
+
+    assert own_key not in str(caught.value)
+    assert foreign_key not in str(caught.value)
+    assert "AuthenticationError" in str(caught.value)
+
+
+async def test_gw14_the_error_of_the_library_is_not_attached_to_the_gateways_error(
+    provider: Provider,
+) -> None:
+    # LiteLLM's exception can carry the request with its headers; nothing of it travels on.
+    provider.mock = {"mock_response": "litellm.RateLimitError"}
+    client = make_client()
+
+    with pytest.raises(ProviderError) as plain:
+        await client.complete(call())
+    with pytest.raises(ProviderError) as streamed:
+        await read(client.stream(call()))
+
+    for caught in (plain, streamed):
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+
+
+async def test_gw14_an_answer_without_text_is_an_empty_text(provider: Provider) -> None:
+    tool_call = {"id": "call_9", "type": "function", "function": {"name": "shots", "arguments": ""}}
+    provider.mock = {
+        "mock_response": answer({"role": "assistant", "content": None, "tool_calls": [tool_call]})
+    }
+
+    response = await make_client().complete(call(tools=TOOLS))
+
+    assert response.text == ""
+    # A tool call without arguments is an empty JSON object, so that it always parses.
+    assert response.tool_calls == (ToolCall(id="call_9", name="shots", arguments="{}"),)
+    assert "function_call" not in response.message
+
+
+async def test_gw14_a_stream_never_delivers_an_empty_piece(provider: Provider) -> None:
+    provider.mock = {"mock_response": "PPDA was 9.4 in this match."}
+
+    texts, _ = await read(make_client().stream(call()))
+
+    assert texts
+    assert all(texts)

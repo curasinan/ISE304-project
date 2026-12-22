@@ -1,11 +1,13 @@
 """SQLite usage store: usage rows, quotas and the atomic reservation (GW-15)."""
 
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from tacticlens_ai.usage import SqliteUsageStore, UsageRecord
+from tacticlens_ai.usage import SqliteUsageStore, UsageRecord, month_of
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 MONTH = "2026-12"
@@ -233,3 +235,103 @@ async def test_gw15_two_connections_to_one_file_see_each_others_reservations(
     assert (one.granted, two.granted, three.granted) == (True, False, True)
     first.close()
     second.close()
+
+
+ISTANBUL = timezone(timedelta(hours=3))
+
+
+def test_gw15_a_record_keeps_its_time_in_utc() -> None:
+    row = record(created_at=datetime(2027, 1, 1, 2, 30, tzinfo=ISTANBUL))
+
+    assert row.created_at.utcoffset() == timedelta(0)
+    assert row.created_at.isoformat() == "2026-12-31T23:30:00+00:00"
+    assert row.month == "2026-12"
+
+
+def test_gw15_the_month_of_a_moment_is_its_month_in_utc() -> None:
+    assert month_of(datetime(2027, 1, 1, 2, 30, tzinfo=ISTANBUL)) == "2026-12"
+    assert month_of(datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)) == "2026-12"
+    assert month_of(datetime(2027, 1, 1, 0, 0, tzinfo=UTC)) == "2027-01"
+
+
+async def test_gw15_the_held_amount_of_a_team_ends_exactly_at_its_time_limit() -> None:
+    store = SqliteUsageStore(":memory:")
+    await reserve(store, amount=700, ttl_seconds=600)
+
+    assert await store.reserved("t-01", MONTH, now=NOW + timedelta(seconds=599)) == 700
+    assert await store.reserved("t-01", MONTH, now=NOW + timedelta(seconds=600)) == 0
+    assert await store.reserved("t-02", MONTH, now=NOW) == 0
+    assert await store.reserved("t-01", "2027-01", now=NOW) == 0
+
+
+async def test_gw15_records_of_one_team_keep_their_written_order_across_months() -> None:
+    store = SqliteUsageStore(":memory:")
+    january = record(created_at=datetime(2027, 1, 3, tzinfo=UTC))
+    december = record()
+    for row in (january, record(team_id="t-02"), december):
+        await store.record(row)
+
+    assert await store.list_records(team_id="t-01") == [january, december]
+
+
+async def test_gw15_what_is_left_is_never_reported_as_less_than_nothing() -> None:
+    store = SqliteUsageStore(":memory:")
+    await store.record(record(cost_micro_usd=700))
+    await store.set_quota("t-01", 500, updated_by="admin-1")
+
+    team = await reserve(store, amount=1)
+    system = await reserve(store, team_id="t-02", amount=1, system_limit_micro_usd=600)
+
+    assert (team.granted, team.scope, team.remaining_micro_usd) == (False, "team", 0)
+    assert (system.granted, system.scope, system.remaining_micro_usd) == (False, "system", 0)
+
+
+async def test_gw15_a_negative_amount_cannot_be_reserved() -> None:
+    store = SqliteUsageStore(":memory:")
+
+    with pytest.raises(ValueError, match="negative"):
+        await reserve(store, amount=-1)
+
+    assert await store.reserved("t-01", MONTH, now=NOW) == 0
+
+
+_WORKER = """
+import asyncio, sys
+from datetime import UTC, datetime
+from tacticlens_ai.usage import SqliteUsageStore
+
+async def main() -> None:
+    store = SqliteUsageStore(sys.argv[1])
+    granted = 0
+    for _ in range(25):
+        decision = await store.reserve(
+            team_id="t-01", month="2026-12", amount_micro_usd=700,
+            default_limit_micro_usd=10 * 700, system_limit_micro_usd=10**9,
+            now=datetime(2026, 12, 22, 12, 0, tzinfo=UTC), ttl_seconds=600,
+        )
+        granted += decision.granted
+    print(granted)
+
+asyncio.run(main())
+"""
+
+
+def test_gw15_several_processes_on_one_file_cannot_reserve_more_than_the_limit(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "usage.sqlite3"
+    SqliteUsageStore(path).close()  # create the tables once, before the race
+
+    workers = [
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", _WORKER, str(path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(4)
+    ]
+    outputs = [worker.communicate(timeout=60) for worker in workers]
+
+    assert [error for _, error in outputs] == [""] * 4  # no "database is locked"
+    assert sum(int(out) for out, _ in outputs) == 10  # 100 tries, room for exactly 10

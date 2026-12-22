@@ -71,6 +71,7 @@ class FakeLLMClient:
             for model, steps in (script or {}).items()
         }
         self.calls: list[ModelCall] = []
+        self.open_streams = 0  # provider streams that were started and not yet closed
 
     def calls_to(self, model: str) -> list[ModelCall]:
         return [call for call in self.calls if call.model == model]
@@ -96,12 +97,16 @@ class FakeLLMClient:
                 if isinstance(step, Reply)
                 else Stream((), step)
             )
-        for delta in step.deltas:
-            await asyncio.sleep(0)
-            yield StreamChunk(text=delta)
-        if step.then is None:
-            return
-        yield StreamChunk(final=await self._finish(step.then, text="".join(step.deltas)))
+        self.open_streams += 1
+        try:
+            for delta in step.deltas:
+                await asyncio.sleep(0)
+                yield StreamChunk(text=delta)
+            if step.then is None:
+                return
+            yield StreamChunk(final=await self._finish(step.then, text="".join(step.deltas)))
+        finally:
+            self.open_streams -= 1
 
     async def _finish(self, step: Reply | Fail | Hang, text: str | None) -> RawResponse:
         if isinstance(step, Hang):

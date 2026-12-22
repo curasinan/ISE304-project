@@ -3,9 +3,8 @@
 import re
 from pathlib import Path
 
-from tacticlens_ai.settings import Settings
-
 from tacticlens_ai.gateway import Gateway, build_gateway
+from tacticlens_ai.settings import Settings
 
 ROOT = Path(__file__).parents[1]
 

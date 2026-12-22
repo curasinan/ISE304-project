@@ -12,6 +12,7 @@ import pytest
 from support.fake_llm import PRIMARY, Fail, Reply
 from support.gateway_factory import ONE_REQUEST, ask, config_data, in_flight, make_gateway
 from tacticlens_ai.gateway import AllModelsFailed, ProviderRejected, QuotaExceeded
+from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.usage import SqliteUsageStore
 
 MONTH = "2026-12"
@@ -270,3 +271,37 @@ async def test_gw16_requests_in_flight_of_all_teams_count_towards_the_cap() -> N
 
     assert len([r for r in results if not isinstance(r, BaseException)]) == 2
     assert len(h.client.calls) == 2
+
+
+async def test_gw09_an_admission_cannot_be_used_for_another_purpose() -> None:
+    h = make_gateway()
+
+    async with h.gateway.admission(team_id="t-01", purpose="assistant") as admission:
+        with pytest.raises(ValueError, match="report"):
+            await h.gateway.complete(ask(purpose="report"), admission=admission)
+
+    assert h.client.calls == []
+
+
+async def test_gw09_a_quota_lowered_below_the_spend_reports_that_nothing_is_left() -> None:
+    h = make_gateway()
+    await h.gateway.complete(ask())
+    await h.store.set_quota("t-01", 500, updated_by="admin-1")
+
+    with pytest.raises(QuotaExceeded) as caught:
+        await h.gateway.complete(ask())
+
+    assert (caught.value.limit_micro_usd, caught.value.remaining_micro_usd) == (500, 0)
+    assert "0.00 of 0.0005 US dollars" in str(caught.value)
+
+
+def test_gw09_amounts_in_messages_have_two_to_six_decimal_places() -> None:
+    assert [format_usd(n) for n in (0, 1, 701, 500_000, 5_000_000, 1_500_000, 123_456_789)] == [
+        "0.00",
+        "0.000001",
+        "0.000701",
+        "0.50",
+        "5.00",
+        "1.50",
+        "123.456789",
+    ]

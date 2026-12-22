@@ -7,7 +7,6 @@ import logging
 import math
 
 import pytest
-from tacticlens_ai.gateway.llm import ToolCall
 
 from support.fake_llm import CHEAP, LOCAL, PRIMARY, Fail, Hang, Reply
 from support.gateway_factory import (
@@ -25,6 +24,7 @@ from tacticlens_ai.gateway import (
     ProviderRejected,
     UnknownModel,
 )
+from tacticlens_ai.gateway.llm import ToolCall
 
 QUESTION = "What was our PPDA in this match?"
 
@@ -176,6 +176,7 @@ async def test_gw04_a_timed_out_call_is_recorded_with_an_estimated_cost() -> Non
     assert (timed_out.input_tokens, timed_out.output_tokens) == (None, None)
     assert (answered.status, answered.model, answered.cost_micro_usd) == ("ok", LOCAL, 0)
     assert result.cost_micro_usd == timed_out.cost_micro_usd
+    assert result.cost_estimated is True  # a part of this cost is an estimate
 
 
 async def test_gw04_the_fallback_call_uses_the_settings_of_the_local_model() -> None:
@@ -312,3 +313,19 @@ async def test_gw06_every_message_and_the_tool_definitions_count_as_input() -> N
         await h.gateway.complete(ask(messages=messages, tools=tools))
 
     assert len(h.client.calls) == 1
+
+
+async def test_gw06_earlier_tool_calls_and_structured_content_count_as_input() -> None:
+    h = make_gateway()
+    tool_call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "a" * 2100}}
+    with_tool_call = [
+        {"role": "user", "content": "short"},
+        {"role": "assistant", "content": "", "tool_calls": [tool_call]},
+    ]
+    with_blocks = [{"role": "user", "content": [{"type": "text", "text": "b" * 2100}]}]
+
+    for messages in (with_tool_call, with_blocks):
+        with pytest.raises(InputTooLarge):
+            await h.gateway.complete(ask(messages=messages))
+
+    assert h.client.calls == []

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from tacticlens_ai.gateway.cost import cost_micro_usd, estimate_tokens
 
 from support.gateway_factory import config_data
 from tacticlens_ai.gateway import GatewayConfig, load_gateway_config
+from tacticlens_ai.gateway.cost import cost_micro_usd, estimate_tokens
 
 REPOSITORY_CONFIG = Path(__file__).parents[2] / "config" / "models.toml"
 
@@ -169,3 +169,48 @@ def test_gw13_the_repository_configuration_stays_inside_the_monthly_budget() -> 
 def test_gw13_a_missing_configuration_file_is_reported_with_its_path(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match=r"models\.toml"):
         load_gateway_config(tmp_path / "models.toml")
+
+
+def test_gw13_money_has_at_most_six_decimal_places() -> None:
+    data = config_data()
+    data["quota"]["default_team_monthly_usd"] = "0.0000001"  # a tenth of a micro-USD
+
+    with pytest.raises(ValidationError, match="six decimal"):
+        GatewayConfig.model_validate(data)
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "two", ""])
+def test_gw13_a_price_has_to_be_a_finite_number(value: str) -> None:
+    data = config_data()
+    data["models"]["primary"]["input_usd_per_mtok"] = value
+
+    with pytest.raises(ValidationError):
+        GatewayConfig.model_validate(data)
+
+
+def test_gw13_long_prompt_prices_need_a_threshold() -> None:
+    data = config_data()
+    data["models"]["primary"]["long_input_usd_per_mtok"] = "4.00"
+    data["models"]["primary"]["long_output_usd_per_mtok"] = "20.00"
+
+    with pytest.raises(ValidationError, match="long"):
+        GatewayConfig.model_validate(data)
+
+
+def test_gw13_the_default_output_limit_cannot_be_above_the_ceiling() -> None:
+    data = config_data()
+    data["limits"]["default_max_output_tokens"] = 8192
+
+    with pytest.raises(ValidationError, match="max_output_tokens"):
+        GatewayConfig.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("max_retries", -1), ("max_retries", 6), ("timeout_seconds", 0)]
+)
+def test_gw13_retries_and_time_limits_have_to_be_sensible(field: str, value: int) -> None:
+    data = config_data()
+    data["models"]["primary"][field] = value
+
+    with pytest.raises(ValidationError, match=field):
+        GatewayConfig.model_validate(data)

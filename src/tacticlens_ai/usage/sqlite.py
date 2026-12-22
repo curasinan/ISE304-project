@@ -9,6 +9,7 @@ asynchronous driver and a row lock instead.
 """
 
 import sqlite3
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -61,6 +62,10 @@ _COLUMNS = (
 )
 
 
+_OPEN_TIMEOUT_SECONDS = 5.0
+_LARGEST_INTEGER = 2**63 - 1  # what an SQLite INTEGER column can hold
+
+
 class SqliteUsageStore:
     def __init__(self, path: str | Path) -> None:
         if str(path) != ":memory:":
@@ -70,11 +75,24 @@ class SqliteUsageStore:
         self._db = sqlite3.connect(
             str(path), isolation_level=None, check_same_thread=False, timeout=5.0
         )
-        self._db.execute("PRAGMA journal_mode = WAL")
+        self._switch_to_wal()
         self._db.execute("PRAGMA synchronous = NORMAL")
         # Every statement of the schema is "CREATE ... IF NOT EXISTS", so a second process
         # that opens the same file at the same time finds the tables or creates them.
         self._db.executescript(_SCHEMA)
+
+    def _switch_to_wal(self) -> None:
+        # Two processes that open a new file at the same moment both change its journal
+        # mode. SQLite refuses the second one at once, without the usual wait: try again.
+        deadline = time.monotonic() + _OPEN_TIMEOUT_SECONDS
+        while True:
+            try:
+                self._db.execute("PRAGMA journal_mode = WAL")
+                return
+            except sqlite3.OperationalError as error:
+                if "locked" not in str(error) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
 
     def close(self) -> None:
         self._db.close()
@@ -162,8 +180,12 @@ class SqliteUsageStore:
         return None if row is None else int(row[0])
 
     async def set_quota(self, team_id: str, limit_micro_usd: int, updated_by: str) -> None:
-        if limit_micro_usd < 0:
-            raise ValueError("a quota cannot be negative; the previous quota stays in place")
+        # ``type(...) is int``: True, 2.7 and infinity all pass a plain comparison.
+        if type(limit_micro_usd) is not int or not 0 <= limit_micro_usd <= _LARGEST_INTEGER:
+            raise ValueError(
+                "a quota is a whole number of micro-USD that is not negative; "
+                "the previous quota stays in place"
+            )
         with self._transaction() as db:
             db.execute(
                 "INSERT INTO quota (team_id, monthly_limit_micro_usd, updated_at, updated_by) "

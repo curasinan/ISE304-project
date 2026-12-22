@@ -143,7 +143,7 @@ async def test_gw02_development_tokens_are_read_from_a_json_setting() -> None:
         ("t-02", "analyst"),
     ]
     assert coach.is_admin is False
-    assert (admin.user_id, admin.memberships, admin.is_admin) == ("u-99", [], True)
+    assert (admin.user_id, admin.memberships, admin.is_admin) == ("u-99", (), True)
 
 
 def test_gw02_a_broken_token_setting_is_reported_without_printing_its_content() -> None:

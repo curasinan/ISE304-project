@@ -6,7 +6,7 @@ token into an identity through ``AuthProvider`` (docs/contracts.md, section 1).
 
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class InvalidCredentials(Exception):
@@ -16,15 +16,16 @@ class InvalidCredentials(Exception):
 class Membership(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    team_id: str
-    role: str  # role names are defined by the backend
+    team_id: str = Field(min_length=1)
+    role: str = Field(min_length=1)  # role names are defined by the backend
 
 
 class AuthContext(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    user_id: str
-    memberships: list[Membership] = []
+    user_id: str = Field(min_length=1)
+    # A tuple: one identity object may be handed to many requests, so nobody can change it.
+    memberships: tuple[Membership, ...] = ()
     is_admin: bool = False
 
 

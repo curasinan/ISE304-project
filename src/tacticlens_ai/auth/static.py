@@ -6,16 +6,36 @@ code. Without that setting no token is accepted.
 
 import hmac
 import json
+from typing import Any
 
 from pydantic import ValidationError
 
 from tacticlens_ai.auth.base import AuthContext, InvalidCredentials, Membership
 
 
+class _UnusableTable(ValueError):
+    """A problem with the token table. Its text quotes nothing from the table."""
+
+
+def _usable(token: str) -> bool:
+    # What arrives in an Authorization header: printable ASCII without spaces. Any other
+    # token would be configured and then never match what a client sends.
+    return bool(token) and token.isascii() and token.isprintable() and " " not in token
+
+
+def _without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise _UnusableTable("a key is given twice; the later entry would replace the earlier")
+    return dict(pairs)
+
+
 class StaticTokenAuthProvider:
     def __init__(self, tokens: dict[str, AuthContext]) -> None:
-        if any(not token.strip() for token in tokens):
-            raise ValueError("an empty token cannot be configured")
+        if not all(_usable(token) for token in tokens):
+            raise _UnusableTable(
+                "a token cannot be empty and has to be printable ASCII text without spaces"
+            )
         self._tokens = {token.encode(): context for token, context in tokens.items()}
 
     @classmethod
@@ -36,10 +56,11 @@ class StaticTokenAuthProvider:
                     ],
                     is_admin=entry.get("is_admin", False),
                 )
-                for token, entry in json.loads(text).items()
+                for token, entry in json.loads(text, object_pairs_hook=_without_duplicates).items()
             }
+            provider = cls(tokens)
         except (ValueError, TypeError, KeyError, AttributeError, ValidationError) as error:
-            problem = type(error).__name__
+            problem = str(error) if isinstance(error, _UnusableTable) else type(error).__name__
         if problem is not None:
             # The setting holds secrets: say what kind of problem it is, not what the text was.
             # Raised outside the handler, because the parser's error holds the whole text.
@@ -48,7 +69,7 @@ class StaticTokenAuthProvider:
                 '{"user_id": "...", "teams": {"<team id>": "<role>"}, "is_admin": false} '
                 f"({problem})"
             )
-        return cls(tokens)
+        return provider
 
     async def authenticate(self, token: str) -> AuthContext:
         candidate = token.encode()

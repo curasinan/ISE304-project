@@ -57,6 +57,9 @@ backoff_seconds = [1.0, 4.0]
 default_team_monthly_usd = "5.00"
 # All teams together, evaluation runs included. NFR-14 allows 100 US dollars a
 # month; the difference is a margin for calls that cost more than their estimate.
+# The margin is no guarantee: many large requests admitted in the same moment can
+# pass it (docs/contracts.md, section 2). The spend limit in the provider's
+# console is the last line of defence.
 system_monthly_usd = "95.00"
 # How long a request may hold its share of the quota. A request that never
 # reports back (a crashed process) stops counting after this time. It has to be

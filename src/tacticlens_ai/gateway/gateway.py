@@ -87,6 +87,7 @@ class _Attempt:
     response: RawResponse | None = None
     error_kind: str | None = None
     pieces: list[str] = field(default_factory=list)  # streamed text that reached the caller
+    answering: bool = False  # a stream delivered something, even if it was not text
 
     @property
     def output_started(self) -> bool:
@@ -475,9 +476,13 @@ class Gateway:
         A provider charges nothing for a call it refused (rate limit, server error,
         rejected request). A call that timed out or was cut off may be charged, and
         nobody reports its tokens: its cost is estimated from the length of the text.
+        The same holds for a stream that failed after the provider had begun to answer,
+        even if no text had arrived yet (thinking, the arguments of a tool call).
         """
         model, response = attempt.model, attempt.response
-        if model.free or status in ("provider_error", "rejected"):
+        if model.free:
+            return 0, False
+        if status in ("provider_error", "rejected") and not attempt.answering:
             return 0, False
         if (
             status == "ok"
@@ -513,6 +518,7 @@ class Gateway:
                         chunk = await anext(source)
                 except StopAsyncIteration:
                     break
+                attempt.answering = True
                 if chunk.final is not None:
                     attempt.response = chunk.final
                 elif chunk.text:

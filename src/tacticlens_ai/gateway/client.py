@@ -6,6 +6,7 @@ LiteLLM's ready-made ``fallbacks`` also falls back on a rejected request or a ba
 key, and its ``num_retries`` silently does nothing without an extra package.
 """
 
+import logging
 import re
 from collections.abc import AsyncIterator
 from typing import Any
@@ -25,11 +26,17 @@ from tacticlens_ai.gateway.llm import (
 
 _KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 _ANTHROPIC = "anthropic/"
+_LITELLM_LOGGERS = ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy")
 
 
 class LiteLLMClient:
     def __init__(self, config: GatewayConfig, *, anthropic_api_key: SecretStr | None) -> None:
         self._anthropic_api_key = anthropic_api_key
+        # At DEBUG level LiteLLM logs whole requests and answers. Its loggers have no level
+        # of their own, so a service that is debugged through the root logger would write
+        # message text to its log, which this layer promises never to do.
+        for name in _LITELLM_LOGGERS:
+            logging.getLogger(name).setLevel(logging.WARNING)
         for model in config.models.values():
             if model.free:
                 # A local model that LiteLLM does not know: without this entry LiteLLM asks

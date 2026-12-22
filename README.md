@@ -6,7 +6,7 @@ repository holds one part of it: the AI platform layer.
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider. Not yet run against a real model |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Not yet run against a real model, and not yet reviewed by a teammate |
 | B Analyst assistant | Answers questions only from tool results and checks every number against them | Not started |
 | C Evaluation | promptfoo question sets with a pass threshold and a cost cap per run | Not started |
 | D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions | Not started |
@@ -35,6 +35,9 @@ The unit tests need no API key. The test setup in `conftest.py`:
 - removes every variable with a provider prefix (`ANTHROPIC_*`, `LANGFUSE_*`,
   `LITELLM_*`, `OLLAMA_*`, `OPENAI_*`) from the test process, so a key in your
   shell cannot cause a paid call from a unit test;
+- removes the service's own settings as well (`TACTICLENS_*`,
+  `DEV_AUTH_TOKENS`), so a shell or an IDE that exports your `.env` cannot
+  change what the tests see;
 - stops LiteLLM from loading a `.env` file when it is imported, makes
   python-dotenv's `load_dotenv()` do nothing, and sets LiteLLM to its bundled
   price table and to offline mode.
@@ -48,8 +51,9 @@ tests also block network connections: a test that tries to open one fails.
 ## Secrets
 
 Secrets live only in `.env`, which is git-ignored. Copy `.env.example` to `.env`
-and fill in the values. Never put a real value into `.env.example` or any other
-tracked file.
+and fill in the values you need; a line left empty means "not set" and the
+default applies. Only the names listed in `.env.example` are read. Never put a
+real value into `.env.example` or any other tracked file.
 
 ## Gateway
 
@@ -79,14 +83,19 @@ result = await gateway.complete(
   [docs/contracts.md](docs/contracts.md), section 4.
 - Every attempt is written to the usage store with team, user, purpose, model,
   tokens, cost and latency. The text of a question or an answer is never stored
-  or logged.
+  or logged; LiteLLM's own loggers are kept at WARNING for that reason, whatever
+  log level the application sets.
 - A team has a monthly quota in US dollars. A request that the quota no longer
-  covers is refused before any model is called.
+  covers is refused before any model is called. The check holds an estimate per
+  request, so the quota is a soft limit when many requests arrive at the same
+  moment; the numbers and the open decision are in
+  [docs/contracts.md](docs/contracts.md), section 2.
 - LiteLLM is used as a library for one call at a time. The usage store is SQLite
   behind an interface (`UsageStore`), to be replaced by the team's PostgreSQL.
 
 The local model needs [Ollama](https://ollama.com/) with `llama3.1:8b`. Without
-it the fallback fails and the caller gets an error and no answer. There is no
+it the fallback fails and the caller gets an error and no answer; the log then
+carries an error record with `alert = "provider_model_missing"`. There is no
 HTTP endpoint yet; `POST /assistant/ask` arrives with section B.
 
 ## Test report

@@ -1,13 +1,17 @@
 # Scenario catalog for the AI platform layer.
 #
-# docs/test-results.md is generated from this file and from a pytest JUnit
-# report by scripts/gen_test_results.py. A test is linked to a scenario through
-# its name: test_gw01_... belongs to GW-01. A scenario with no executed test is
-# reported as NOT RUN.
+# docs/test-results.md is generated from this file and from a real test run by
+# scripts/gen_test_results.py. A test is linked to a scenario through its name:
+# test_gw01_... belongs to GW-01. A scenario with no executed test is reported
+# as NOT RUN. A test named after a scenario that is not listed here stops the
+# generator, so a scenario is added to this file before its first test.
 #
 # Scenarios that cannot be checked by pytest (real API calls, promptfoo runs,
 # docker compose, GitHub Actions) stay NOT RUN until the generator is taught to
 # read their evidence; they are listed here so that the gap is visible.
+#
+# Scenarios of sections A to D describe planned behaviour. A scenario whose
+# title says "proposal" or "owner decision pending" is not settled yet.
 
 [sections]
 S0 = "Scaffold and test reporting"
@@ -45,38 +49,68 @@ expected = "Reported as NOT RUN, never as PASS, even if other linked tests passe
 [[scenario]]
 id = "TR-05"
 section = "S0"
-title = "Test named after a scenario ID that is not in the catalog"
-expected = "The generator exits with an error and writes no report; tests that do not follow the naming rule are ignored."
+title = "Test name that points at no scenario of the catalog"
+expected = "A test named after an unknown scenario ID, or with a name that only nearly follows the naming rule (upper case, extra underscore, letter after the number), stops the generator with an error and no report is written. Tests that clearly do not follow the naming rule are not linked."
 
 [[scenario]]
 id = "TR-06"
 section = "S0"
-title = "No test run has been recorded"
-expected = "Every scenario is reported as NOT RUN."
+title = "Completeness of the reported run"
+expected = "The generator runs the whole test suite itself; a stop-on-first-failure setting or a test selection left in the shell does not shorten the run."
 
 [[scenario]]
 id = "TR-07"
 section = "S0"
-title = "Time of the recorded run"
-expected = "The report states when the run it describes happened."
+title = "Time and source of the reported run"
+expected = "The report states when the run happened. When it was built from a supplied JUnit file, it says so, names the file without its directory and says that the generator could not check what the file covers."
 
 [[scenario]]
 id = "TR-08"
 section = "S0"
-title = "Pipe characters in expected or actual text"
-expected = "The table keeps its five columns."
+title = "Special characters in titles, messages and test names"
+expected = "Pipe, backslash, backtick, & and HTML tags are shown as text; every row keeps its five columns and its status stays in the last one. A long failure message is shortened."
 
 [[scenario]]
 id = "TR-09"
 section = "S0"
-title = "Duplicate scenario IDs in the catalog"
-expected = "The generator exits with an error and writes no report."
+title = "Invalid scenario catalog"
+expected = "Duplicate IDs, no scenarios, an unknown section, unknown keys, a field of the wrong type, an ID in the wrong form, or prefixes that cannot be told apart in test names: the generator exits with an error and writes no report."
 
 [[scenario]]
 id = "TR-10"
 section = "S0"
-title = "Provider keys and endpoints set in the developer's shell"
-expected = "They are removed from the test process, and LiteLLM is pinned to its bundled price table."
+title = "Provider keys and endpoints in the developer's shell or .env file"
+expected = "Variables with a provider prefix are removed from the test process, python-dotenv loads no .env file into it, and LiteLLM is set to its bundled price table and to offline mode."
+
+[[scenario]]
+id = "TR-11"
+section = "S0"
+title = "Failing test that belongs to no scenario"
+expected = "It is listed in the report with its module or class and its message; the report always states how many such tests there are."
+
+[[scenario]]
+id = "TR-12"
+section = "S0"
+title = "Incomplete test run"
+expected = "A collection error, a module skipped at collection, deselected tests or a run without tests: the generator exits with an error that names the cause and writes no report."
+
+[[scenario]]
+id = "TR-13"
+section = "S0"
+title = "Unreadable input"
+expected = "A missing or invalid catalog, or a missing, cut-off, empty or non-JUnit result file, gives a one-line error and exit status 2. An existing report is left unchanged and the error says that it may be out of date."
+
+[[scenario]]
+id = "TR-14"
+section = "S0"
+title = "Counting"
+expected = "The summary counts equal the rows of the tables, a test that is reported twice is counted once with its worse result, and each section has one heading."
+
+[[scenario]]
+id = "TR-15"
+section = "S0"
+title = "Mocked LiteLLM call in the test process"
+expected = "The call returns the mocked answer and opens no network connection. Warnings are errors in the test run, except the one LiteLLM warning that pyproject.toml exempts."
 
 # --- A: gateway ---------------------------------------------------------------
 
@@ -143,8 +177,14 @@ expected = "The gateway returns an error and no answer."
 [[scenario]]
 id = "GW-11"
 section = "A"
-title = "Non-transient provider error (HTTP 400 or 401 from the provider)"
-expected = "The error is returned; the gateway does not fall back to the local model."
+title = "Provider rejects the request itself (HTTP 400 from the provider; proposal)"
+expected = "The error is returned without a retry and without a fallback to the local model, because the same request would be rejected again. FR-35 names no such exception; this is the plan's reading of it."
+
+[[scenario]]
+id = "GW-12"
+section = "A"
+title = "Provider authentication error (HTTP 401 or 403 from the provider; owner decision pending)"
+expected = "Not decided. Option 1: no retry, the local model answers and an alert metric is raised (FR-35 and NFR-11 make no exception for this error). Option 2: the error is returned at once without a fallback (the plan of 2026-12-22)."
 
 # --- B: analyst assistant -----------------------------------------------------
 
@@ -211,14 +251,20 @@ expected = "An authenticated request gets HTTP 200 with the answer schema."
 [[scenario]]
 id = "AS-11"
 section = "B"
-title = "Match that belongs to another team"
-expected = "The request is refused before any model is called."
+title = "Match that is not in the team's library"
+expected = "HTTP 403 before any model is called, also when the match does not exist."
 
 [[scenario]]
 id = "AS-12"
 section = "B"
 title = "Streaming-ready answer"
 expected = "The same answer can be produced as a sequence of events; the SSE endpoint itself stays disabled."
+
+[[scenario]]
+id = "AS-13"
+section = "B"
+title = "Team member with the player role asks a question"
+expected = "HTTP 403; no model is called. Only the roles coach and analyst may use the assistant."
 
 [[scenario]]
 id = "E2E-01"
@@ -311,8 +357,8 @@ expected = "Each model call appears as a trace that names the prompt version."
 [[scenario]]
 id = "OB-05"
 section = "D"
-title = "docker compose up"
-expected = "One command starts the service, Ollama, Prometheus and Grafana."
+title = "docker compose up with the AI layer's compose file"
+expected = "One command starts the AI service, Ollama, Prometheus and Grafana. The compose file of the whole system is not part of this scenario."
 
 [[scenario]]
 id = "OB-06"

@@ -1,8 +1,11 @@
-"""Keeps provider credentials and endpoints out of the test process."""
+"""Keeps provider credentials, endpoints and the service's own settings out of the test process."""
 
 from collections.abc import MutableMapping
 
 PROVIDER_PREFIXES = ("ANTHROPIC_", "LANGFUSE_", "LITELLM_", "OLLAMA_", "OPENAI_")
+# The names tacticlens_ai.settings reads. A shell or an IDE that exports the developer's
+# .env would otherwise change what the tests see.
+SERVICE_PREFIXES = ("TACTICLENS_", "DEV_AUTH_TOKENS")
 
 GUARD_SETTINGS = {
     # LiteLLM uses the price table bundled with the package instead of downloading one.
@@ -19,7 +22,8 @@ GUARD_SETTINGS = {
 
 
 def scrub_provider_environment(environ: MutableMapping[str, str]) -> None:
-    """Remove the variables that carry a provider prefix, then apply GUARD_SETTINGS."""
-    for name in [name for name in environ if name.startswith(PROVIDER_PREFIXES)]:
+    """Remove provider variables and the service's own settings, then apply GUARD_SETTINGS."""
+    removed = PROVIDER_PREFIXES + SERVICE_PREFIXES
+    for name in [name for name in environ if name.startswith(removed)]:
         del environ[name]
     environ.update(GUARD_SETTINGS)

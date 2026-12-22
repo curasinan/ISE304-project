@@ -12,7 +12,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # "NAME=" as in .env.example is the same as no value at all, for a path too.
+        env_ignore_empty=True,
     )
 
     # Claude API key. Without it every call to Claude fails as an authentication error
@@ -31,7 +35,7 @@ class Settings(BaseSettings):
     @field_validator("anthropic_api_key", "dev_auth_tokens", mode="before")
     @classmethod
     def _empty_means_not_set(cls, value: object) -> object:
-        # "NAME=" as in .env.example is the same as no value at all.
+        # A secret that is only white space is not a secret.
         if isinstance(value, str) and not value.strip():
             return None
         return value

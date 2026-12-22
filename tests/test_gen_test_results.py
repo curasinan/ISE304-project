@@ -287,6 +287,7 @@ def test_tr05_test_named_after_an_unknown_scenario_is_rejected(
         "test_gw_02_extra_underscore",
         "test_gw02a_letter_after_the_number",
         "testgw02_missing_underscore",
+        "test_gw_2_one_digit_after_an_underscore",
     ],
 )
 def test_tr05_test_name_that_nearly_matches_a_scenario_is_rejected(
@@ -476,6 +477,7 @@ def test_tr07_report_says_when_it_was_built_from_a_supplied_file(tmp_path: Path)
 
     assert "junit.xml" in report.text
     assert "The generator ran pytest itself" not in report.text
+    assert "Read from a supplied JUnit file" in report.text
     assert "did not run the tests itself" in report.text
     assert "cannot tell whether this file covers the whole suite" in report.text
     assert str(tmp_path) not in report.text
@@ -556,7 +558,7 @@ def test_tr08_emphasis_and_links_in_a_message_are_shown_literally(tmp_path: Path
 def test_tr08_line_breaks_and_control_characters_in_a_title_stay_in_one_row(
     tmp_path: Path,
 ) -> None:
-    catalog = CATALOG + scenario("GW-03", title='"first line\\nsecond\\u0000line"')
+    catalog = CATALOG + scenario("GW-03", title='"first line\\n\\n  second\\u0000line"')
 
     report = generate(tmp_path, junit_report(), catalog)
 
@@ -581,6 +583,26 @@ def test_tr08_long_failure_message_is_shortened(tmp_path: Path) -> None:
     row = report.row("GW-02")
     assert "response body was xxx" in row["actual"]
     assert len(row["actual"]) < 400
+    assert row["actual"].endswith("…")
+
+
+def test_tr03_failure_without_a_message_says_so(tmp_path: Path) -> None:
+    report = generate(tmp_path, junit_report(failed("test_gw02_rejects_bad_token", "")))
+
+    assert report.row("GW-02")["actual"].endswith("failed: no message recorded")
+
+
+def test_tr03_every_message_of_one_test_record_is_kept(tmp_path: Path) -> None:
+    record = junit_case(
+        "test_gw02_rejects_bad_token",
+        '<failure message="AssertionError: wrong status">traceback</failure>'
+        '<error message="RuntimeError: db">traceback</error>',
+    )
+
+    actual = generate(tmp_path, junit_report(record)).row("GW-02")["actual"]
+
+    assert "AssertionError: wrong status" in actual
+    assert "RuntimeError: db" in actual
 
 
 @pytest.mark.parametrize("test_name", ["test_gw02[a|b]", "test_gw02[a`b|c]", "test_gw02[a\\|b]"])
@@ -732,7 +754,9 @@ def test_tr11_report_without_such_failures_says_there_are_none(tmp_path: Path) -
 # --- TR-12: an incomplete run is refused ---------------------------------------
 
 
-def test_tr12_collection_error_stops_the_report(tmp_path: Path) -> None:
+def test_tr12_collection_error_stops_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     report = run_suite(
         tmp_path,
         {
@@ -752,6 +776,9 @@ def test_tr12_collection_error_stops_the_report(tmp_path: Path) -> None:
 
     assert report.exit_code == 2
     assert not report.path.exists()
+    error_output = capsys.readouterr().err
+    assert "exit code 2" in error_output
+    assert "test_broken" in error_output
 
 
 def test_tr12_module_skipped_at_collection_stops_the_report(
@@ -937,6 +964,83 @@ def test_tr12_run_narrowed_or_cut_short_stops_the_report(
     assert report.exit_code == 2
     assert not report.path.exists()
     assert cause in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("extra_files", "cause"),
+    [
+        pytest.param(
+            pytest_ini("--no-such-option"), "usage or configuration error", id="usage-error"
+        ),
+        pytest.param(
+            {
+                "conftest.py": """
+                    def pytest_collection_modifyitems(items):
+                        raise RuntimeError("broken plugin")
+                """
+            },
+            "internal error in pytest",
+            id="internal-error",
+        ),
+    ],
+)
+def test_tr12_pytest_that_did_not_end_normally_stops_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra_files: dict[str, str], cause: str
+) -> None:
+    report = run_suite(tmp_path, {**TWO_TESTS, **extra_files})
+
+    assert report.exit_code == 2
+    assert not report.path.exists()
+    assert cause in capsys.readouterr().err
+
+
+def test_tr12_empty_run_that_reports_success_stops_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = run_suite(
+        tmp_path,
+        {
+            "conftest.py": """
+                def pytest_sessionfinish(session):
+                    session.exitstatus = 0
+            """,
+            "tests/helpers.py": "VALUE = 1\n",
+        },
+    )
+
+    assert report.exit_code == 2
+    assert not report.path.exists()
+    assert "no tests were collected" in capsys.readouterr().err
+
+
+def test_tr04_skipped_test_and_fixture_error_in_a_real_run_are_reported(tmp_path: Path) -> None:
+    report = run_suite(
+        tmp_path,
+        {
+            "tests/test_gateway.py": """
+                import pytest
+
+
+                @pytest.mark.skip(reason="no local model")
+                def test_gw01_returns_answer():
+                    assert True
+
+
+                @pytest.fixture
+                def broken():
+                    raise RuntimeError("fixture broke")
+
+
+                def test_gw02_rejects_bad_token(broken):
+                    assert True
+            """,
+        },
+    )
+
+    assert report.exit_code == 0
+    assert report.status("GW-01") == "NOT RUN"
+    assert report.status("GW-02") == "FAIL"
+    assert "fixture broke" in report.row("GW-02")["actual"]
 
 
 # --- TR-13: unreadable input ends in one clear error ---------------------------
@@ -1134,11 +1238,12 @@ def test_tr14_both_messages_of_a_test_that_failed_twice_are_kept(tmp_path: Path)
 
 
 @pytest.mark.parametrize("skipped_record_first", [True, False])
+@pytest.mark.parametrize("kind", ["pytest.skip", "pytest.xfail"])
 def test_tr14_test_reported_as_passed_and_as_skipped_is_not_a_pass(
-    tmp_path: Path, skipped_record_first: bool
+    tmp_path: Path, skipped_record_first: bool, kind: str
 ) -> None:
     records = [
-        skipped("test_gw01_returns_answer", "no local model"),
+        skipped("test_gw01_returns_answer", "no local model", kind=kind),
         passed("test_gw01_returns_answer"),
     ]
     if not skipped_record_first:
@@ -1161,6 +1266,15 @@ def test_tr14_scenarios_of_one_section_share_one_heading(tmp_path: Path) -> None
 
     assert report.text.count("## A. Gateway") == 1
     assert report.text.index("| GW-03 |") < report.text.index("## B. Assistant")
+
+
+def test_tr14_section_without_scenarios_gets_no_heading(tmp_path: Path) -> None:
+    catalog = CATALOG.replace('A = "Gateway"', 'A = "Gateway"\nC = "Evaluation"')
+
+    report = generate(tmp_path, junit_report(), catalog)
+
+    assert report.exit_code == 0
+    assert "## C." not in report.text
 
 
 # --- shapes of the result file ---------------------------------------------------

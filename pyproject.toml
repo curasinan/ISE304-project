@@ -1,0 +1,49 @@
+[project]
+name = "tacticlens-ai"
+version = "0.1.0"
+description = "AI platform layer of TacticLens: LLM gateway, analyst assistant, evaluation and observability."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.168,<0.169",
+    "uvicorn>=0.58,<0.59",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    # Pinned exactly: two PyPI releases of this package were compromised in 2026
+    # (1.82.7/1.82.8 and 1.107.0). Upgrade deliberately, never by range.
+    "litellm==1.114.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.5,<2",
+    "httpx2>=2.18,<3",
+    "ruff>=0.17.8,<0.18",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+# Explicit selection: since ruff 0.16 the default set is ~400 rules and changes
+# between releases, which would make lint results depend on the ruff version.
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "ASYNC", "PT", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # pytest assertions
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error"]

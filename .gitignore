@@ -1,0 +1,41 @@
+# Secrets: only .env holds them, and it never enters the repository.
+.env
+.env.*
+!.env.example
+
+# Project PDFs (charter, requirements, plan) are committed only with the
+# owner's explicit approval. Remove this line when that approval is given.
+docs/*.pdf
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Tooling caches and run artifacts
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.test-results/
+
+# Local data (usage log lives in SQLite during development)
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Evaluation tooling
+node_modules/
+.promptfoo/
+.promptfoo-cache/
+evals/output/
+
+# Editor / agent local settings
+.idea/
+.vscode/
+.claude/settings.local.json

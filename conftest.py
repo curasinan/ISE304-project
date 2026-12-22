@@ -1,4 +1,8 @@
-"""Session-wide test setup."""
+"""Session-wide test setup.
+
+This file sits at the repository root so that it is loaded for every pytest run
+inside the repository, whichever directory the tests are collected from.
+"""
 
 import os
 

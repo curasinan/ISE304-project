@@ -4,13 +4,21 @@ from collections.abc import MutableMapping
 
 PROVIDER_PREFIXES = ("ANTHROPIC_", "LANGFUSE_", "LITELLM_", "OLLAMA_", "OPENAI_")
 
+GUARD_SETTINGS = {
+    # LiteLLM uses the price table bundled with the package instead of downloading one.
+    "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+    # LiteLLM fetches none of its other remote files (beta header list, tokenizers).
+    "LITELLM_OFFLINE_MODE": "true",
+    # In its default "DEV" mode LiteLLM loads the nearest .env file when it is imported,
+    # which would put the developer's real key back into the test process.
+    "LITELLM_MODE": "PRODUCTION",
+    # python-dotenv loads no .env file at all, whoever asks.
+    "PYTHON_DOTENV_DISABLED": "1",
+}
+
 
 def scrub_provider_environment(environ: MutableMapping[str, str]) -> None:
-    """Remove every provider variable and pin LiteLLM to its bundled price table.
-
-    Without ``LITELLM_LOCAL_MODEL_COST_MAP`` LiteLLM downloads its model table
-    from GitHub when it is imported, which would make tests depend on the network.
-    """
+    """Remove the variables that carry a provider prefix, then apply GUARD_SETTINGS."""
     for name in [name for name in environ if name.startswith(PROVIDER_PREFIXES)]:
         del environ[name]
-    environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+    environ.update(GUARD_SETTINGS)

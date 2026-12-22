@@ -400,6 +400,7 @@ async def test_as17_an_access_answer_that_is_not_true_or_false_is_a_failure() ->
 
 # --- AS-19: log content ---------------------------------------------------------------
 
+CLOCK = {"created", "msecs", "relativeCreated", "thread", "process", "taskName"}
 MARKED_QUESTION = "zq-question-marker: how did Emre play?"
 MARKED_ANSWER = "zq-answer-marker: a PPDA of 9.8."  # no digit of its own: it has to pass the check
 
@@ -436,7 +437,9 @@ async def test_as19_no_log_record_holds_the_question_the_answer_or_a_tool_result
 
     assert caplog.records
     for record in caplog.records:
-        text = record.getMessage() + repr(record.__dict__)
+        # Without the clock fields of a record: a time stamp can hold any digits.
+        fields = {key: value for key, value in record.__dict__.items() if key not in CLOCK}
+        text = record.getMessage() + repr(fields)
         assert "zq-" not in text
         assert "Kartal SK" not in text  # content of a tool result
         assert "7.5" not in text  # the unsupported number of the first answer

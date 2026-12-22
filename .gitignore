@@ -1,11 +1,17 @@
 # Secrets: only .env holds them, and it never enters the repository.
 .env
 .env.*
+*.env
+.envrc
 !.env.example
+*.pem
+*.key
 
-# Project PDFs (charter, requirements, plan) are committed only with the
-# owner's explicit approval. Remove this line when that approval is given.
-docs/*.pdf
+# Project PDFs (charter, requirements, plan) are committed only with the owner's
+# explicit approval. After that approval, add a "!path/to/file.pdf" line for the
+# approved file instead of removing these lines.
+*.pdf
+*.PDF
 
 # Python
 .venv/
@@ -21,13 +27,16 @@ build/
 .coverage
 htmlcov/
 .test-results/
+*.log
 
-# Local data (usage log lives in SQLite during development)
+# Local data (usage log lives in SQLite during development), with SQLite's
+# journal and write-ahead-log files
 *.db
 *.sqlite
 *.sqlite3
-*.db-wal
-*.db-shm
+*.db-*
+*.sqlite-*
+*.sqlite3-*
 
 # Evaluation tooling
 node_modules/
@@ -35,7 +44,10 @@ node_modules/
 .promptfoo-cache/
 evals/output/
 
-# Editor / agent local settings
+# Editor, operating system and agent files
 .idea/
 .vscode/
+.DS_Store
+*.swp
 .claude/settings.local.json
+.claude/worktrees/

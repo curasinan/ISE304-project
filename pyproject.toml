@@ -9,8 +9,11 @@ dependencies = [
     "uvicorn>=0.58,<0.59",
     "pydantic>=2.14,<3",
     "pydantic-settings>=2.16,<3",
-    # Pinned exactly: two PyPI releases of this package were compromised in 2026
-    # (1.82.7/1.82.8 and 1.107.0). Upgrade deliberately, never by range.
+    # Pinned exactly: three PyPI releases of this package, in two incidents, were
+    # compromised in 2026 (1.82.7 and 1.82.8; 1.107.0). Upgrade deliberately, never by
+    # range. At the next deliberate re-lock, add an upload-age limit for all packages
+    # ([tool.uv] exclude-newer = "7 days"); adding it now would reject this pin, which
+    # was 3 days old when the lock was taken on 2026-12-22.
     "litellm==1.114.2",
 ]
 

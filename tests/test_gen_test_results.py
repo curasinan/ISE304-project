@@ -1036,6 +1036,29 @@ def test_tr13_report_that_cannot_be_written_gives_an_error(
     ]
 
 
+def test_tr13_failure_while_writing_leaves_the_old_report_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old_report = tmp_path / "test-results.md"
+    old_report.write_text("report of an earlier run\n", encoding="utf-8")
+
+    def disk_full(source: object, target: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(gen_test_results.os, "replace", disk_full)
+
+    report = generate(tmp_path, junit_report(passed("test_gw01_returns_answer")))
+
+    assert report.exit_code == 2
+    assert old_report.read_text(encoding="utf-8") == "report of an earlier run\n"
+    assert "No space left on device" in capsys.readouterr().err
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "junit.xml",
+        "scenarios.toml",
+        "test-results.md",
+    ]
+
+
 def test_tr13_new_report_replaces_the_old_one_completely(tmp_path: Path) -> None:
     old_report = tmp_path / "test-results.md"
     old_report.write_text("report of an earlier run\n" * 500, encoding="utf-8")

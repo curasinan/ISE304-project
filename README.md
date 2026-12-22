@@ -35,11 +35,14 @@ The unit tests need no API key. The test setup in `conftest.py`:
 - removes every variable with a provider prefix (`ANTHROPIC_*`, `LANGFUSE_*`,
   `LITELLM_*`, `OLLAMA_*`, `OPENAI_*`) from the test process, so a key in your
   shell cannot cause a paid call from a unit test;
-- stops LiteLLM and python-dotenv from loading a `.env` file into the test
-  process, and sets LiteLLM to its bundled price table and to offline mode.
+- stops LiteLLM from loading a `.env` file when it is imported, makes
+  python-dotenv's `load_dotenv()` do nothing, and sets LiteLLM to its bundled
+  price table and to offline mode.
 
-It does not cover code that reads `.env` by its own means. When the application
-settings arrive in section A, their tests will build them without an env file.
+It does not cover code that reads `.env` another way, for example
+`dotenv_values()` or the `env_file` setting of pydantic-settings. When the
+application settings arrive in section A, their tests will build them without an
+env file.
 
 ## Secrets
 
@@ -49,8 +52,8 @@ tracked file.
 
 ## Test report
 
-`docs/test-results.md` is generated, not written by hand. One command runs the
-whole test suite and then writes the report:
+`docs/test-results.md` is generated, not written by hand. One command runs
+pytest in the project directory and then writes the report:
 
 ```bash
 uv run python scripts/gen_test_results.py
@@ -62,10 +65,18 @@ through its name (`test_gw01_...` belongs to `GW-01`).
 - A scenario is PASS only if at least one linked test ran and every linked test
   passed. A skipped test or an expected failure makes it NOT RUN, never PASS.
 - A failing test that belongs to no scenario is listed at the end of the report.
-- The generator refuses to write a report for a run it knows to be incomplete:
-  a collection error, a module skipped at collection, deselected tests, or a
-  test name that only nearly matches a scenario. Skip single tests, not whole
-  modules.
+- The generator refuses to write a report for a run it can see to be incomplete:
+  a collection error, a module skipped at collection, deselected tests, an option
+  that narrows the run (`--lf`, `--sw`, `--ignore`, test paths in `addopts`),
+  collected tests that did not run to the end (`--setup-only`, `--collect-only`,
+  a run stopped early), or a test name that only nearly matches a scenario. Skip
+  single tests, not whole modules.
+- "The suite" is what pytest collects with this project's configuration
+  (`testpaths`, file and function patterns). A test file outside those settings is
+  not collected and the generator cannot know about it.
+- With `--junit FILE` the generator reads an existing result file instead of
+  running the tests. The report then says that it cannot tell what that file
+  covers.
 - Scenarios that pytest cannot check (real API calls, promptfoo runs, Docker
   Compose, GitHub Actions) stay NOT RUN.
 

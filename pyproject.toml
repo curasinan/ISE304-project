@@ -42,7 +42,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "ASYNC", "PT", "S", "RUF"]
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

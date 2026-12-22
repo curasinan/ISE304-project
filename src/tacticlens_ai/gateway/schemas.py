@@ -37,6 +37,12 @@ class Admission:
     request_id: str
     reservation_id: str | None  # None when nothing had to be held (a free model)
     attempts: int = 0
+    # The estimate that was checked against the quota. A request on a dearer model needs
+    # an admission of its own.
+    held_micro_usd: int = 0
+    # A usage row of this request could not be written: the held amount is then not given
+    # back, so that the spend keeps counting until the hold runs out by itself.
+    unrecorded: bool = False
 
 
 @dataclass(frozen=True)

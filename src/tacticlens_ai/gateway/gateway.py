@@ -49,16 +49,19 @@ def _utc_now() -> datetime:
 
 
 def input_chars(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> int:
-    """Characters the model has to read: message texts, earlier tool calls, tool definitions."""
+    """Characters the model has to read: every field of every message, and the tool definitions.
+
+    Every field, because a model's own answer goes back with more than its text: tool
+    calls, and for Claude the thinking blocks with their signatures.
+    """
     total = 0
     for message in messages:
-        content = message.get("content")
-        if isinstance(content, str):
-            total += len(content)
-        elif content is not None:
-            total += len(json.dumps(content, ensure_ascii=False))
-        if message.get("tool_calls"):
-            total += len(json.dumps(message["tool_calls"], ensure_ascii=False))
+        for name, value in message.items():
+            if name == "role" or value is None:
+                continue
+            total += (
+                len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
+            )
     if tools:
         total += len(json.dumps(tools, ensure_ascii=False))
     return total
@@ -102,6 +105,8 @@ class Gateway:
         self._store = store
         self._clock = clock
         self._sleep = sleep
+        # The admissions this gateway issued and has not released yet.
+        self._open: dict[int, Admission] = {}
 
     # --- quota -------------------------------------------------------------------
 
@@ -119,10 +124,7 @@ class Gateway:
         team's requests in flight hold, covers the estimated cost of one request
         of this purpose on this model. No model is called for a refused request.
         """
-        estimate = self._config.quota.request_estimate_tokens[purpose]
-        amount = cost_micro_usd(
-            self._model(model), input_tokens=estimate.input, output_tokens=estimate.output
-        )
+        amount = self._estimate(purpose, model)
         now = self._clock()
         decision = await self._store.reserve(
             team_id=team_id,
@@ -141,16 +143,55 @@ class Gateway:
                 limit_micro_usd=decision.limit_micro_usd,
                 remaining_micro_usd=decision.remaining_micro_usd,
             )
-        return Admission(
+        admission = Admission(
             team_id=team_id,
             purpose=purpose,
             request_id=request_id or str(uuid.uuid4()),
             reservation_id=decision.reservation_id,
+            held_micro_usd=amount,
         )
+        self._open[id(admission)] = admission
+        return admission
 
     async def release(self, admission: Admission) -> None:
-        if admission.reservation_id is not None:
+        """Give the held amount back. Never raises: a hold that stays runs out by itself."""
+        self._open.pop(id(admission), None)
+        if admission.reservation_id is None or admission.unrecorded:
+            return
+        try:
             await self._store.release(admission.reservation_id)
+        except Exception as error:
+            logger.warning(
+                "held amount not given back (%s): request=%s; it runs out by itself",
+                type(error).__name__,
+                admission.request_id,
+                extra={"request_id": admission.request_id},
+            )
+
+    def _estimate(self, purpose: Purpose, alias: str) -> int:
+        """What one request of this purpose is expected to cost on this model, in micro-USD."""
+        tokens = self._config.quota.request_estimate_tokens[purpose]
+        return cost_micro_usd(
+            self._model(alias), input_tokens=tokens.input, output_tokens=tokens.output
+        )
+
+    def _check(self, admission: Admission, request: LLMRequest) -> None:
+        """Refuse an admission that does not cover this request (a mistake of the caller)."""
+        if self._open.get(id(admission)) is not admission:
+            raise ValueError(
+                "the admission is not open: it was released, or this gateway did not issue it"
+            )
+        if admission.team_id != request.team_id or admission.purpose != request.purpose:
+            raise ValueError(
+                f"the admission is for team {admission.team_id!r} and purpose "
+                f"{admission.purpose!r}, but the request is for team {request.team_id!r} "
+                f"and purpose {request.purpose!r}"
+            )
+        if self._estimate(request.purpose, request.model) > admission.held_micro_usd:
+            raise ValueError(
+                f"the admission was checked against the quota for a cheaper model and does "
+                f"not cover a call to {request.model!r}"
+            )
 
     @asynccontextmanager
     async def admission(
@@ -168,7 +209,7 @@ class Gateway:
         try:
             yield admission
         finally:
-            await self.release(admission)
+            await asyncio.shield(self.release(admission))
 
     # --- calls -------------------------------------------------------------------
 
@@ -230,14 +271,8 @@ class Gateway:
         limits = self._config.limits
         if chars > limits.max_input_chars:
             raise InputTooLarge(limit_chars=limits.max_input_chars, actual_chars=chars)
-        if admission is not None and (
-            admission.team_id != request.team_id or admission.purpose != request.purpose
-        ):
-            raise ValueError(
-                f"the admission is for team {admission.team_id!r} and purpose "
-                f"{admission.purpose!r}, but the request is for team {request.team_id!r} "
-                f"and purpose {request.purpose!r}"
-            )
+        if admission is not None:
+            self._check(admission, request)
         max_tokens = min(
             request.max_tokens or limits.default_max_output_tokens, limits.max_output_tokens
         )
@@ -276,10 +311,28 @@ class Gateway:
                         attempt.error_kind = error.kind
                     except TimeoutError:
                         attempt.error_kind = "timeout"
+                    except Exception as error:
+                        # Not a provider failure but a fault in the client. The call may have
+                        # been made all the same: it is recorded and handled like a failed one.
+                        # Only the kind of error is logged; its text could quote a message.
+                        attempt.error_kind = "server_error"
+                        logger.error(
+                            "unexpected %s from the model client: model=%s request=%s",
+                            type(error).__name__,
+                            model.litellm_model,
+                            admission.request_id,
+                            extra={
+                                "model": model.litellm_model,
+                                "request_id": admission.request_id,
+                            },
+                        )
                     except (asyncio.CancelledError, GeneratorExit):
                         # The caller went away. The provider may still charge for the call.
+                        # Shielded: a second cancellation must not stop the record half-way.
                         attempt.error_kind = "abandoned"
-                        await self._record(request, admission, attempt, "interrupted", chars)
+                        await asyncio.shield(
+                            self._record(request, admission, attempt, "interrupted", chars)
+                        )
                         raise
 
                     if attempt.response is not None and attempt.error_kind is None:
@@ -332,8 +385,11 @@ class Gateway:
                     total_cost += cost
                     any_estimate = any_estimate or estimated
 
-                    if kind == "bad_request":
-                        # The same request would be rejected again, by any model.
+                    if kind == "bad_request" and position == 0:
+                        # The requested model refuses the request itself: sending it again,
+                        # or to the other model, cannot help. (A fallback model that refuses
+                        # it is one more failed model, for example a local model that was
+                        # never pulled.)
                         raise ProviderRejected(model.litellm_model)
                     if kind in _RETRIED and retries < model.max_retries:
                         await self._sleep(self._config.retry.backoff_seconds[retries])
@@ -344,7 +400,7 @@ class Gateway:
             raise AllModelsFailed(tuple(failures))
         finally:
             if own_admission:
-                await self.release(admission)
+                await asyncio.shield(self.release(admission))
 
     async def _record(
         self,
@@ -357,25 +413,50 @@ class Gateway:
         """Write one attempt to the usage store. Returns its cost and whether it is an estimate."""
         cost, estimated = self._cost_of(attempt, status, chars)
         response = attempt.response
-        await self._store.record(
-            UsageRecord(
-                attempt_id=str(uuid.uuid4()),
-                request_id=admission.request_id,
-                attempt_no=attempt.number,
-                team_id=request.team_id,
-                user_id=request.user_id,
-                purpose=request.purpose,
-                model=attempt.model.litellm_model,
-                input_tokens=response.input_tokens if response else None,
-                output_tokens=response.output_tokens if response else None,
-                cost_micro_usd=cost,
-                cost_estimated=estimated,
-                latency_ms=int((time.monotonic() - attempt.started) * 1000),
-                status=status,
-                error_kind=attempt.error_kind,
-                created_at=attempt.created_at,
-            )
+        row = UsageRecord(
+            attempt_id=str(uuid.uuid4()),
+            request_id=admission.request_id,
+            attempt_no=attempt.number,
+            team_id=request.team_id,
+            user_id=request.user_id,
+            purpose=request.purpose,
+            model=attempt.model.litellm_model,
+            input_tokens=response.input_tokens if response else None,
+            output_tokens=response.output_tokens if response else None,
+            cost_micro_usd=cost,
+            cost_estimated=estimated,
+            latency_ms=int((time.monotonic() - attempt.started) * 1000),
+            status=status,
+            error_kind=attempt.error_kind,
+            created_at=attempt.created_at,
         )
+        try:
+            await self._store.record(row)
+        except Exception as error:
+            # The model has been called and may have been paid: the answer is still worth
+            # delivering. What could not be stored goes to the log, without any message
+            # text, and the request keeps its hold on the quota (see ``release``).
+            admission.unrecorded = True
+            logger.error(
+                "ALERT usage record not written (%s): request=%s model=%s status=%s "
+                "input_tokens=%s output_tokens=%s cost_micro_usd=%d",
+                type(error).__name__,
+                row.request_id,
+                row.model,
+                row.status,
+                row.input_tokens,
+                row.output_tokens,
+                row.cost_micro_usd,
+                extra={
+                    "alert": "usage_record_failed",
+                    "request_id": row.request_id,
+                    "model": row.model,
+                    "status": row.status,
+                    "input_tokens": row.input_tokens,
+                    "output_tokens": row.output_tokens,
+                    "cost_micro_usd": row.cost_micro_usd,
+                },
+            )
         return cost, estimated
 
     @staticmethod

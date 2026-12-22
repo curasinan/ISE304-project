@@ -31,6 +31,7 @@ htmlcov/
 
 # Local data (usage log lives in SQLite during development), with SQLite's
 # journal and write-ahead-log files
+data/
 *.db
 *.sqlite
 *.sqlite3

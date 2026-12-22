@@ -25,10 +25,11 @@ def test_without_any_configuration_the_settings_have_safe_defaults() -> None:
 
 
 def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
-    s = settings(anthropic_api_key="sk-ant-unit-test-1234", dev_auth_tokens='{"tok": {}}')
+    s = settings(anthropic_api_key="sk-ant-unit-test-1234", dev_auth_tokens='{"zq-token-1": {}}')
 
     assert "sk-ant-unit-test-1234" not in repr(s)
-    assert "tok" not in repr(s)
+    assert "zq-token-1" not in repr(s)
+    assert "zq-token-1" not in s.model_dump_json()
     assert "sk-ant-unit-test-1234" not in s.model_dump_json()
     assert s.anthropic_api_key.get_secret_value() == "sk-ant-unit-test-1234"
 

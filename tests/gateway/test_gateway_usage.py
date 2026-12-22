@@ -1,12 +1,15 @@
 """Gateway: what is written about every model call, and what is not (GW-07)."""
 
+import asyncio
 import logging
 import math
 import uuid
 from pathlib import Path
 
-from support.fake_llm import LOCAL, PRIMARY, Fail, Reply
-from support.gateway_factory import NOW, ask, make_gateway
+import pytest
+
+from support.fake_llm import LOCAL, PRIMARY, Fail, Hang, Reply
+from support.gateway_factory import NOW, ask, in_flight, make_gateway
 from tacticlens_ai.usage import SqliteUsageStore
 
 QUESTION = "What was our PPDA in this match?"
@@ -48,15 +51,49 @@ async def test_gw07_every_attempt_of_a_request_has_its_own_record() -> None:
     assert {r.request_id for r in rows} == {result.request_id}
 
 
-async def test_gw07_a_caller_can_name_the_request_so_that_several_calls_share_one_id() -> None:
+async def test_gw07_all_model_calls_of_one_question_share_one_request_id() -> None:
+    h = make_gateway({PRIMARY: [Fail("rate_limited"), Reply(), Reply()]})
+
+    async with h.gateway.admission(team_id="t-01", purpose="assistant") as admission:
+        first = await h.gateway.complete(ask(), admission=admission)
+        second = await h.gateway.complete(ask(), admission=admission)
+
+    rows = await h.store.list_records()
+    assert [(r.request_id, r.attempt_no, r.status) for r in rows] == [
+        (admission.request_id, 1, "provider_error"),
+        (admission.request_id, 2, "ok"),
+        (admission.request_id, 3, "ok"),
+    ]
+    assert first.request_id == second.request_id == admission.request_id
+
+
+async def test_gw07_a_caller_can_bring_its_own_request_id() -> None:
     h = make_gateway()
     request_id = str(uuid.uuid4())
 
-    await h.gateway.complete(ask(request_id=request_id))
-    await h.gateway.complete(ask(request_id=request_id))
+    async with h.gateway.admission(
+        team_id="t-01", purpose="assistant", request_id=request_id
+    ) as admission:
+        result = await h.gateway.complete(ask(), admission=admission)
 
-    rows = await h.store.list_records()
-    assert [(r.request_id, r.attempt_no) for r in rows] == [(request_id, 1), (request_id, 2)]
+    assert result.request_id == request_id
+    assert [r.request_id for r in await h.store.list_records()] == [request_id]
+
+
+async def test_gw07_a_request_whose_caller_goes_away_is_still_recorded() -> None:
+    h = make_gateway({PRIMARY: Hang()})
+
+    task = asyncio.create_task(h.gateway.complete(ask()))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    (row,) = await h.store.list_records()
+    assert (row.status, row.error_kind, row.cost_estimated) == ("interrupted", "abandoned", True)
+    assert row.cost_micro_usd == math.ceil(len(QUESTION) / 3) * 2
+    assert await in_flight(h) == 0
+    assert h.client.calls_to(LOCAL) == []
 
 
 async def test_gw07_missing_token_counts_of_a_paid_model_give_an_estimated_cost() -> None:
@@ -98,7 +135,7 @@ async def test_gw07_neither_the_question_nor_the_answer_is_written_to_the_store(
 
 
 async def test_gw07_the_log_names_the_failure_but_carries_no_message_text(
-    caplog: logging.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     h = make_gateway({PRIMARY: Fail("auth"), LOCAL: Reply(text="ANSWER-7731-PRIVATE")})
 

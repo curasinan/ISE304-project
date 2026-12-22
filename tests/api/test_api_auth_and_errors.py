@@ -116,14 +116,14 @@ def test_gw02_an_empty_token_cannot_be_configured() -> None:
         StaticTokenAuthProvider({"": COACH})
 
 
-def test_gw02_development_tokens_are_read_from_a_json_setting() -> None:
+async def test_gw02_development_tokens_are_read_from_a_json_setting() -> None:
     provider = StaticTokenAuthProvider.from_json(
         '{"tok-a": {"user_id": "u-07", "teams": {"t-01": "coach", "t-02": "analyst"}},'
         ' "tok-b": {"user_id": "u-99", "is_admin": true}}'
     )
 
-    coach = provider.authenticate("tok-a")
-    admin = provider.authenticate("tok-b")
+    coach = await provider.authenticate("tok-a")
+    admin = await provider.authenticate("tok-b")
 
     assert coach.user_id == "u-07"
     assert [(m.team_id, m.role) for m in coach.memberships] == [

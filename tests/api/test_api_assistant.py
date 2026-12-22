@@ -11,7 +11,6 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from tacticlens_ai.main import build_app
 
 from support.assistant_factory import (
     OWN_METRICS,
@@ -27,6 +26,7 @@ from support.fake_llm import LOCAL, PRIMARY, Fail
 from support.gateway_factory import ONE_REQUEST
 from support.metrics import ANALYST, COACH, MATCH, OUTSIDER, PLAYER, TEAM, SpyProvider
 from tacticlens_ai.auth import StaticTokenAuthProvider
+from tacticlens_ai.main import build_app
 
 GROUNDED = "Kartal SK pressed intensively: a PPDA of 9.8 with 54.3 % possession."
 ANSWERS = [asks_for(OWN_METRICS), says(GROUNDED)]
@@ -216,16 +216,16 @@ async def test_as10_the_route_is_described_in_the_api_document() -> None:
     schema = make_app(answering()).openapi()
 
     route = schema["paths"]["/assistant/ask"]["post"]
+    assert route["requestBody"]["required"] is True
     body = route["requestBody"]["content"]["application/json"]["schema"]
-    assert body == {"$ref": "#/components/schemas/AskRequest"}
-    assert set(schema["components"]["schemas"]["AskRequest"]["properties"]) == {
-        "team_id",
-        "match_id",
-        "question",
-    }
+    assert body["title"] == "AskRequest"
+    assert set(body["properties"]) == {"team_id", "match_id", "question"}
+    assert set(body["required"]) == {"team_id", "match_id", "question"}
     answer = route["responses"]["200"]["content"]["application/json"]["schema"]
     assert answer == {"$ref": "#/components/schemas/AssistantAnswer"}
-    assert {"401", "402", "403", "413", "422", "502", "503"} <= set(route["responses"])
+    for status in ("401", "402", "403", "413", "415", "422", "502", "503"):
+        error = route["responses"][status]["content"]["application/json"]["schema"]
+        assert error == {"$ref": "#/components/schemas/ErrorBody"}, status
     assert route["security"] == [{"HTTPBearer": []}]
 
 

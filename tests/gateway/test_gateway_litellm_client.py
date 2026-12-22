@@ -6,6 +6,7 @@ writes down the arguments the adapter passed.
 """
 
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -707,3 +708,14 @@ async def test_gw14_a_gateway_built_from_the_settings_uses_their_key_and_their_d
     assert provider.seen[0]["api_key"] == KEY
     (row,) = await SqliteUsageStore(database).list_records()
     assert row.request_id == result.request_id
+
+
+def test_gw14_registering_the_local_model_logs_no_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A warning at every start of the service would teach people to ignore warnings.
+    caplog.set_level(logging.WARNING)
+
+    make_client()
+
+    assert [record.getMessage() for record in caplog.records] == []

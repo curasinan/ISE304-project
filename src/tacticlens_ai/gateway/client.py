@@ -48,6 +48,9 @@ class LiteLLMClient:
                             "mode": "chat",
                             "input_cost_per_token": 0.0,
                             "output_cost_per_token": 0.0,
+                            # Named so that LiteLLM does not warn about prices it would guess.
+                            "cache_read_input_token_cost": 0.0,
+                            "cache_creation_input_token_cost": 0.0,
                             "supports_function_calling": True,
                         }
                     }

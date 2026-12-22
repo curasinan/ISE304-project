@@ -13,8 +13,8 @@ import litellm
 import pytest
 from fastapi import FastAPI
 from litellm import ModelResponse
-from tacticlens_ai.main import create_app
 
+from tacticlens_ai.main import create_app
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools.fake import FakeMetricsProvider
 from tacticlens_ai.usage import SqliteUsageStore
@@ -84,9 +84,7 @@ def tool_step(name: str, arguments: str) -> dict[str, Any]:
 def test_as10_the_service_starts_from_the_shipped_configuration(tmp_path: Path) -> None:
     app = create_app(settings(tmp_path))
 
-    assert ("/assistant/ask", {"POST"}) in {
-        (route.path, route.methods) for route in app.routes if hasattr(route, "methods")
-    }
+    assert list(app.openapi()["paths"]["/assistant/ask"]) == ["post"]
     assistant = app.state.assistant
     assert assistant.config.model == "primary"
     assert len(assistant.config.system_prompt) > 800

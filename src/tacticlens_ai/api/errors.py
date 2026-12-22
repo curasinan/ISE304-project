@@ -5,8 +5,10 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
+from tacticlens_ai.assistant.errors import AssistantError
 from tacticlens_ai.auth import InvalidCredentials
 from tacticlens_ai.gateway.errors import (
     AllModelsFailed,
@@ -16,6 +18,7 @@ from tacticlens_ai.gateway.errors import (
     QuotaExceeded,
     UnknownModel,
 )
+from tacticlens_ai.tools.base import MetricsUnavailable
 
 logger = logging.getLogger("tacticlens_ai.api")
 
@@ -26,7 +29,26 @@ _GATEWAY_STATUS: dict[type[GatewayError], int] = {
     ProviderRejected: 502,
     AllModelsFailed: 503,
 }
-_HTTP_CODES = {401: "invalid_credentials", 403: "forbidden", 404: "not_found", 405: "not_allowed"}
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "invalid_credentials",
+    403: "forbidden",
+    404: "not_found",
+    405: "not_allowed",
+    413: "request_too_large",
+    415: "unsupported_media_type",
+}
+
+
+class ErrorDetail(BaseModel):
+    code: str  # stable; clients decide by this
+    message: str  # for people; may change
+
+
+class ErrorBody(BaseModel):
+    """The body of every error reply of this service."""
+
+    error: ErrorDetail
 
 
 def error_response(
@@ -52,6 +74,19 @@ def install_error_handlers(app: FastAPI) -> None:
         if isinstance(error, AllModelsFailed):
             logger.error("all models failed: %s", error.failures)
         return error_response(_GATEWAY_STATUS.get(type(error), 500), error.code, str(error))
+
+    @app.exception_handler(AssistantError)
+    async def assistant_error(request: Request, error: AssistantError) -> JSONResponse:
+        return error_response(error.status, error.code, str(error))
+
+    @app.exception_handler(MetricsUnavailable)
+    async def metrics_unavailable(request: Request, error: MetricsUnavailable) -> JSONResponse:
+        # Which operation failed is in the log; the client needs to know only that it can retry.
+        return error_response(
+            503,
+            error.code,
+            "The match statistics are not available at the moment. Please try again later.",
+        )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:

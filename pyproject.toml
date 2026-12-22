@@ -55,5 +55,7 @@ filterwarnings = [
     # litellm 1.114.2 builds a pydantic schema for a TypedDict with ReadOnly fields on its
     # first call. LiteLLM silences this warning itself; "error" above would bring it back
     # and fail every test that calls LiteLLM. Re-check on the next LiteLLM upgrade.
+    # The exemption is wider than LiteLLM: it also hides this warning for a TypedDict of
+    # this project. Do not give a TypedDict of this project ReadOnly fields.
     "ignore:.*`ReadOnly` qualifier.*:UserWarning:pydantic",
 ]

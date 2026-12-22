@@ -4,6 +4,10 @@ A real key in the environment would let a unit test make a paid call by accident
 and a custom provider base URL would silently change where a client connects.
 The key can arrive two ways: from the shell, and from the project's ``.env``
 file, which LiteLLM loads by itself when it is imported.
+
+Not covered: code that reads ``.env`` without ``load_dotenv()``, for example
+``dotenv_values()`` or the ``env_file`` setting of pydantic-settings. Tests of such
+code must switch that off themselves.
 """
 
 import os

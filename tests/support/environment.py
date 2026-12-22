@@ -12,7 +12,8 @@ GUARD_SETTINGS = {
     # In its default "DEV" mode LiteLLM loads the nearest .env file when it is imported,
     # which would put the developer's real key back into the test process.
     "LITELLM_MODE": "PRODUCTION",
-    # python-dotenv loads no .env file at all, whoever asks.
+    # python-dotenv's load_dotenv() does nothing, whoever calls it. This does not cover
+    # dotenv_values() or the env_file setting of pydantic-settings: they still read .env.
     "PYTHON_DOTENV_DISABLED": "1",
 }
 

@@ -160,14 +160,18 @@ def test_tr04_skipped_linked_test_is_never_a_pass(
     assert "needs a real key" in row["actual"]
 
 
+@pytest.mark.parametrize(
+    ("test_name", "unknown_id"),
+    [("test_gw99_typo_in_the_id", "GW-99"), ("test_gw1_digit_missing", "GW-1")],
+)
 def test_tr05_test_named_after_an_unknown_scenario_is_rejected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], test_name: str, unknown_id: str
 ) -> None:
-    report = generate(tmp_path, junit_report(passed("test_gw99_typo_in_the_id")))
+    report = generate(tmp_path, junit_report(passed(test_name)))
 
     assert report.exit_code != 0
     assert not report.path.exists()
-    assert "GW-99" in capsys.readouterr().err
+    assert unknown_id in capsys.readouterr().err
 
 
 def test_tr05_tests_outside_the_naming_convention_are_ignored(tmp_path: Path) -> None:

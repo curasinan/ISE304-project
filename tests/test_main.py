@@ -1,0 +1,191 @@
+"""The service as it starts from its settings: configuration files, stand-ins and routes.
+
+One question goes through the whole service here, the LiteLLM adapter included;
+only the HTTP call to the model provider is replaced by LiteLLM's own mock.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import litellm
+import pytest
+from fastapi import FastAPI
+from litellm import ModelResponse
+from tacticlens_ai.main import create_app
+
+from tacticlens_ai.settings import Settings
+from tacticlens_ai.tools.fake import FakeMetricsProvider
+from tacticlens_ai.usage import SqliteUsageStore
+
+KEY = "sk-ant-unit-test-0000-not-a-real-key"
+TOKEN = "unit-test-token-coach"  # noqa: S105
+TOKENS = json.dumps(
+    {
+        TOKEN: {"user_id": "u-01", "teams": {"t-01": "coach"}},
+        "unit-test-token-player": {"user_id": "u-03", "teams": {"t-01": "player"}},
+    }
+)
+BODY = {"team_id": "t-01", "match_id": "m-001", "question": "How intensively did we press?"}
+
+
+def settings(tmp_path: Path, **changes: Any) -> Settings:
+    values: dict[str, Any] = {
+        "ANTHROPIC_API_KEY": KEY,
+        "DEV_AUTH_TOKENS": TOKENS,
+        "TACTICLENS_USAGE_DB": tmp_path / "usage.sqlite3",
+    }
+    values.update(changes)
+    return Settings(_env_file=None, **values)
+
+
+async def post(app: FastAPI, body: dict[str, Any], token: str | None = TOKEN) -> httpx.Response:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        return await client.post("/assistant/ask", json=body, headers=headers)
+
+
+def model_answers(monkeypatch: pytest.MonkeyPatch, *steps: dict[str, Any]) -> list[dict[str, Any]]:
+    """Let LiteLLM answer with these mocked responses, one per call; returns what was sent."""
+    seen: list[dict[str, Any]] = []
+    real_acompletion = litellm.acompletion
+
+    async def acompletion(**kwargs: Any) -> Any:
+        seen.append(kwargs)
+        return await real_acompletion(**kwargs, **steps[len(seen) - 1])
+
+    monkeypatch.setattr(litellm, "acompletion", acompletion)
+    return seen
+
+
+def tool_step(name: str, arguments: str) -> dict[str, Any]:
+    call = {
+        "id": f"toolu_{name}",
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }
+    return {
+        "mock_response": ModelResponse(
+            model="claude-sonnet-5-6",
+            choices=[
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                }
+            ],
+            usage={"prompt_tokens": 2000, "completion_tokens": 100, "total_tokens": 2100},
+        )
+    }
+
+
+def test_as10_the_service_starts_from_the_shipped_configuration(tmp_path: Path) -> None:
+    app = create_app(settings(tmp_path))
+
+    assert ("/assistant/ask", {"POST"}) in {
+        (route.path, route.methods) for route in app.routes if hasattr(route, "methods")
+    }
+    assistant = app.state.assistant
+    assert assistant.config.model == "primary"
+    assert len(assistant.config.system_prompt) > 800
+    assert isinstance(app.state.metrics_provider, FakeMetricsProvider)
+
+
+async def test_as10_one_question_passes_through_the_whole_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    app = create_app(settings(tmp_path))
+
+    response = await post(app, BODY)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["answer"] == "Kartal SK pressed intensively: a PPDA of 9.8."
+    assert body["status"] == "answered"
+    assert body["used_tools"] == ["team_metrics"]
+    assert [(s["id"], s["value"], s["team"]) for s in body["used_stats"]] == [
+        ("ppda", 9.8, "Kartal SK")
+    ]
+    assert body["model"] == "claude-sonnet-5-6"
+    # What reached LiteLLM: the configured model, the tools, and on the second call the
+    # tool result of the sample data.
+    assert [call["model"] for call in seen] == ["anthropic/claude-sonnet-5-6"] * 2
+    assert [tool["function"]["name"] for tool in seen[0]["tools"]] == [
+        "team_metrics",
+        "shots",
+        "player_summary",
+        "compare_teams",
+    ]
+    assert [m["role"] for m in seen[1]["messages"]] == ["system", "user", "assistant", "tool"]
+    assert json.loads(seen[1]["messages"][3]["content"])["stats"][2]["value"] == 9.8
+    recorded = await SqliteUsageStore(tmp_path / "usage.sqlite3").list_records()
+    assert [(r.request_id, r.team_id, r.user_id, r.status) for r in recorded] == [
+        (body["request_id"], "t-01", "u-01", "ok")
+    ] * 2
+    assert sum(r.cost_micro_usd for r in recorded) > 0
+
+
+async def test_as11_the_sample_data_know_which_matches_a_team_may_read(tmp_path: Path) -> None:
+    app = create_app(settings(tmp_path))
+
+    response = await post(app, {**BODY, "match_id": "m-900"})  # a match of team t-02
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
+
+
+async def test_as13_roles_come_from_the_token_table(tmp_path: Path) -> None:
+    app = create_app(settings(tmp_path))
+
+    response = await post(app, BODY, token="unit-test-token-player")  # noqa: S106
+
+    assert response.status_code == 403
+
+
+async def test_as14_without_a_token_table_nobody_gets_in(tmp_path: Path) -> None:
+    app = create_app(settings(tmp_path, DEV_AUTH_TOKENS=None))
+
+    response = await post(app, BODY)
+
+    assert response.status_code == 401
+
+
+async def test_as16_without_an_api_key_and_without_a_local_model_the_reply_is_503(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No key: Claude is not called at all. The local model is asked and is not there.
+    seen = model_answers(
+        monkeypatch,
+        {
+            "mock_response": litellm.APIConnectionError(
+                message="x", llm_provider="ollama", model="m"
+            )
+        },
+    )
+    app = create_app(settings(tmp_path, ANTHROPIC_API_KEY=None))
+
+    response = await post(app, BODY)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "all_models_failed"
+    assert [call["model"] for call in seen] == ["ollama_chat/llama3.1:8b"]
+
+
+def test_as17_a_metrics_provider_setting_that_cannot_work_stops_the_start(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="TACTICLENS_METRICS_PROVIDER"):
+        create_app(settings(tmp_path, TACTICLENS_METRICS_PROVIDER="no.such.module:Provider"))
+
+
+def test_as15_an_assistant_configuration_that_cannot_work_stops_the_start(tmp_path: Path) -> None:
+    broken = tmp_path / "assistant.toml"
+    broken.write_text('system_prompt_file = "missing.md"\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"missing\.md"):
+        create_app(settings(tmp_path, TACTICLENS_ASSISTANT_CONFIG=broken))

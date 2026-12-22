@@ -456,3 +456,15 @@ def test_gw01_a_request_that_charges_nobody_or_asks_nothing_cannot_be_built(
 ) -> None:
     with pytest.raises(ValidationError):
         ask(**changes)
+
+
+def test_gw04_the_gateway_tells_a_caller_which_model_would_answer_instead() -> None:
+    # The assistant restarts a question on that model itself (see LLMRequest.allow_fallback).
+    h = make_gateway()
+
+    assert h.gateway.fallback_for("primary", "assistant") == "local"
+    assert h.gateway.fallback_for("cheap", "report") == "local"
+    assert h.gateway.fallback_for("local", "assistant") is None  # nothing behind the local model
+    assert h.gateway.fallback_for("primary", "evaluation") is None  # an evaluation names its model
+    with pytest.raises(UnknownModel):
+        h.gateway.fallback_for("gpt", "assistant")

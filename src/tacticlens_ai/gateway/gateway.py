@@ -261,16 +261,24 @@ class Gateway:
         except KeyError:
             raise UnknownModel(alias, list(self._config.models)) from None
 
+    def fallback_for(self, alias: str, purpose: Purpose) -> str | None:
+        """Alias of the model that answers a request of this purpose when ``alias`` cannot.
+
+        None when the configuration names no such model or does not allow one for
+        this purpose. A caller that sets ``allow_fallback=False`` uses it to start
+        its request again on that model itself.
+        """
+        fallback = self._model(alias).fallback
+        if fallback is None or purpose in self._config.fallback.disabled_for_purposes:
+            return None
+        return fallback
+
     def _route(self, request: LLMRequest) -> list[tuple[str, ModelConfig]]:
         """The requested model and, where allowed, the model that answers when it cannot."""
-        model = self._model(request.model)
-        route = [(request.model, model)]
-        if (
-            model.fallback is not None
-            and request.allow_fallback
-            and request.purpose not in self._config.fallback.disabled_for_purposes
-        ):
-            route.append((model.fallback, self._model(model.fallback)))
+        route = [(request.model, self._model(request.model))]
+        fallback = self.fallback_for(request.model, request.purpose)
+        if fallback is not None and request.allow_fallback:
+            route.append((fallback, self._model(fallback)))
         return route
 
     async def _run(

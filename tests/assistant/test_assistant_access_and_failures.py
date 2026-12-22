@@ -6,7 +6,6 @@ Scenarios AS-11, AS-13, AS-16, AS-17, AS-18 and AS-19.
 import logging
 
 import pytest
-from tacticlens_ai.assistant import Forbidden, UngroundedAnswer
 
 from support.assistant_factory import (
     OWN_METRICS,
@@ -20,8 +19,9 @@ from support.assistant_factory import (
     says,
 )
 from support.fake_llm import CHEAP, LOCAL, PRIMARY, Fail
-from support.gateway_factory import ONE_REQUEST, in_flight
+from support.gateway_factory import ONE_REQUEST, config_data, in_flight
 from support.metrics import ANALYST, COACH, OUTSIDER, PLAYER, TEAM, Slow, SpyProvider
+from tacticlens_ai.assistant import Forbidden, UngroundedAnswer
 from tacticlens_ai.auth import AuthContext, Membership
 from tacticlens_ai.gateway import AllModelsFailed, InputTooLarge, ProviderRejected, QuotaExceeded
 from tacticlens_ai.tools import MetricsUnavailable
@@ -287,15 +287,30 @@ async def test_as16_the_caller_can_name_another_model_for_a_question() -> None:
 
 
 async def test_as16_without_a_configured_local_model_the_failure_is_final() -> None:
+    gateway_config = config_data()
+    del gateway_config["models"]["primary"]["fallback"]
     rig = make_assistant(
-        {PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)},
-        config=assistant_config(fallback_model=None),
+        {PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)}, gateway_config=gateway_config
     )
 
     with pytest.raises(AllModelsFailed):
         await ask(rig)
 
     assert rig.calls(LOCAL) == []
+
+
+async def test_as16_the_restart_is_announced_as_an_event() -> None:
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: list(ANSWERS)})
+
+    events = [
+        event
+        async for event in rig.service.events(
+            question=QUESTION, match_id="m-001", team_id=TEAM, ctx=COACH
+        )
+    ]
+
+    assert [event.type for event in events] == ["tool", "fallback", "tool", "answer"]
+    assert events[-1].answer.fallback_used is True
 
 
 async def test_as16_the_gateway_never_switches_models_inside_a_conversation() -> None:
@@ -385,8 +400,8 @@ async def test_as17_an_access_answer_that_is_not_true_or_false_is_a_failure() ->
 
 # --- AS-19: log content ---------------------------------------------------------------
 
-MARKED_QUESTION = "zq-question-4471: how did Emre play?"
-MARKED_ANSWER = "zq-answer-9912: a PPDA of 9.8."
+MARKED_QUESTION = "zq-question-marker: how did Emre play?"
+MARKED_ANSWER = "zq-answer-marker: a PPDA of 9.8."  # no digit of its own: it has to pass the check
 
 
 async def test_as19_one_record_describes_the_question(caplog: pytest.LogCaptureFixture) -> None:
@@ -414,7 +429,7 @@ async def test_as19_no_log_record_holds_the_question_the_answer_or_a_tool_result
 ) -> None:
     caplog.set_level(logging.DEBUG)
     rig = make_assistant(
-        {PRIMARY: [asks_for(OWN_METRICS), says("zq-first-5519: PPDA 7.5."), says(MARKED_ANSWER)]}
+        {PRIMARY: [asks_for(OWN_METRICS), says("zq-first-marker: PPDA 7.5."), says(MARKED_ANSWER)]}
     )
 
     await ask(rig, MARKED_QUESTION)

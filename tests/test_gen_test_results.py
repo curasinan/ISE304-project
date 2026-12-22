@@ -234,6 +234,7 @@ def test_tr03_same_test_name_in_two_modules_counts_as_two_tests(tmp_path: Path) 
     row = report.row("GW-01")
     assert row["status"] == "FAIL"
     assert row["actual"].startswith("1 of 2 ")
+    assert "tests.gateway.test_a" in row["actual"]
 
 
 @pytest.mark.parametrize(
@@ -363,6 +364,29 @@ def test_tr06_stop_on_first_failure_setting_does_not_shorten_the_run(tmp_path: P
     assert report.status("GW-02") == "FAIL"
 
 
+def test_tr06_test_selection_left_in_the_shell_does_not_shorten_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k returns_answer")
+
+    report = run_suite(
+        tmp_path,
+        {
+            "tests/test_gateway.py": """
+                def test_gw01_returns_answer():
+                    assert True
+
+
+                def test_gw02_rejects_bad_token():
+                    raise AssertionError("must still be run")
+            """,
+        },
+    )
+
+    assert report.exit_code == 0
+    assert report.status("GW-02") == "FAIL"
+
+
 # --- TR-07: what the report says about its source -----------------------------
 
 
@@ -417,8 +441,37 @@ def test_tr08_html_in_a_failure_message_is_not_rendered(tmp_path: Path) -> None:
     assert "</td>" not in report.text
 
 
-def test_tr08_backtick_and_pipe_in_a_test_name_keep_the_row_intact(tmp_path: Path) -> None:
-    report = generate(tmp_path, junit_report(failed("test_gw02[a`b|c]", "boom")))
+@pytest.mark.parametrize(
+    ("message", "shown_as"),
+    [
+        ("expected `x` here", r"expected \`x\` here"),
+        ("saw the &lt;b&gt; entity", "saw the &amp;lt;b&amp;gt; entity"),
+    ],
+)
+def test_tr08_markup_characters_in_a_message_are_shown_literally(
+    tmp_path: Path, message: str, shown_as: str
+) -> None:
+    report = generate(tmp_path, junit_report(failed("test_gw02_rejects_bad_token", message)))
+
+    assert shown_as in report.row("GW-02")["actual"]
+
+
+def test_tr08_long_failure_message_is_shortened(tmp_path: Path) -> None:
+    report = generate(
+        tmp_path,
+        junit_report(failed("test_gw02_rejects_bad_token", "response body was " + "x" * 2000)),
+    )
+
+    row = report.row("GW-02")
+    assert "response body was xxx" in row["actual"]
+    assert len(row["actual"]) < 400
+
+
+@pytest.mark.parametrize("test_name", ["test_gw02[a|b]", "test_gw02[a`b|c]", "test_gw02[a\\|b]"])
+def test_tr08_special_characters_in_a_test_name_keep_the_row_intact(
+    tmp_path: Path, test_name: str
+) -> None:
+    report = generate(tmp_path, junit_report(failed(test_name, "boom")))
 
     assert report.status("GW-02") == "FAIL"
 
@@ -462,6 +515,7 @@ def test_tr09_duplicate_scenario_ids_are_rejected(
     "catalog",
     [
         pytest.param(CATALOG.replace("[[scenario]]", "[[scenarios]]"), id="misspelt-table"),
+        pytest.param('[sections]\nA = "Gateway"\n', id="no-scenarios"),
         pytest.param(CATALOG + scenario("GW-03", section="Z"), id="unknown-section"),
         pytest.param(CATALOG + scenario("GW1-01"), id="prefix-is-another-prefix-plus-digit"),
         pytest.param(CATALOG + scenario("GW-03", title="5"), id="title-is-not-text"),
@@ -593,6 +647,16 @@ def test_tr12_deselected_tests_stop_the_report(
     assert report.exit_code == 2
     assert not report.path.exists()
     assert "deselected" in capsys.readouterr().err
+
+
+def test_tr12_run_that_collects_no_tests_stops_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = run_suite(tmp_path, {"tests/helpers.py": "VALUE = 1\n"})
+
+    assert report.exit_code == 2
+    assert not report.path.exists()
+    assert "no tests were collected" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

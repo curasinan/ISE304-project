@@ -200,3 +200,35 @@ async def test_gw05_the_providers_stream_is_closed_after_a_stall() -> None:
     await collect(h.gateway.stream(ask()))
 
     assert h.client.open_streams == 0
+
+
+async def test_gw05_a_stream_that_breaks_after_the_provider_began_to_answer_is_not_free() -> None:
+    # Thinking and the arguments of a tool call arrive as pieces without text. By then the
+    # provider has read the prompt and charges for it, although nothing reached the caller.
+    broken = Stream(deltas=("", ""), then=Fail("connection"))
+    h = make_gateway({PRIMARY: [broken, broken, broken], LOCAL: Stream(deltas=("local",))})
+
+    events = await collect(h.gateway.stream(ask()))
+
+    # Nothing had reached the caller, so the call is still retried and then sent elsewhere.
+    assert [(e.type, e.text) for e in events[:-1]] == [("delta", "local")]
+    *failed, answered = await h.store.list_records()
+    prompt_only = math.ceil(len(QUESTION) / 3) * 2
+    assert [(r.status, r.error_kind) for r in failed] == [("provider_error", "connection")] * 3
+    assert [(r.cost_micro_usd, r.cost_estimated) for r in failed] == [(prompt_only, True)] * 3
+    assert answered.cost_micro_usd == 0
+    result = events[-1].result
+    assert (result.cost_micro_usd, result.cost_estimated) == (3 * prompt_only, True)
+
+
+async def test_gw05_a_stream_that_never_began_costs_nothing() -> None:
+    h = make_gateway(
+        {PRIMARY: Stream(deltas=(), then=Fail("connection")), LOCAL: Stream(deltas=("local",))}
+    )
+
+    await collect(h.gateway.stream(ask()))
+
+    *failed, _ = await h.store.list_records()
+    assert [(r.status, r.cost_micro_usd, r.cost_estimated) for r in failed] == [
+        ("provider_error", 0, False)
+    ] * 3

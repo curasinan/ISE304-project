@@ -23,6 +23,9 @@ CHEAP = "anthropic/claude-haiku-5-5"
 LOCAL = "ollama_chat/llama3.1:8b"
 
 
+HANG_SECONDS = 30.0  # how long a provider that 'never answers' really waits
+
+
 @dataclass(frozen=True)
 class Reply:
     """The provider answers."""
@@ -45,7 +48,7 @@ class Fail:
 
 @dataclass(frozen=True)
 class Hang:
-    """The provider never answers."""
+    """The provider never answers (see ``HANG_SECONDS``)."""
 
 
 @dataclass(frozen=True)
@@ -125,7 +128,10 @@ class FakeLLMClient:
 
     async def _finish(self, step: Reply | Fail | Hang | Crash, text: str | None) -> RawResponse:
         if isinstance(step, Hang):
-            await asyncio.Event().wait()
+            # Far beyond every time limit a test configures. If the gateway does not cut
+            # the call off, the test fails here instead of blocking the whole run.
+            await asyncio.sleep(HANG_SECONDS)
+            raise AssertionError("the gateway did not cut off a call that hangs")
         if isinstance(step, Crash):
             raise step.error
         if step.delay:

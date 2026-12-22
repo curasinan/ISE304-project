@@ -141,8 +141,8 @@ expected = "When the primary model times out, the local model answers and the re
 [[scenario]]
 id = "GW-05"
 section = "A"
-title = "Stream cut off mid-way (no fallback once output has started: proposal)"
-expected = "The client gets an explicit error event and the attempt is recorded as interrupted. Proposal: nothing is retried and no fallback is made once output has started, because the client has already received a part of the answer; FR-35 names no such exception."
+title = "Stream cut off mid-way"
+expected = "The client gets an explicit error event and the attempt is recorded as interrupted, with an estimated cost. Nothing is retried and no fallback is made once output has started, because the client already holds a part of the answer (owner's decision of 2026-12-22; FR-35 names no such exception). A failure before any output is handled like a failed call: retry, then fallback."
 
 [[scenario]]
 id = "GW-06"
@@ -160,13 +160,13 @@ expected = "Each call records team, user, purpose, model, input and output token
 id = "GW-08"
 section = "A"
 title = "20 concurrent requests"
-expected = "All 20 are answered, every call has a usage record, and the team's monthly quota is not overspent."
+expected = "All 20 are answered and every call has a usage record. With a quota that covers only some of them, exactly that many are answered, the others are refused, and the recorded spend stays within the quota as long as each request costs no more than its estimate."
 
 [[scenario]]
 id = "GW-09"
 section = "A"
 title = "Monthly quota used up"
-expected = "The request is refused with a message that names the quota and who can change it; no model is called."
+expected = "A request is admitted only if the quota left for the month, less the estimates of the team's requests in flight, covers the estimated cost of one request. With the quota set just above the cost of one request the next request is refused (acceptance test of FR-37). The message names the quota, what is left and who can change it; no model is called. A changed quota applies from the next request on (UC-14 step 5)."
 
 [[scenario]]
 id = "GW-10"
@@ -177,14 +177,38 @@ expected = "The gateway returns an error and no answer."
 [[scenario]]
 id = "GW-11"
 section = "A"
-title = "Provider rejects the request itself (HTTP 400 from the provider; proposal)"
-expected = "The error is returned without a retry and without a fallback to the local model, because the same request would be rejected again. FR-35 names no such exception; this is the reading of the agent's work plan, shown to the owner in chat on 2026-12-22 (not a project document)."
+title = "Provider rejects the request itself (HTTP 400 from the provider)"
+expected = "The error is returned without a retry and without a fallback to the local model, because the same request would be rejected again (owner's decision of 2026-12-22; FR-35 names no such exception)."
 
 [[scenario]]
 id = "GW-12"
 section = "A"
-title = "Provider authentication error (HTTP 401 or 403 from the provider; owner decision pending)"
-expected = "Not decided. Option 1: no retry, the local model answers and an alert metric is raised (FR-35 makes no exception for this error). Option 2: the error is returned at once without a fallback (the agent's work plan, shown to the owner in chat on 2026-12-22; not a project document)."
+title = "Provider authentication error (HTTP 401 or 403 from the provider)"
+expected = "No retry; the local model answers and the error is logged as an alert (owner's decision of 2026-12-22; FR-35 makes no exception for this error). The alert metric follows with the metrics in section D."
+
+[[scenario]]
+id = "GW-13"
+section = "A"
+title = "Price table"
+expected = "Cost is computed from this project's own price table and rounded up to a whole millionth of a dollar. A model without prices is refused when the configuration is loaded; a price of zero must be declared on purpose. The higher rates for long prompts apply above the configured threshold."
+
+[[scenario]]
+id = "GW-14"
+section = "A"
+title = "LiteLLM adapter, checked without a network connection"
+expected = "A mocked LiteLLM call is translated into the gateway's answer, tool calls, token counts and error kinds. The adapter sets the timeout, the token limit and the address on every call and uses none of LiteLLM's own retries or fallbacks. The API key does not appear in errors or in the adapter's text form."
+
+[[scenario]]
+id = "GW-15"
+section = "A"
+title = "Usage store (SQLite)"
+expected = "Usage rows and quotas survive a restart. Reserving a part of the quota is one atomic step; a reservation that was never released stops counting after its time limit. A negative quota is refused and the old one stays. Spend is counted per team and per calendar month (UTC)."
+
+[[scenario]]
+id = "GW-16"
+section = "A"
+title = "System-wide monthly cap"
+expected = "When the recorded spend of all teams plus the requests in flight would pass the system-wide cap, the request is refused with a clear message and no model is called, whatever the team's own quota is."
 
 # --- B: analyst assistant -----------------------------------------------------
 

@@ -1,38 +1,43 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.2 (2026-12-22). Nothing in this document is agreed yet.**
+**Status: proposal v0.3 (2026-12-22). Nothing in this document is agreed yet.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
+
+**Implementation status: none of the code named in this document exists yet.**
+The repository holds only the project scaffold (section S0); see the status
+table in `README.md`. Interfaces, stand-ins, endpoints and workflow files are
+described here as they are planned.
 
 This repository contains only the AI platform layer (LLM gateway, analyst
 assistant, evaluation, observability). Authentication, the database schema, the
 metrics engine and the frontend belong to other team members. This document
 states what the AI layer needs from them and what it offers them. The AI layer
 does not implement the other side; where it needs something to run on its own,
-it ships a clearly named stand-in.
+it will ship a clearly named stand-in.
 
-References: `FR-`, `NFR-`, `UC-` and `SC-` numbers come from *Requirements
-Specification v1.0 (2026-11-24)*; `WBS-`, `D-` and `R-` numbers come from
+References: `FR-`, `NFR-`, `UC-`, `UT-` and `SC-` numbers come from
+*Requirements Specification v1.0 (2026-11-24)*; `WBS-`, `D-` and `R-` numbers come from
 *Project Plan v1.0 (2026-11-03)*; "Charter" is the project charter.
 *Requirements Analysis v2.0* and the *Software Design Report* were not available
 when this was written, so the numbers must be re-checked against them.
 
-| # | Contract | Other side | Stand-in shipped here |
+| # | Contract | Other side | Planned stand-in |
 |---|---|---|---|
-| 1 | Authentication | Zeynep (WBS-1.2) | Static development tokens |
+| 1 | Authentication | Zeynep (WBS-1.2, WBS-1.3) | Static development tokens |
 | 2 | Usage records and quotas | Zeynep (WBS-1.1, WBS-10.1) | SQLite store |
-| 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics (WBS-3.1, 3.2) | Fake provider with fixed sample data |
+| 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2), served through the metrics API (WBS-3.3, Zeynep) | Fake provider with fixed sample data |
 | 4 | Gateway for other LLM features | Zeynep (WBS-7.1) | None needed |
 | 5 | Assistant HTTP API | Mert (WBS-6.3) | None needed |
 | 6 | Tests and CI | Mehmet (WBS-11.1, 11.3, 11.4) | None needed |
 | 7 | AI-contribution report | Zeynep leads (D-13, WBS-13.5) | None needed |
-| 8 | Containers and demo data | Open, see section 8 | Sample fixture file |
+| 8 | Containers, monitoring, deployment and demo data | Open, see section 8 | Sample fixture file |
 
 Code in this document is a sketch of the intended interface. The authoritative
 definitions will live in `src/tacticlens_ai/` and this file is updated in the
 same change whenever they move. Sections A to D named below are the work
-sections of this repository (A gateway, B assistant, C tests and evaluation,
+sections of this repository (A gateway, B assistant, C evaluation,
 D observability and deployment).
 
 ## 1. Authentication (needed from: Zeynep)
@@ -77,7 +82,8 @@ How the AI layer uses it:
   team. `user_id` is written as well; the requirements do not ask for it, the
   owner of this repository does.
 
-Stand-in: `StaticTokenAuthProvider` reads development tokens from `.env`.
+Planned stand-in: `StaticTokenAuthProvider`, which will read development tokens
+from `.env`.
 
 Open questions for Zeynep:
 
@@ -121,6 +127,18 @@ class UsageStore(Protocol):
   values of the gateway. The cap protects the limit of 100 US dollars per month
   for the whole system, evaluation runs included (NFR-14).
 
+This sketch is not complete. Two things that this section promises need more
+than the four methods above; they are added together with the gateway (section
+A), and the interface should not be implemented for PostgreSQL before that
+version:
+
+- the system-wide cap needs the spend of all teams in a month, and the sketch
+  only has the spend of one team;
+- a quota that holds when requests arrive at the same time needs one step that
+  checks the remaining amount and reserves it. Inside one process the gateway
+  can do that itself; with a second gateway instance on the same store (see
+  section 4, question 1) the store has to offer it.
+
 Proposed columns of the usage table (one row per model call attempt):
 
 | Column | Type | Meaning |
@@ -160,10 +178,12 @@ UC-11 E1).
 What the backend gets:
 
 - The administrator's "set quota" action (FR-41, UC-14) calls `set_quota`.
-- Usage per team and month (UC-14 step 2) comes from the usage table or from
-  `month_spend`.
+- UC-14 step 2 shows tokens, requests and cost per team and per period.
+  `month_spend` returns only the cost of one month; tokens, request counts and
+  other periods are read from the usage table.
 
-Stand-in: `SqliteUsageStore`, used until the team's PostgreSQL schema exists.
+Planned stand-in: `SqliteUsageStore`, to be used until the team's PostgreSQL
+schema exists.
 
 Open questions for Zeynep:
 
@@ -177,6 +197,11 @@ Open questions for Zeynep:
    rows use a reserved system team and system user, or should `team_id` and
    `user_id` be nullable? This proposal prefers reserved IDs, so that every row
    can be charged to someone and the columns stay non-null *(proposal)*.
+5. Is UTC the right boundary for the "calendar month" of FR-37, or should the
+   month follow the local time of the teams?
+6. The default quota is a configuration value of the gateway. How does the
+   admin view (UC-14) learn the limit of a team that has no quota row: from the
+   AI layer, or is a quota row written for every team when it is created?
 
 ## 3. Metrics provider for the assistant tools (needed from: Zeynep, on top of Asaf's metrics)
 
@@ -202,7 +227,7 @@ class MetricsProvider(Protocol):
 
 | Tool | Returns |
 |---|---|
-| `team_metrics` | Possession, pass accuracy, PPDA and field tilt of one team in one match |
+| `team_metrics` | Possession, passing accuracy, PPDA and field tilt of one team in one match |
 | `shots` | Shots and xG of one team in one match |
 | `player_summary` | Summary statistics of one player in one match |
 | `compare_teams` | The same metrics for both teams of one match, with the differences |
@@ -221,7 +246,7 @@ Rules that every implementation has to follow:
   any model call.
 - The assistant runs a tool call only for the `match_id` of the request. If the
   model asks for another match, the call is not run and the model gets an error
-  result. This is enforced in code and does not depend on the prompt.
+  result. This will be enforced in code and will not depend on the prompt.
 - Every output has the same envelope:
 
   ```python
@@ -243,13 +268,17 @@ Rules that every implementation has to follow:
 
 - A count is an `int` and stays one (12 shots, not 12.0). Other values are
   returned in the unit and rounding the user will see (54.3 for 54.3 %, not
-  0.543). The assistant checks in code that every number in an answer appears
-  in the tool results of that answer, so a provider that returns a different
-  representation makes correct answers fail that check.
+  0.543). The assistant will check in code that every number in an answer
+  appears in the tool results of that answer, so a provider that returns a
+  different representation makes correct answers fail that check. The exact
+  comparison rule (for example whether 54.3 and 54.30 are the same number) is
+  defined with the assistant in section B and added here in the same change.
 - The model does not calculate. A difference between two teams is returned by
   `compare_teams` as its own statistic: the ID is `<metric>_diff`, the value is
   the first team minus the second team, and the display name spells out the
-  direction (for example "PPDA difference (Team A minus Team B)").
+  direction (for example "PPDA difference (Team A minus Team B)"). "First" and
+  "second" mean the order of the two teams in the tool input *(proposal; the
+  field names are fixed in section B)*.
 - When there is no data, the output has `found = False` and a short `reason`.
   It is not an exception and it is not a list of zeros (FR-26, UC-11 A2).
 - Text fields are data. Nothing in a tool result is treated as an instruction
@@ -258,21 +287,32 @@ Rules that every implementation has to follow:
 Switching from the fake provider to the real one is one configuration value,
 for example `METRICS_PROVIDER=tacticlens_backend.assistant_tools:BackendMetricsProvider`.
 
-Stand-in: `FakeMetricsProvider` with fixed sample data in a fixture file.
+Planned stand-in: `FakeMetricsProvider` with fixed sample data in a fixture
+file.
 
-Not covered: metrics per period of a match. The scenario SC-07 shows such a
-question ("in the second half", "after minute 60"). The four tools listed by
-the owner of this repository have no period parameter, so the assistant answers
-such a question with `no_data` and says which data are missing. Whether a
-period parameter is added is an open decision of the owner.
+Not covered by the four tools that the owner of this repository listed. Both
+points are open decisions of the owner:
+
+- Metrics per period of a match. In scenario SC-07 the coach asks about "the
+  second half", and the assistant answers with values "after minute 60" from a
+  tool for "shots by period". The four tools have no period parameter. Intended
+  behaviour: the assistant says that it has no data per period (`no_data`).
+  How it recognises such a question is defined in section B; this contract
+  does not solve it. The risk to test for: a whole-match number given as the
+  answer to a question about one half would pass the number check.
+- Progressive passes. FR-10 lists them among the metrics and UC-06 step 3 shows
+  them, but the owner's tool list does not contain them.
 
 Open questions for Zeynep and Asaf:
 
 1. Will the real provider be called in-process (Python import) or over HTTP? If
    over HTTP: how is the user's identity passed on, by forwarding the user's
    token or with a service credential plus the user ID?
-2. Exact metric names, units and rounding as shown in the UI.
-3. Format of match, team and player IDs.
+2. The notes below FR-10 to FR-13 define the metrics. Still open: the rounding
+   and the unit as the UI shows them (54.3 % or 54 %), because the number check
+   compares against exactly that representation.
+3. Format of match, team and player IDs. Are `Stat.team` and `Stat.player` IDs
+   or display names?
 4. How does a tool call name a team and a player: by ID, by name, or by
    "home"/"away"? And how does the assistant learn which of the two teams of a
    match is the user's own team, so that "our PPDA" can be answered?
@@ -294,20 +334,31 @@ result = await gateway.complete(
 )
 ```
 
-The gateway applies the timeout, bounded retries, the fallback to the local
-model, the quota check and the usage record. It raises typed errors:
-`QuotaExceeded`, `InputTooLarge`, `AllModelsFailed`. When all models fail there
-is no answer (NFR-11). The type of `result` (text, model that answered, whether
+The gateway will apply the timeout, bounded retries, the fallback to the local
+model, the quota check and the usage record. It will raise typed errors:
+`QuotaExceeded`, `InputTooLarge`, `AllModelsFailed`. A fourth error, for a
+request that the provider itself rejects, is proposed below and has no name
+yet. When all models fail there is no answer (NFR-11). The type of `result` (text, model that answered, whether
 the fallback was used, tokens, cost) is defined with the gateway in section A
 and added here in the same change.
 
-Open decision of the owner of this repository, listed here because it changes
-what callers see: FR-35 and NFR-11 ask for the fallback "when the service fails
-or is unreachable" and make no exception. The plan of this repository falls
-back on a timeout, a rate limit (429), a server error (5xx) and a connection
-error. Not yet decided: a provider authentication error (401 or 403, for
-example a revoked API key). The two options are "answer with the local model
-and raise an alert" and "fail at once with an error".
+Open decisions of the owner of this repository, listed here because they change
+what callers see. FR-35 asks for the fallback "when the service fails or is
+unreachable" and names no exception; NFR-11 says that the assistant "shall
+still answer through a local model" when the external service fails. "The work
+plan" below means the agent's work plan that was shown to the owner in chat on
+2026-12-22; it is not a project document.
+
+- The work plan falls back on a timeout, on a rate limit (429) after a bounded
+  number of retries, on a server error (5xx) and on a connection error.
+- *(proposal)* No retry and no fallback when the provider rejects the request
+  itself (HTTP 400): the same request would be rejected again. The caller gets
+  a typed error.
+- *(proposal)* No retry and no fallback once a streamed answer has started,
+  because the client already holds a part of the answer.
+- Not yet decided: a provider authentication error (401 or 403, for example a
+  revoked API key). The two options are "answer with the local model and raise
+  an alert" and "fail at once with an error".
 
 Open questions for Zeynep:
 
@@ -322,6 +373,9 @@ Open questions for Zeynep:
 3. Reports need structured sections (FR-28; Charter: Pydantic structured
    outputs). Does the gateway have to return validated structured output, or is
    text enough and the backend parses it?
+4. FR-38 asks that every LLM call is traced with its prompt version. For the
+   report prompts: can the caller pass a prompt name and version with the
+   request, so that the gateway can put them on the trace?
 
 ## 5. Assistant HTTP API (offered to: Mert)
 
@@ -372,6 +426,9 @@ Response, HTTP 200:
   in the scope the owner gave this repository.
 - `match_id` is required: in FR-27 and in UC-11 the user chooses a match before
   asking.
+- A question about a part of a match (for example "in the second half") is
+  meant to get `no_data`, because the tools return whole-match data only. See
+  "Not covered" in section 3; this is not solved yet.
 
 Errors use one envelope:
 
@@ -397,8 +454,8 @@ Errors use one envelope:
   provider), and the metrics provider fails (an exception, not `found = False`).
   Until then a client should treat any other 5xx as "no answer".
 
-Streaming over Server-Sent Events is prepared but switched off. If it is
-enabled, the event names will be added here first.
+Streaming over Server-Sent Events is planned as an option that is switched off
+by default. If it is enabled, the event names will be added here first.
 
 Open questions for Mert:
 
@@ -417,19 +474,29 @@ live here. Whether the AI layer stays in a repository of its own or moves into
 the team repository is the owner's decision together with the team; the points
 below hold in both cases:
 
-- The AI layer's workflow files are prefixed `ai-` (`ai-ci.yml`,
-  `ai-eval-pr.yml`, `ai-eval-nightly.yml`). They do not change or replace any
+- The AI layer's workflow files will be prefixed `ai-` (`ai-ci.yml`,
+  `ai-eval-pr.yml`, `ai-eval-nightly.yml`). They will not change or replace any
   workflow Mehmet owns.
-- Lint, tests and the image build run without any secret.
+- Lint, tests and the image build will run without any secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
   merge is never allowed without a result. Proposal: when the secret is
   missing, the evaluation job fails and says why; the only exception is a pull
   request from a fork, which cannot read secrets and is reported as "not run".
-  Every evaluation run has a cost limit.
+  Such a pull request cannot be merged on that result, because UC-17 E1 allows
+  no merge without a result: a maintainer first has to run the evaluation for
+  it from a branch inside the repository. Every evaluation run has a cost
+  limit.
 - `tests/scenarios.toml` lists the scenarios and `docs/test-results.md` is
   generated from a real test run. Both can be used as input for the team's
   Software Test Report.
+- Tests of the backend tool functions (WBS-6.1) and the assistant tests
+  (WBS-11.3) need the field lists of the tool schemas. Those arrive with
+  section B (see section 3).
+- Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
+  in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
+  member reviews the pull request. Almost all code in this repository is written by an AI agent (see
+  `docs/ai-usage.md`), and so far no teammate has reviewed any of it.
 
 Open questions for Mehmet:
 
@@ -441,25 +508,32 @@ Open questions for Mehmet:
 4. How do the assistant tests (WBS-11.3) and the end-to-end tests (WBS-11.5)
    get assistant answers in CI without an API key: from a mocked model inside
    the AI layer, or from the local model?
+5. How do the changes of this repository reach the review that R-10 asks for:
+   as pull requests in this repository that a teammate reviews, or only after
+   the code has moved into the team repository?
 
 ## 7. AI-contribution report (offered to: Zeynep)
 
 `docs/ai-usage.md` records which work in this repository was done by an AI
 agent, how it was reviewed, how much review effort it took and which
-AI-introduced errors were found. The Project Plan asks for exactly these three
-things (course rules; R-10). The file is the AI layer's input for the team's
-AI-contribution report (D-13, WBS-13.5, led by Zeynep).
+AI-introduced errors were found. The Project Plan asks for three of these:
+AI-agent contributions, review effort and AI-introduced error types (course
+rules; R-10). How the work was reviewed is recorded in addition. The file is
+the AI layer's input for the team's AI-contribution report (D-13, WBS-13.5, led
+by Zeynep).
 
 Open question for Zeynep: which columns does the team report need?
 
-## 8. Containers and demo data (to be settled with the owner and the team)
+## 8. Containers, monitoring, deployment and demo data (to be settled with the owner and the team)
 
-The Project Plan assigns "Dockerization and Compose" (WBS-12.1: backend,
-frontend, database and Redis containers start with one command) and "App
-monitoring and demo environment" (WBS-12.3: dashboards, demo data loaded) to
-Sinan. The owner of this repository asked for this repository to contain only
-the AI layer. These two do not fit together yet, and this document does not
-resolve it:
+The Project Plan assigns three work items for the whole system to Sinan:
+"Dockerization and Compose" (WBS-12.1: backend, frontend, database and Redis
+containers start with one command), "Cloud deployment and CD" (WBS-12.2:
+deployed to a cloud environment, a CD pipeline deploys from main) and "App
+monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
+demo data loaded). The owner of this repository asked for this repository to
+contain only the AI layer and not to be deployed to a cloud. These do not fit
+together yet, and this document does not resolve it:
 
 - This repository's `docker-compose.yml` will start only the AI layer and the
   tools it needs (the service, Ollama, Prometheus, Grafana).
@@ -467,5 +541,11 @@ resolve it:
   command. That needs a compose file for the whole system. Open: who writes it,
   in which repository, and how the AI layer is added to it.
 - FR-49 and NFR-12 ask for pre-loaded demo data. The fake metrics provider
-  reads a fixture file with sample matches. Open: who loads the demo data of
-  the whole system, and should the fixture contain the same matches?
+  will read a fixture file with sample matches. Open: who loads the demo data
+  of the whole system, and should the fixture contain the same matches?
+- WBS-12.3 asks for application dashboards and LLM dashboards. This repository
+  will ship metrics and a Grafana dashboard for the AI layer only (section D).
+  Open: who builds the application dashboards.
+- WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository will
+  describe the deployment steps in `docs/deploy.md` and deploy nothing (section
+  D). Open: who deploys the whole system, and where.

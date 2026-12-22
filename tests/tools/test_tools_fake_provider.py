@@ -3,6 +3,10 @@
 import re
 
 import pytest
+
+from support.metrics import COACH, OUTSIDER
+from tacticlens_ai.auth import AuthContext, Membership
+from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools import MetricsProvider, load_metrics_provider
 from tacticlens_ai.tools.fake import FakeMetricsProvider
 from tacticlens_ai.tools.schemas import (
@@ -12,10 +16,6 @@ from tacticlens_ai.tools.schemas import (
     TeamMetricsInput,
     ToolOutput,
 )
-
-from support.metrics import COACH, OUTSIDER
-from tacticlens_ai.auth import AuthContext, Membership
-from tacticlens_ai.settings import Settings
 
 SCOPE = {"match_id": "m-001", "team_id": "t-01"}
 
@@ -262,16 +262,11 @@ def test_as02_the_provider_is_chosen_by_one_configuration_value() -> None:
 
 
 def test_as02_another_provider_is_loaded_from_its_module_path() -> None:
-    settings = Settings(_env_file=None, METRICS_PROVIDER="support.metrics:SpyProvider")
+    settings = Settings(_env_file=None, TACTICLENS_METRICS_PROVIDER="support.metrics:SpyProvider")
 
     provider = load_metrics_provider(settings.metrics_provider)
 
     assert type(provider).__name__ == "SpyProvider"
-
-
-class HalfAProvider:
-    async def check_access(self, match_id: str, team_id: str, ctx: AuthContext) -> bool:
-        return True
 
 
 @pytest.mark.parametrize(
@@ -282,7 +277,7 @@ class HalfAProvider:
         (":FakeMetricsProvider", "module:Class"),
         ("tacticlens_ai.no_such_module:Provider", "cannot be imported"),
         ("tacticlens_ai.tools.fake:NoSuchClass", "has no"),
-        ("tools.test_tools_fake_provider:HalfAProvider", "team_metrics"),
+        ("support.metrics:HalfAProvider", "team_metrics"),
         ("tacticlens_ai.tools.schemas:Stat", "cannot be created"),
     ],
 )
@@ -292,4 +287,4 @@ def test_as02_a_provider_setting_that_cannot_work_is_refused_with_its_reason(
     with pytest.raises(ValueError, match=problem) as refused:
         load_metrics_provider(value)
 
-    assert "METRICS_PROVIDER" in str(refused.value)
+    assert str(refused.value).startswith("TACTICLENS_METRICS_PROVIDER")

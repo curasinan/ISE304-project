@@ -9,9 +9,8 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
-from tacticlens_ai.tools.schemas import Stat, ToolOutput
-
 from tacticlens_ai.auth import AuthContext, Membership
+from tacticlens_ai.tools.schemas import Stat, ToolOutput
 
 MATCH = "m-001"
 TEAM = "t-01"
@@ -64,7 +63,7 @@ class Slow:
     then: ToolOutput = TEAM_METRICS
 
 
-Planned = ToolOutput | Exception | Slow | Any
+Planned = ToolOutput | BaseException | Slow | Any
 
 
 @dataclass
@@ -90,7 +89,7 @@ class SpyProvider:
             if isinstance(planned, Slow):
                 await asyncio.sleep(planned.seconds)
                 planned = planned.then
-            if isinstance(planned, Exception):
+            if isinstance(planned, BaseException):
                 raise planned
             return planned
         finally:
@@ -110,3 +109,10 @@ class SpyProvider:
 
     async def compare_teams(self, args: Any, ctx: AuthContext) -> Any:
         return await self._play("compare_teams", args, ctx, self.compare_teams_result)
+
+
+class HalfAProvider:
+    """Not a metrics provider: it has only one of the five methods."""
+
+    async def check_access(self, match_id: str, team_id: str, ctx: AuthContext) -> bool:
+        return True

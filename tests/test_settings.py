@@ -21,6 +21,8 @@ def test_without_any_configuration_the_settings_have_safe_defaults() -> None:
     assert s.dev_auth_tokens is None
     assert s.gateway_config == Path("config/models.toml")
     assert s.usage_db == Path("data/usage.sqlite3")
+    assert s.assistant_config == Path("config/assistant.toml")
+    assert s.metrics_provider == "tacticlens_ai.tools.fake:FakeMetricsProvider"
 
 
 def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
@@ -40,7 +42,14 @@ def test_an_empty_value_as_in_the_example_file_means_not_set() -> None:
     assert s.dev_auth_tokens is None
 
 
-NAMES = ("ANTHROPIC_API_KEY", "DEV_AUTH_TOKENS", "TACTICLENS_GATEWAY_CONFIG", "TACTICLENS_USAGE_DB")
+NAMES = (
+    "ANTHROPIC_API_KEY",
+    "DEV_AUTH_TOKENS",
+    "TACTICLENS_GATEWAY_CONFIG",
+    "TACTICLENS_USAGE_DB",
+    "TACTICLENS_ASSISTANT_CONFIG",
+    "TACTICLENS_METRICS_PROVIDER",
+)
 
 
 def assert_defaults(s: Settings) -> None:
@@ -48,6 +57,8 @@ def assert_defaults(s: Settings) -> None:
     assert s.dev_auth_tokens is None
     assert s.gateway_config == Path("config/models.toml")
     assert s.usage_db == Path("data/usage.sqlite3")
+    assert s.assistant_config == Path("config/assistant.toml")
+    assert s.metrics_provider == "tacticlens_ai.tools.fake:FakeMetricsProvider"
 
 
 def test_a_copy_of_the_example_file_gives_the_defaults(tmp_path: Path) -> None:
@@ -71,6 +82,8 @@ def test_only_the_documented_names_are_settings(monkeypatch) -> None:
     monkeypatch.setenv("USAGE_DB", "/srv/backend/analytics.db")
     monkeypatch.setenv("GATEWAY_CONFIG", "/srv/backend/gateway.yaml")
     monkeypatch.setenv("usage_db", "/srv/backend/lower.db")
+    monkeypatch.setenv("METRICS_PROVIDER", "backend.metrics:Provider")
+    monkeypatch.setenv("ASSISTANT_CONFIG", "/srv/backend/assistant.toml")
 
     assert_defaults(settings())
 
@@ -78,23 +91,23 @@ def test_only_the_documented_names_are_settings(monkeypatch) -> None:
 def test_settings_are_read_from_the_environment(monkeypatch) -> None:
     monkeypatch.setenv("TACTICLENS_USAGE_DB", "/var/lib/tacticlens/usage.sqlite3")
     monkeypatch.setenv("TACTICLENS_GATEWAY_CONFIG", "/etc/tacticlens/models.toml")
+    monkeypatch.setenv("TACTICLENS_ASSISTANT_CONFIG", "/etc/tacticlens/assistant.toml")
+    monkeypatch.setenv("TACTICLENS_METRICS_PROVIDER", "tacticlens_backend.tools:Provider")
 
     s = settings()
 
     assert s.usage_db == Path("/var/lib/tacticlens/usage.sqlite3")
     assert s.gateway_config == Path("/etc/tacticlens/models.toml")
+    assert s.assistant_config == Path("/etc/tacticlens/assistant.toml")
+    assert s.metrics_provider == "tacticlens_backend.tools:Provider"
 
 
 def test_the_example_file_lists_every_setting_and_holds_no_value() -> None:
     lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     assignments = dict(line.split("=", 1) for line in lines if re.match(r"^[A-Z_]+=", line))
 
-    assert set(assignments) >= {
-        "ANTHROPIC_API_KEY",
-        "DEV_AUTH_TOKENS",
-        "TACTICLENS_GATEWAY_CONFIG",
-        "TACTICLENS_USAGE_DB",
-    }
+    assert set(assignments) == {field.validation_alias for field in Settings.model_fields.values()}
+    assert set(assignments) == set(NAMES)
     assert all(value == "" for value in assignments.values())
 
 

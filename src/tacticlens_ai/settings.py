@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     usage_db: Path = Field(
         default=Path("data/usage.sqlite3"), validation_alias="TACTICLENS_USAGE_DB"
     )
+    # Limits and prompt of the analyst assistant.
+    assistant_config: Path = Field(
+        default=Path("config/assistant.toml"), validation_alias="TACTICLENS_ASSISTANT_CONFIG"
+    )
+    # Where the assistant's tools read match statistics from: "module:Class" of a
+    # MetricsProvider (docs/contracts.md, section 3). The default returns fixed sample data.
+    metrics_provider: str = Field(
+        default="tacticlens_ai.tools.fake:FakeMetricsProvider",
+        validation_alias="TACTICLENS_METRICS_PROVIDER",
+    )
 
     @field_validator("anthropic_api_key", "dev_auth_tokens", mode="before")
     @classmethod

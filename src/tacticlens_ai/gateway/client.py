@@ -71,15 +71,18 @@ class LiteLLMClient:
     async def complete(self, call: ModelCall) -> RawResponse:
         arguments = self._arguments(call, stream=False)
         try:
-            response = await litellm.acompletion(**arguments)
-            return _translate(response)
+            return _translate(await litellm.acompletion(**arguments))
         except Exception as error:
-            raise self._provider_error(error) from None
+            failure = self._provider_error(error)
+        # Raised outside the handler: LiteLLM's exception can hold the request with its
+        # headers, and must not stay attached to the error that travels on.
+        raise failure
 
     async def stream(self, call: ModelCall) -> AsyncIterator[StreamChunk]:
         arguments = self._arguments(call, stream=True)
         chunks = []
         response = None
+        failure: ProviderError | None = None
         try:
             response = await litellm.acompletion(**arguments)
             async for chunk in response:
@@ -92,16 +95,16 @@ class LiteLLMClient:
                 return
             final = _translate(litellm.stream_chunk_builder(chunks, messages=call.messages))
         except Exception as error:
-            raise self._provider_error(error) from None
+            failure = self._provider_error(error)
         finally:
             close = getattr(response, "aclose", None)
             if close is not None:
                 await close()
+        if failure is not None:
+            raise failure  # outside the handler, for the same reason as in complete()
         yield StreamChunk(final=final)
 
     def _provider_error(self, error: Exception) -> ProviderError:
-        if isinstance(error, ProviderError):
-            return error
         text = _KEY_PATTERN.sub("[redacted]", str(error))
         if self._anthropic_api_key is not None:
             text = text.replace(self._anthropic_api_key.get_secret_value(), "[redacted]")
@@ -110,23 +113,19 @@ class LiteLLMClient:
 
 
 def _kind(error: Exception) -> ErrorKind:
-    status = getattr(error, "status_code", None)
-    if isinstance(error, litellm.Timeout):
-        return "timeout"
-    if isinstance(error, litellm.RateLimitError):
-        return "rate_limited"
-    if isinstance(error, litellm.AuthenticationError | litellm.PermissionDeniedError) or status in (
-        401,
-        402,
-        403,
-    ):
-        return "auth"
-    if isinstance(
-        error, litellm.BadRequestError | litellm.NotFoundError | litellm.UnprocessableEntityError
-    ):
-        return "bad_request"
+    """Decide by HTTP status: every LiteLLM error class carries one, and so does an error
+    that LiteLLM knows only as a status (``litellm.APIError``)."""
     if isinstance(error, litellm.APIConnectionError):
-        return "connection"
+        return "connection"  # LiteLLM reports a failed connection as HTTP 500
+    status = getattr(error, "status_code", None)
+    if status == 408:
+        return "timeout"
+    if status == 429:
+        return "rate_limited"
+    if status in (401, 402, 403):
+        return "auth"
+    if isinstance(status, int) and 400 <= status < 500:
+        return "bad_request"  # the request itself is refused: sending it again cannot help
     # HTTP 5xx, and anything nobody expected: the local model can still answer.
     return "server_error"
 

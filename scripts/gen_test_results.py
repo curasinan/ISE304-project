@@ -4,23 +4,31 @@ Usage, from the repository root::
 
     uv run python scripts/gen_test_results.py
 
-The generator runs the whole test suite itself and then writes the report, so
-the report describes a complete run of the code as it is now. With
-``--junit FILE`` it reads an existing pytest JUnit report instead; the report
-then says that the generator could not check what that file covers.
+The generator runs pytest itself in the project directory and then writes the
+report. With ``--junit FILE`` it reads an existing pytest JUnit report instead;
+the report then says that the generator could not check what that file covers.
 
 A test is linked to a scenario through its name: ``test_gw01_...`` belongs to
 ``GW-01``. A scenario is PASS only if at least one linked test ran and every
 linked test passed. A failed test is never dropped: one that belongs to no
-scenario is listed at the end of the report. A run that is known to be
-incomplete (collection error, module skipped at collection, deselected tests)
-is refused.
+scenario is listed at the end of the report.
+
+"The suite" is what pytest collects with the project's own configuration
+(``testpaths``, file and function patterns, ``conftest.py``). Within that, a run
+is refused when the generator can see that it is incomplete: a collection error,
+a module skipped at collection, deselected tests, an option that narrows the run
+(``--lf``, ``--sw``, ``--ignore``, test paths in ``addopts``), or collected tests
+that did not run to the end. To see this, the generator loads this module into
+the pytest run as a plugin (the hooks at the end of the file).
 
 Exit status: 0 when the report was written, even if it contains failures;
-2 when no truthful report could be written. In that case nothing is written.
+2 when no truthful report could be written. In that case the existing report is
+left as it was.
 """
 
 import argparse
+import contextlib
+import json
 import os
 import re
 import subprocess
@@ -31,13 +39,14 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 PASSED = "PASS"
 FAILED = "FAIL"
 NOT_RUN = "NOT RUN"
 
-_SCENARIO_ID = re.compile(r"[A-Z][A-Z0-9]*-\d{2}")
+_SCENARIO_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2}")
 _SCENARIO_FIELDS = ("id", "section", "title", "expected")
 _MAX_DETAIL_LENGTH = 200
 _SEVERITY = {"passed": 0, "skipped": 1, "xfailed": 1, "failed": 2}
@@ -49,6 +58,18 @@ _PYTEST_EXIT_CODES = {
     5: "no tests were collected",
 }
 _UNLINKED_HEADING = "Failed tests that belong to no scenario"
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
+# Shell settings that would change what the generator's own pytest run checks.
+_SHELL_SETTINGS_NOT_PASSED_ON = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONOPTIMIZE")
+_PROBE_ENVIRONMENT_VARIABLE = "GEN_TEST_RESULTS_PROBE"
+# pytest options (attribute name, spelling) that leave out a part of the suite without
+# reporting the tests as deselected.
+_NARROWING_OPTIONS = (
+    ("lf", "--lf"),
+    ("stepwise", "--sw"),
+    ("ignore", "--ignore"),
+    ("ignore_glob", "--ignore-glob"),
+)
 
 
 class ReportError(Exception):
@@ -101,12 +122,16 @@ def load_catalog(path: Path) -> Catalog:
             data = tomllib.load(handle)
     except tomllib.TOMLDecodeError as error:
         raise ReportError(f"{path} is not valid TOML: {error}") from error
+    except UnicodeDecodeError as error:
+        raise ReportError(f"{path} is not valid UTF-8 text: {error}") from error
 
     unknown = sorted(set(data) - {"sections", "scenario"})
     if unknown:
         raise ReportError(f"{path} has unknown top-level entries: {', '.join(unknown)}")
     sections = data.get("sections", {})
-    if not isinstance(sections, dict) or not all(isinstance(t, str) for t in sections.values()):
+    if not isinstance(sections, dict) or not all(
+        isinstance(title, str) and title.strip() for title in sections.values()
+    ):
         raise ReportError(f"[sections] in {path} must map each section key to a title")
     entries = data.get("scenario", [])
     if not isinstance(entries, list) or not entries:
@@ -135,6 +160,9 @@ def load_catalog(path: Path) -> Catalog:
 def _scenario_from(entry: object) -> Scenario:
     if not isinstance(entry, dict):
         raise ReportError(f"catalog entry {entry!r} is not a [[scenario]] table")
+    unknown = sorted(set(entry) - set(_SCENARIO_FIELDS))
+    if unknown:
+        raise ReportError(f"catalog entry {entry!r} has unknown keys: {', '.join(unknown)}")
     for field in _SCENARIO_FIELDS:
         value = entry.get(field)
         if not isinstance(value, str) or not value.strip():
@@ -161,66 +189,138 @@ def _reject_ambiguous_prefixes(scenarios: Sequence[Scenario]) -> None:
 
 
 def run_suite(root: Path) -> Run:
-    """Run the whole suite under ``root`` with pytest and read its results."""
-    # A selection left in the shell must not shorten the run.
-    environment = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
+    """Run pytest in ``root``, make sure the run was complete, and read its results."""
+    if not root.is_dir():
+        raise ReportError(f"{root} is not a directory")
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _SHELL_SETTINGS_NOT_PASSED_ON
+    }
+    # The child run imports this module as a plugin (see the hooks at the end of the file).
+    this_module = Path(__file__).resolve()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(this_module.parent), environment.get("PYTHONPATH")])
+    )
     with tempfile.TemporaryDirectory() as scratch:
         junit_path = Path(scratch) / "junit.xml"
-        # --maxfail=0 overrides a "stop on first failure" setting in the project configuration.
-        command = [sys.executable, "-m", "pytest", f"--junitxml={junit_path}", "--maxfail=0"]
+        probe_path = Path(scratch) / "probe.json"
+        environment[_PROBE_ENVIRONMENT_VARIABLE] = str(probe_path)
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            this_module.stem,
+            f"--junitxml={junit_path}",
+            # Overrides a "stop on first failure" setting in the project configuration.
+            "--maxfail=0",
+            # An expected failure that passes is a failure, not a pass.
+            "-o",
+            "strict_xfail=true",
+        ]
         completed = subprocess.run(  # noqa: S603 - fixed command, no shell
-            command, cwd=root, env=environment, capture_output=True, text=True, check=False
+            command,
+            cwd=root,
+            env=environment,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
-        output_lines = [line for line in completed.stdout.splitlines() if line.strip()]
+        output = [*completed.stdout.splitlines()[-15:], *completed.stderr.splitlines()[-15:]]
+        last_output = "\n".join(line for line in output if line.strip())
         if completed.returncode not in (0, 1):
             meaning = _PYTEST_EXIT_CODES.get(completed.returncode, "unexpected exit code")
-            tail = "\n".join(output_lines[-15:] + completed.stderr.splitlines()[-15:])
             raise ReportError(
                 f"pytest ended with exit code {completed.returncode} ({meaning}), "
-                f"so there is no complete run to report. Its last output:\n{tail}"
+                f"so there is no complete run to report. Its last output:\n{last_output}"
             )
-        deselected = re.search(r"(\d+) deselected", output_lines[-1] if output_lines else "")
-        if deselected:
+        if not (probe_path.is_file() and junit_path.is_file()):
             raise ReportError(
-                f"{deselected[1]} tests were deselected, so the run is incomplete. Remove the "
-                "selection (-k, -m, --deselect, --lf) from the pytest configuration and mark "
-                "single tests with skip instead."
+                f"pytest ended (exit code {completed.returncode}) without writing its results, "
+                f"so there is no complete run to report. Its last output:\n{last_output}"
             )
+        facts = json.loads(probe_path.read_text(encoding="utf-8"))
+        _require_complete_run(facts)
         source = (
-            "The generator ran the full test suite itself "
-            f"(`python -m pytest`, exit code {completed.returncode})."
+            "The generator ran pytest itself in the project directory "
+            f"(exit code {completed.returncode}): {facts['collected']} tests were collected "
+            "and every one of them ran to the end."
         )
         return read_junit(junit_path, source)
+
+
+def _require_complete_run(facts: dict) -> None:
+    """Refuse a run of which the probe saw that it left tests out or stopped early."""
+    if facts["narrowing_options"]:
+        raise ReportError(
+            "the pytest configuration narrows the run with "
+            + ", ".join(facts["narrowing_options"])
+            + ", so the run is incomplete. Remove the option; mark single tests with skip instead."
+        )
+    if facts["paths_in_options"]:
+        raise ReportError(
+            "the pytest configuration passes test paths as options (addopts), so only a part "
+            "of the suite may have run. Name the test directories with the testpaths setting."
+        )
+    if facts["deselected"]:
+        raise ReportError(
+            f"{facts['deselected']} tests were deselected, so the run is incomplete. Remove the "
+            "selection (-k, -m, --deselect) from the pytest configuration and mark single "
+            "tests with skip instead."
+        )
+    if facts["collected"] == 0:
+        raise ReportError("no tests were collected, so there is nothing to report")
+    if facts["finished"] != facts["collected"]:
+        raise ReportError(
+            f"{facts['collected']} tests were collected but only {facts['finished']} ran to the "
+            "end, so the run is incomplete. Either the run was stopped early or an option kept "
+            "the tests from running (--setup-only, --collect-only)."
+        )
 
 
 def read_junit(path: Path, source: str) -> Run:
     """Read a pytest JUnit report. Refuses a report of a run that skipped whole modules."""
     try:
-        # The file is written by pytest on this machine, not received from outside.
+        # The file was written by pytest in this run or chosen by the user with --junit.
+        # The standard-library parser fetches no external entities.
         root = ET.parse(path).getroot()  # noqa: S314
     except ET.ParseError as error:
         raise ReportError(f"{path.name} is not a readable JUnit report: {error}") from error
     if root.tag not in ("testsuites", "testsuite"):
         raise ReportError(f"{path.name} is not a pytest JUnit report (root element <{root.tag}>)")
     suite = root if root.tag == "testsuite" else root.find("testsuite")
-    timestamp = suite.get("timestamp", "unknown time") if suite is not None else "unknown time"
+    timestamp = _timestamp_of(suite.get("timestamp", "") if suite is not None else "")
 
     merged: dict[tuple[str, str], Outcome] = {}
     not_collected: list[str] = []
     for case in root.iter("testcase"):
         outcome = _outcome_from(case)
+        if not outcome.name:
+            not_collected.append("a record without a test name (the run was cut short)")
+            continue
         if not outcome.module or outcome.detail in _COLLECTION_MESSAGES:
-            not_collected.append(f"{outcome.name} ({outcome.detail})")
+            not_collected.append(f"{outcome.name} ({outcome.detail or 'no test was run'})")
             continue
         key = (outcome.module, outcome.name)
         merged[key] = _worse(merged[key], outcome) if key in merged else outcome
     if not_collected:
         raise ReportError(
-            "the run is incomplete, the tests in these modules did not run: "
+            "the run is incomplete, the result file holds records that are not tests: "
             + ", ".join(not_collected)
             + ". Fix the module, or skip single tests instead of the whole module."
         )
     return Run(timestamp=timestamp, source=source, outcomes=list(merged.values()))
+
+
+def _timestamp_of(text: str) -> str:
+    """Return the text if it is a timestamp; nothing else is copied into the report."""
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return "unknown time"
+    return text
 
 
 def _outcome_from(case: ET.Element) -> Outcome:
@@ -334,7 +434,7 @@ def render(catalog: Catalog, run: Run) -> str:
         "<!-- Generated by scripts/gen_test_results.py from tests/scenarios.toml and a real",
         "     test run. Do not edit by hand; rerun the generator instead. -->",
         "",
-        f"**Recorded run:** {_text(run.timestamp)}. {run.source}",
+        f"**Recorded run:** {run.timestamp}. {run.source}",
         "",
         f"The run has {len(run.outcomes)} test cases; {linked_count} of them are linked to a",
         "scenario through their name (`test_gw01_...` belongs to `GW-01`).",
@@ -387,25 +487,23 @@ def render(catalog: Catalog, run: Run) -> str:
 
 
 def _text(text: str) -> str:
-    """Make free text safe inside a table cell: one line, no markup, no cell breaks."""
-    safe = " ".join(text.split())
+    """Make free text safe to place in the report: one line that is shown as written.
+
+    Characters that would start a table cell, a code span, emphasis, a link or an HTML
+    tag are escaped. A bare web address may still be shown as a link.
+    """
+    safe = " ".join(_CONTROL_CHARACTERS.sub(" ", text).split())
     # The backslash goes first: GitHub reads "\\|" as an escaped backslash and a cell break.
-    for char, escaped in (
-        ("\\", "\\\\"),
-        ("`", "\\`"),
-        ("|", "\\|"),
-        ("&", "&amp;"),
-        ("<", "&lt;"),
-    ):
-        safe = safe.replace(char, escaped)
-    return safe
+    for char in "\\`|*_[]~":
+        safe = safe.replace(char, "\\" + char)
+    return safe.replace("&", "&amp;").replace("<", "&lt;")
 
 
 def _code(text: str) -> str:
     """Show a test name as inline code where that is safe, otherwise as escaped text."""
     if "`" in text or "\\" in text:
         return _text(text)
-    return "`" + " ".join(text.split()).replace("|", "\\|") + "`"
+    return "`" + " ".join(_CONTROL_CHARACTERS.sub(" ", text).split()).replace("|", "\\|") + "`"
 
 
 # --- command line ---------------------------------------------------------------
@@ -441,20 +539,76 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "suite or the current code."
             )
             run = read_junit(args.junit, source)
-        document = render(catalog, run)
+        _replace_file(out_path, render(catalog, run))
     except (ReportError, OSError) as error:
         print(f"gen_test_results: {error}", file=sys.stderr)
-        if out_path.exists():
-            print(
-                f"gen_test_results: {out_path} was left unchanged and may be out of date",
-                file=sys.stderr,
-            )
+        with contextlib.suppress(OSError):
+            if out_path.is_file():
+                print(
+                    f"gen_test_results: {out_path} was left unchanged and may be out of date",
+                    file=sys.stderr,
+                )
         return 2
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(document, encoding="utf-8")
     print(f"wrote {out_path}")
     return 0
+
+
+def _replace_file(path: Path, content: str) -> None:
+    """Write the whole file or leave the old one as it was; never a part of the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(content, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+# --- pytest plugin ----------------------------------------------------------------
+#
+# run_suite() starts pytest with "-p gen_test_results", so pytest imports this module
+# as a plugin and calls pytest_configure below. The probe writes down what the JUnit
+# file does not hold: how many tests were collected, how many ran to the end, how many
+# were deselected, and which options narrowed the run.
+
+
+class _RunProbe:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.deselected = 0
+        self.finished: set[str] = set()
+
+    def pytest_deselected(self, items: Sequence[object]) -> None:
+        self.deselected += len(items)
+
+    def pytest_runtest_logreport(self, report) -> None:
+        # A test ran to the end when its call phase was reported, or when its setup did
+        # not pass (failed or skipped), because then there is no call phase.
+        if report.when == "call" or (report.when == "setup" and not report.passed):
+            self.finished.add(report.nodeid)
+
+    def pytest_sessionfinish(self, session) -> None:
+        config = session.config
+        facts = {
+            "collected": session.testscollected,
+            "finished": len(self.finished),
+            "deselected": self.deselected,
+            "narrowing_options": [
+                spelling
+                for name, spelling in _NARROWING_OPTIONS
+                if getattr(config.option, name, None)
+            ],
+            # The generator passes no paths itself, so these can only come from addopts.
+            "paths_in_options": config.args_source is config.ArgsSource.ARGS,
+        }
+        self.path.write_text(json.dumps(facts), encoding="utf-8")
+
+
+def pytest_configure(config) -> None:
+    target = os.environ.get(_PROBE_ENVIRONMENT_VARIABLE)
+    if target:
+        config.pluginmanager.register(_RunProbe(Path(target)), "gen-test-results-probe")
 
 
 if __name__ == "__main__":

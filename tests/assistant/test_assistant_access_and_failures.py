@@ -3,12 +3,14 @@
 Scenarios AS-11, AS-13, AS-16, AS-17, AS-18 and AS-19.
 """
 
+import asyncio
 import logging
 
 import pytest
 
 from support.assistant_factory import (
     OWN_METRICS,
+    OWN_SHOTS,
     QUESTION,
     SYSTEM_PROMPT,
     ask,
@@ -169,6 +171,14 @@ async def test_as18_a_team_without_quota_left_gets_no_model_call_and_no_tool() -
     assert nothing_was_called(rig)
 
 
+async def test_as18_the_library_is_checked_before_the_quota() -> None:
+    rig = make_assistant(provider=SpyProvider(access=False))
+    await rig.h.store.set_quota(TEAM, ONE_REQUEST - 1, updated_by="test")
+
+    with pytest.raises(Forbidden):
+        await ask(rig)
+
+
 async def test_as18_one_question_holds_one_share_of_the_quota_for_all_its_calls() -> None:
     held: list[int] = []
 
@@ -215,7 +225,24 @@ async def test_as16_a_failure_in_the_middle_starts_the_whole_question_again() ->
     assert answer.fallback_used is True
     assert [len(call.messages) for call in rig.calls(LOCAL)] == [2, 4]
     assert len(rig.provider.called("team_metrics")) == 2
-    assert answer.used_tools == ["team_metrics"]
+
+
+async def test_as16_the_tools_of_the_first_conversation_are_no_source_of_the_second() -> None:
+    local = [asks_for(OWN_SHOTS), says("14 shots.")]
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: local})
+
+    answer = await ask(rig)
+
+    assert answer.used_tools == ["shots"]
+    assert [stat.id for stat in answer.used_stats] == ["shots"]
+
+
+async def test_as16_a_value_only_claude_was_given_does_not_support_the_local_answer() -> None:
+    local = [asks_for(OWN_SHOTS), says("A PPDA of 9.8."), says("A PPDA of 9.8.")]
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: local})
+
+    with pytest.raises(UngroundedAnswer):
+        await ask(rig)
 
 
 async def test_as16_both_attempts_are_one_request_under_one_share_of_the_quota() -> None:
@@ -235,12 +262,16 @@ async def test_as16_both_attempts_are_one_request_under_one_share_of_the_quota()
 
 
 async def test_as16_when_the_local_model_fails_too_there_is_no_answer() -> None:
-    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: Fail("connection")})
+    for kind in ("connection", "not_found", "bad_request"):
+        rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: Fail(kind)})
 
-    with pytest.raises(AllModelsFailed):
-        await ask(rig)
+        with pytest.raises(AllModelsFailed) as failed:
+            await ask(rig)
 
-    assert await in_flight(rig.h) == 0
+        # Both models are named for the log. A local model that refuses the request is one
+        # more failed model: the cause is the outage of Claude, and trying again can help.
+        assert failed.value.failures == ((PRIMARY, "timeout"), (LOCAL, kind))
+        assert await in_flight(rig.h) == 0
 
 
 async def test_as16_a_request_that_the_provider_rejects_is_not_sent_to_the_local_model() -> None:
@@ -398,6 +429,35 @@ async def test_as17_an_access_answer_that_is_not_true_or_false_is_a_failure() ->
     assert rig.client.calls == []
 
 
+async def test_as17_a_provider_that_cancels_itself_has_failed() -> None:
+    # For example a query shared by two requests, stopped when the other request went away.
+    in_a_tool = make_assistant(
+        {PRIMARY: list(ANSWERS)},
+        provider=SpyProvider(team_metrics_result=asyncio.CancelledError()),
+    )
+    in_the_access_check = make_assistant(provider=SpyProvider(access=asyncio.CancelledError()))
+
+    for rig in (in_a_tool, in_the_access_check):
+        with pytest.raises(MetricsUnavailable):
+            await ask(rig)
+        assert await in_flight(rig.h) == 0
+
+
+@pytest.mark.parametrize("where", ["access", "team_metrics_result"])
+async def test_as17_a_question_that_is_cancelled_stays_cancelled(where: str) -> None:
+    provider = SpyProvider(**{where: Slow(5.0)})
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=provider)
+    question = asyncio.create_task(ask(rig))
+    await provider.waiting.wait()
+
+    question.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await question
+    assert provider.running == 0
+    assert await in_flight(rig.h) == 0
+
+
 # --- AS-19: log content ---------------------------------------------------------------
 
 CLOCK = {"created", "msecs", "relativeCreated", "thread", "process", "taskName"}
@@ -458,3 +518,88 @@ async def test_as19_a_question_without_an_answer_is_logged_with_its_reason(
     assert record.levelno == logging.WARNING
     assert record.status == "ungrounded_answer"
     assert record.ungrounded_numbers == 1
+
+
+def record_of(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
+    (record,) = [r for r in caplog.records if r.name == "tacticlens_ai.assistant"]
+    return record
+
+
+async def test_as19_a_failed_question_names_the_model_that_was_called_last(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), Fail("timeout")], LOCAL: Fail("connection")}
+    )
+
+    with pytest.raises(AllModelsFailed):
+        await ask(rig)
+
+    record = record_of(caplog)
+    assert (record.status, record.model) == ("all_models_failed", "llama3.1:8b")
+    assert record.fallback_used is True
+    assert record.model_calls == 3  # two on Claude, one on the local model
+    assert record.tools == ["team_metrics"]
+
+
+async def test_as19_the_record_of_a_fixed_reply_names_the_tools_that_ran(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant({PRIMARY: asks_for(OWN_METRICS)})  # it never stops asking
+
+    answer = await ask(rig)
+
+    assert answer.used_tools == []  # the reply is based on nothing
+    assert record_of(caplog).status == "refused"
+    assert record_of(caplog).tools == ["team_metrics"]
+
+
+async def test_as19_a_cancelled_question_leaves_a_record(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    provider = SpyProvider(team_metrics_result=Slow(5.0))
+    rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=provider)
+    question = asyncio.create_task(ask(rig))
+    await provider.waiting.wait()
+
+    question.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await question
+
+    record = record_of(caplog)
+    assert (record.status, record.levelno) == ("cancelled", logging.WARNING)
+    assert record.model_calls == 1  # it was paid
+
+
+async def test_as19_an_unexpected_failure_leaves_a_record(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+
+    def broken(*_: object) -> None:
+        raise ZeroDivisionError("zq-detail")
+
+    monkeypatch.setattr("tacticlens_ai.assistant.service.check_grounding", broken)
+    with pytest.raises(ZeroDivisionError):
+        await ask(rig)
+
+    record = record_of(caplog)
+    assert (record.status, record.model_calls) == ("internal_error", 2)
+    assert "zq-detail" not in record.getMessage()
+
+
+async def test_as19_a_reader_who_stops_after_the_answer_leaves_one_record(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant({PRIMARY: list(ANSWERS)})
+    events = rig.service.events(question=QUESTION, match_id="m-001", team_id=TEAM, ctx=COACH)
+
+    async for event in events:
+        if event.type == "answer":
+            break
+    await events.aclose()
+
+    assert record_of(caplog).status == "answered"

@@ -4,6 +4,7 @@ Scenarios AS-03 to AS-06, AS-09, AS-12 and AS-15.
 """
 
 import json
+from itertools import pairwise
 
 import pytest
 
@@ -20,8 +21,8 @@ from support.assistant_factory import (
     says,
     tool_call,
 )
-from support.fake_llm import LOCAL, PRIMARY
-from support.gateway_factory import in_flight
+from support.fake_llm import LOCAL, PRIMARY, Fail
+from support.gateway_factory import ONE_REQUEST, in_flight
 from support.metrics import (
     COACH,
     MATCH,
@@ -92,7 +93,9 @@ async def test_as03_the_model_gets_its_own_message_back_unchanged_and_then_the_t
                 asks_for(OWN_METRICS, OWN_SHOTS, extra=(("thinking_blocks", thinking),)),
                 says(GROUNDED),
             ]
-        }
+        },
+        # The first tool is the last to finish; the results keep the order of the calls.
+        provider=SpyProvider(team_metrics_result=Slow(0.02, TEAM_METRICS)),
     )
 
     await ask(rig)
@@ -124,6 +127,20 @@ async def test_as03_the_model_gets_its_own_message_back_unchanged_and_then_the_t
     assert json.loads(results[0]["content"])["stats"][2]["value"] == 9.8
     assert json.loads(results[1]["content"])["stats"][0]["value"] == 14
     assert second.tools == first.tools
+
+
+async def test_as03_every_call_of_a_conversation_continues_the_one_before() -> None:
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), says("PPDA 7.5."), says(GROUNDED)]},
+    )
+
+    await ask(rig)
+
+    calls = rig.calls()
+    assert [len(call.messages) for call in calls] == [2, 4, 6]
+    for earlier, later in pairwise(calls):
+        assert later.messages[: len(earlier.messages)] == earlier.messages
+        assert later.tools == earlier.tools == tool_definitions()
 
 
 async def test_as03_the_tools_of_one_step_run_at_the_same_time() -> None:
@@ -424,14 +441,15 @@ async def test_as06_a_tool_call_that_was_refused_does_not_count_as_a_tool_result
 
 
 async def test_as06_the_model_can_correct_a_refused_tool_call() -> None:
-    wrong = tool_call("team_metrics", '{"team": "home"}', call_id="toolu_wrong")
+    wrong = tool_call("shots", '{"team": "home"}', call_id="toolu_wrong")
     rig = make_assistant({PRIMARY: [asks_for(wrong), asks_for(OWN_METRICS), says(GROUNDED)]})
 
     answer = await ask(rig)
 
     assert answer.status == "answered"
-    assert answer.used_tools == ["team_metrics"]
+    assert answer.used_tools == ["team_metrics"]  # not the call that was refused
     assert len(rig.provider.called("team_metrics")) == 1
+    assert rig.provider.called("shots") == []
 
 
 # --- AS-15: limits ------------------------------------------------------------------
@@ -549,6 +567,18 @@ async def test_as15_a_tool_call_with_an_empty_object_is_a_call_without_arguments
     assert len(rig.calls()) == 2
 
 
+async def test_as15_a_last_call_that_cannot_end_in_an_answer_is_not_made() -> None:
+    # Without a tool result nothing the model writes can be shown, and a tool that it asks
+    # for on the last call is not run: the call would be paid for the fixed reply.
+    refused = tool_call("team_metrics", '{"team": "home"}')
+    rig = make_assistant({PRIMARY: [asks_for(refused), asks_for(refused), says(GROUNDED)]})
+
+    answer = await ask(rig)
+
+    assert answer.status == "refused"
+    assert len(rig.calls()) == 2
+
+
 async def test_as15_tool_results_that_fill_the_conversation_end_the_question() -> None:
     # The user cannot shorten anything: this is not the HTTP 413 of a question that is too long.
     long_result = data(*[stat(f"s{n}", n, name="x" * 200, team="y" * 80) for n in range(100)])
@@ -609,6 +639,41 @@ async def test_as12_the_answer_can_be_produced_as_events() -> None:
     assert events[-1].type == "answer"
     assert events[-1].answer.answer == GROUNDED
     assert events[-1].answer.status == "answered"
+
+
+async def test_as12_a_reader_who_stops_early_gives_the_quota_back_at_once() -> None:
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says(GROUNDED)]})
+    events = rig.service.events(question=QUESTION, match_id=MATCH, team_id=TEAM, ctx=COACH)
+
+    assert (await anext(events)).type == "tool"
+    assert await in_flight(rig.h) == ONE_REQUEST
+    await events.aclose()
+
+    assert await in_flight(rig.h) == 0
+
+
+async def test_as12_a_reader_who_stops_after_a_restart_gives_the_quota_back_at_once() -> None:
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: [asks_for(OWN_METRICS), says("x")]})
+    events = rig.service.events(question=QUESTION, match_id=MATCH, team_id=TEAM, ctx=COACH)
+
+    assert [(await anext(events)).type for _ in range(2)] == ["fallback", "tool"]
+    await events.aclose()
+
+    assert await in_flight(rig.h) == 0
+
+
+async def test_as12_an_event_does_not_repeat_the_name_of_a_tool_that_does_not_exist() -> None:
+    rig = make_assistant({PRIMARY: [asks_for(tool_call("zq-tool"), OWN_METRICS), says(GROUNDED)]})
+
+    events = [
+        event
+        async for event in rig.service.events(
+            question=QUESTION, match_id=MATCH, team_id=TEAM, ctx=COACH
+        )
+    ]
+
+    assert [(e.tool, e.found) for e in events[:-1]] == [("unknown", False), ("team_metrics", True)]
+    assert events[-1].answer.used_tools == ["team_metrics"]
 
 
 async def test_as12_ask_returns_the_answer_of_the_last_event() -> None:

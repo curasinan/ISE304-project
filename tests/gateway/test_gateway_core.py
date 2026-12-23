@@ -349,6 +349,42 @@ async def test_gw06_every_field_of_a_message_counts_as_input() -> None:
     assert h.client.calls == []
 
 
+async def test_gw06_thinking_that_a_message_holds_twice_counts_once() -> None:
+    # LiteLLM repeats the thinking of Claude in fields that are not sent back to the provider.
+    text = "t" * 1200
+    blocks = [{"type": "thinking", "thinking": text, "signature": "s" * 300}]
+    answer = {
+        "role": "assistant",
+        "content": "",
+        "thinking_blocks": blocks,
+        "reasoning_content": text,
+        "provider_specific_fields": {"thinking_blocks": blocks},
+    }
+    h = make_gateway({PRIMARY: Reply(text="ok")})  # the limit is 2000 characters
+
+    await h.gateway.complete(ask(messages=[{"role": "user", "content": "short"}, answer]))
+
+    (call,) = h.client.calls
+    assert call.messages[1] == answer  # sent on as it is
+
+
+async def test_gw06_thinking_without_blocks_still_counts() -> None:
+    h = make_gateway()
+    answer = {"role": "assistant", "content": "", "reasoning_content": "t" * 2100}
+
+    with pytest.raises(InputTooLarge):
+        await h.gateway.complete(ask(messages=[answer]))
+
+
+async def test_gw04_the_gateway_tells_a_caller_the_name_the_provider_uses_for_a_model() -> None:
+    h = make_gateway()
+
+    assert h.gateway.provider_model("primary") == PRIMARY
+    assert h.gateway.provider_model("local") == LOCAL
+    with pytest.raises(UnknownModel):
+        h.gateway.provider_model("gpt")
+
+
 async def test_gw10_a_fallback_model_that_rejects_the_request_is_one_more_failed_model() -> None:
     # For example: the local model was never pulled, and Ollama answers 404.
     h = make_gateway({PRIMARY: Fail("server_error"), LOCAL: Fail("bad_request")})

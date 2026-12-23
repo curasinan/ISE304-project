@@ -76,6 +76,7 @@ class SpyProvider:
     calls: list[tuple[str, Any, AuthContext]] = field(default_factory=list)
     running: int = 0
     most_running: int = 0
+    waiting: asyncio.Event = field(default_factory=asyncio.Event)  # a Slow answer has begun
 
     def called(self, name: str) -> list[Any]:
         return [args for called, args, _ in self.calls if called == name]
@@ -87,6 +88,7 @@ class SpyProvider:
         try:
             await asyncio.sleep(0)
             if isinstance(planned, Slow):
+                self.waiting.set()
                 await asyncio.sleep(planned.seconds)
                 planned = planned.then
             if isinstance(planned, BaseException):

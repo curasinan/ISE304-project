@@ -75,7 +75,9 @@ the shell or in `.env`, and stay well below the number of cores. Measured on a c
 |---|---|---|---|---|
 | Tokens written per second | 10 to 14 | 20 to 22 | 14 | 0.3 |
 
-With an NVIDIA GPU and the NVIDIA Container Toolkit (not tried yet):
+A whole question took 15 to 108 seconds there with 4 threads; the first one is the slowest,
+because the model has to be loaded. With an NVIDIA GPU and the NVIDIA Container Toolkit (not
+tried yet):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build --detach

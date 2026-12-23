@@ -47,6 +47,7 @@ __all__ = [
     "UnknownModel",
     "build_gateway",
     "load_gateway_config",
+    "with_ollama_at",
 ]
 
 

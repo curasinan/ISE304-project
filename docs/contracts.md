@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.7 (2026-12-23). Nothing in this document is agreed yet.**
+**Status: proposal v0.8 (2026-12-23). Nothing in this document is agreed yet.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -13,8 +13,10 @@ real question has been answered by Claude (`docs/runs/e2e-01.json`; the gateway
 has changed since, so scenario E2E-01 counts as not run until it is repeated).
 The evaluation (section C) exists; both Claude models have answered its
 development set once (`evals/README.md`), the test set has not been asked yet.
-Everything about monitoring and deployment is still a plan; see the status table
-in `README.md`. Version 0.7 adds the reserved IDs of the evaluation and the
+Monitoring and the containers (section D) exist as files and are unit-tested; what
+has not run yet is in the status table in `README.md`. Version 0.8 adds
+`GET /health` and `GET /metrics` (section 5), what the monitoring holds, and what
+the compose file starts (section 8). Version 0.7 added the reserved IDs of the evaluation and the
 division of the monthly budget (section 2), and what a pull request from a fork
 and the key for GitHub Actions get (section 6). Version 0.6 replaced the drafts
 of sections 3 and 5 by what was built: the model can no longer name a match or a
@@ -27,7 +29,7 @@ assistant, evaluation, observability). Authentication, the database schema, the
 metrics engine and the frontend belong to other team members. This document
 states what the AI layer needs from them and what it offers them. The AI layer
 does not implement the other side; where it needs something to run on its own,
-it will ship a clearly named stand-in.
+it ships a clearly named stand-in.
 
 References: `FR-`, `NFR-`, `UC-`, `UT-` and `SC-` numbers come from
 *Requirements Specification v1.0 (2026-11-24)*; `WBS-`, `D-` and `R-` numbers come from
@@ -47,7 +49,7 @@ when this was written, so the numbers must be re-checked against them.
 | 8 | Containers, monitoring, deployment and demo data | Open, see section 8 | Sample fixture file |
 
 Code in this document is a sketch of the intended interface. The authoritative
-definitions will live in `src/tacticlens_ai/` and this file is updated in the
+definitions live in `src/tacticlens_ai/` and this file is updated in the
 same change whenever they move. Sections A to D named below are the work
 sections of this repository (A gateway, B assistant, C evaluation,
 D observability and deployment).
@@ -637,8 +639,8 @@ is unreachable" and names no exception)*:
 |---|---|---|
 | Rate limit (429), server error (5xx, HTTP 504 included), connection error, a stream that ends without its final message, an unexpected fault in the model client | Up to `max_retries` times, with the configured waits | Yes, after the retries |
 | Timeout: the gateway's own time limit ran out (or the provider answered HTTP 408) | No: the call has already used its whole time limit | Yes, at once |
-| Provider does not accept the account (401, 402, 403; or no API key configured) | No | Yes, and an error-level log record with `alert = "provider_auth_failed"`; the alert metric follows in section D |
-| Provider does not know the model (404): a wrong or retired model ID, or a local model that was never pulled *(changed on 2026-12-23, see below)* | No | Yes, and an error-level log record with `alert = "provider_model_missing"` |
+| Provider does not accept the account (401, 402, 403; or no API key configured) | No | Yes, and an error-level log record with `alert = "provider_auth_failed"`; Prometheus raises the alert `ProviderAccountRejected` |
+| Provider does not know the model (404): a wrong or retired model ID, or a local model that was never pulled *(changed on 2026-12-23, see below)* | No | Yes, and an error-level log record with `alert = "provider_model_missing"`; the same alert in Prometheus |
 | The requested model's provider rejects the request (400, 422, another 4xx) | No | No: `ProviderRejected` |
 | The local model rejects a request it got as a fallback *(changed on 2026-12-23)* | No | It is one more failed model: `AllModelsFailed` |
 | A streamed answer breaks after its first piece of text | No | No: the stream ends with an `error` event |
@@ -860,6 +862,20 @@ assistant. No text of the model can be an event before it has passed the number
 check, so such a stream shows progress and then the whole answer, not the answer
 word by word. If the endpoint is added, the event names are written here first.
 
+### Health and metrics *(implemented)*
+
+Two endpoints for the operation of the service. They ask for no token, call no
+model and are not for the browser.
+
+- `GET /health`: HTTP 200 when the usage records can be read, else HTTP 503.
+  Without them no quota can be checked, so every question would fail. The body is
+  `{"status": "ok", "version": "0.1.0", "checks": {"usage_store": "ok"}, "tracing": "off"}`;
+  `status` is `ok` or `unavailable`. It does not ask Claude or Ollama: a check
+  must not cost money, and a provider that fails is in the metrics.
+- `GET /metrics`: numbers for Prometheus. They tell the traffic and the cost of all
+  teams together, so a reverse proxy must not publish this path. No label names a
+  user, a team or a match.
+
 Open questions for Mert:
 
 1. Is `match_id` always known to the chat page, as FR-27 implies?
@@ -881,11 +897,11 @@ live here. Whether the AI layer stays in a repository of its own or moves into
 the team repository is the owner's decision together with the team; the points
 below hold in both cases:
 
-- The AI layer's workflow files are prefixed `ai-`. `ai-eval-pr.yml` and
-  `ai-eval-nightly.yml` exist and have not run yet; `ai-ci.yml` (lint, tests,
-  image build) is planned. They will not change or replace any workflow Mehmet
-  owns.
-- Lint, tests and the image build will run without any secret.
+- The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
+  image build and a start of the containers), `ai-eval-pr.yml` and
+  `ai-eval-nightly.yml`. None of them has run yet. They do not change or replace
+  any workflow Mehmet owns.
+- Lint, tests and the image build need no secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
   merge is never allowed without a result. Proposal: when the secret is
@@ -944,17 +960,24 @@ demo data loaded). The owner of this repository asked for this repository to
 contain only the AI layer and not to be deployed to a cloud. These do not fit
 together yet, and this document does not resolve it:
 
-- This repository's `docker-compose.yml` will start only the AI layer and the
-  tools it needs (the service, Ollama, Prometheus, Grafana).
+- This repository's `docker-compose.yml` starts only the AI layer and the
+  tools it needs (the service, Ollama, Prometheus, Grafana). A compose file for the
+  whole system can take the service over: it needs the image, port 8000 inside the
+  network, a volume at `/app/data`, and the variables of `.env.example`.
 - FR-46 asks that backend, frontend, database and job queue start with a single
   command. That needs a compose file for the whole system. Open: who writes it,
   in which repository, and how the AI layer is added to it.
 - FR-49 and NFR-12 ask for pre-loaded demo data. The fake metrics provider
-  will read a fixture file with sample matches. Open: who loads the demo data
+  reads a fixture file with sample matches. Open: who loads the demo data
   of the whole system, and should the fixture contain the same matches?
 - WBS-12.3 asks for application dashboards and LLM dashboards. This repository
-  will ship metrics and a Grafana dashboard for the AI layer only (section D).
-  Open: who builds the application dashboards.
-- WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository will
-  describe the deployment steps in `docs/deploy.md` and deploy nothing (section
-  D). Open: who deploys the whole system, and where.
+  has metrics, alerts and a Grafana dashboard for the AI layer only. Another
+  service can be added to the same Prometheus with one entry in
+  `ops/prometheus/prometheus.yml`. Open: who builds the application dashboards.
+- WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
+  the steps in `docs/deploy.md` and deploys nothing. Open: who deploys the whole
+  system, and where.
+- With Langfuse keys, questions, answers and tool results leave the system for
+  Langfuse (EU region by default). They can contain names of players; no user, team
+  or match ID is sent. `TACTICLENS_TRACE_CONTENT=false` keeps the texts here. Open
+  for the team: may the texts be sent there once real players are in the data?

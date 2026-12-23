@@ -364,6 +364,15 @@ def test_ev07_a_live_run_is_written_to_the_usage_database_with_its_monthly_budge
     assert quota == int(config.monthly_budget_usd * 1_000_000)
 
 
+def test_the_local_model_is_asked_where_the_settings_say(
+    short_cut: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TACTICLENS_OLLAMA_URL", "http://ollama:11434")
+    arguments = run._parser().parse_args(["--split", "dev", "--model", "local", "--live"])
+    setup = run._set_up(run._options(arguments))
+    assert setup.gateway_config.models["local"].api_base == "http://ollama:11434"
+
+
 @pytest.mark.parametrize("live", [True, False])
 def test_only_a_live_run_is_traced(
     live: bool, short_cut: list[Path], real_client: list[str], monkeypatch: pytest.MonkeyPatch

@@ -9,7 +9,7 @@ repository holds one part of it: the AI platform layer.
 | A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran once against the real primary model ([record](docs/runs/e2e-01.json)), before the last changes; the fallback to the local model has only been tested with mocks. Not yet reviewed by a teammate |
 | B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). Not yet reviewed by a teammate |
 | C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. Both Claude models answered the development set once and passed ([results](evals/README.md#first-results-with-real-models)); the test set has not been asked, and the two GitHub workflows have not run. Not yet reviewed by a teammate |
-| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions for lint, test and image build | Not started |
+| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested. The compose file, the dashboard and the alerts were tried with other image versions that were on the computer; the image of the service has not been built yet, no trace has been sent to Langfuse, and the workflow has not run. Not yet reviewed by a teammate |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
@@ -97,7 +97,8 @@ result = await gateway.complete(
 
 The local model needs [Ollama](https://ollama.com/) with `llama3.1:8b`. Without
 it the fallback fails and the caller gets an error and no answer; the log then
-carries an error record with `alert = "provider_model_missing"`.
+carries an error record with `alert = "provider_model_missing"`. `TACTICLENS_OLLAMA_URL` names
+another address of Ollama.
 
 ## Analyst assistant
 
@@ -144,6 +145,30 @@ codes are in [docs/contracts.md](docs/contracts.md), sections 3 and 5. The
 limits of one question (three model calls per model, each repeated up to twice
 after a server error, eight tool calls per step, ten seconds for the tools) and the system prompt are in `config/assistant.toml`
 and `config/prompts/assistant_system.md`.
+
+## Running everything with Docker
+
+```bash
+docker compose up --build
+```
+
+starts the service (port 8100), Ollama with the local model, Prometheus and Grafana (port
+3100) on this computer. [docs/deploy.md](docs/deploy.md) has the details, the keys, and the
+steps for a server.
+
+## Monitoring
+
+- `GET /health` says whether the service can work; `GET /metrics` has the numbers for
+  Prometheus. Neither needs a token, and neither calls a model.
+- With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` set, every model call is traced in
+  Langfuse with its prompt version, input, output, tokens, cost and time. Without them the
+  service works the same and traces nothing. An error in the monitoring never changes an
+  answer.
+- Metrics and traces name no user, team or match. The log names them and holds no text of a
+  question or an answer. Only the traces hold texts; `TACTICLENS_TRACE_CONTENT=false` turns
+  that off.
+- The version of a prompt is computed from its text. `scripts/push_prompt.py` copies the
+  prompt to Langfuse, so that traces are linked to it.
 
 ## Evaluation
 
@@ -196,25 +221,30 @@ conftest.py          test setup for the whole repository (environment guard)
 config/models.toml   models, prices, time limits, retries, quotas
 config/assistant.toml  model, limits and roles of the assistant; prompts/ holds its system prompt
 config/evaluation.toml  thresholds, repetitions and cost caps of the evaluation
+config/logging.json  one JSON object for each log line, used in the container
 src/tacticlens_ai/   the package
   main.py            the HTTP service (create_app)
-  api/               POST /assistant/ask, bearer token check, the HTTP error envelope
+  api/               POST /assistant/ask, /health, /metrics, token check, the HTTP error envelope
   assistant/         one question: checks, tool loop, number check (grounding.py), answer schema
   tools/             tool schemas, the MetricsProvider interface, a stand-in with sample data
   gateway/           the single entry point to the models; client.py is the only LiteLLM import
   usage/             usage records and quotas: interface and SQLite implementation
   auth/              authentication interface and a development stand-in
+  observability/     what the gateway and the assistant report: metrics, traces, JSON log lines
   settings.py        settings from the environment or .env
 evals/               the evaluation: question sets, checks, run_eval.py
 tests/               unit tests, scenario catalog, test helpers
-scripts/             gen_test_results.py
-docs/                contracts.md, test-results.md, ai-usage.md; runs/ holds records of real runs
-.github/workflows/   the evaluation of pull requests and of every night
+scripts/             gen_test_results.py, check_stack.py, push_prompt.py
+ops/                 configuration, alerts and dashboard of Prometheus and Grafana
+Dockerfile, docker-compose.yml  the image of the service and everything around it
+docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs/ holds records of real runs
+.github/workflows/   lint, tests and image; the evaluation of pull requests and of every night
 ```
 
 ## Documents
 
 - [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (proposal, not agreed yet)
+- [docs/deploy.md](docs/deploy.md): everything on one computer, monitoring, and the steps for a server in a cloud
 - [docs/test-results.md](docs/test-results.md): scenario ID, expected, actual, status
 - [docs/ai-usage.md](docs/ai-usage.md): which work an AI agent did, how it was reviewed and which errors it introduced
 

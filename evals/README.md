@@ -144,6 +144,10 @@ answer to dev-02 gives the definition of PPDA the wrong way round. On `primary` 
 no misleading statement, but one Turkish sentence that cannot be understood and a few loose
 wordings. Ten questions are too few to say how often a model is wrong.
 
+After this run, the system prompt got a rule for exactly these errors: a value is judged only
+against another value, and the direction of PPDA is written out. The prompt has not been asked
+since, so whether the rule helps is not known, and the table above is about the prompt before it.
+
 ## In GitHub Actions
 
 `.github/workflows/ai-eval-pr.yml` evaluates every pull request with the cheap model,

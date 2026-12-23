@@ -32,7 +32,7 @@ from evaluation.host import build_host
 from evaluation.stand_in import FAULTS, StandInModel
 from tacticlens_ai.assistant import AssistantConfig
 from tacticlens_ai.assistant.config import load_assistant_config
-from tacticlens_ai.gateway import GatewayConfig, ModelConfig, load_gateway_config
+from tacticlens_ai.gateway import GatewayConfig, ModelConfig, load_gateway_config, with_ollama_at
 from tacticlens_ai.gateway.cost import cost_micro_usd
 from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.gateway.llm import LLMClient
@@ -239,6 +239,8 @@ def _set_up(options: Options) -> _Setup:
     settings = _settings()
     config = load_evaluation_config(CONFIG)
     gateway_config = load_gateway_config(ROOT / settings.gateway_config)
+    if settings.ollama_url is not None:
+        gateway_config = with_ollama_at(gateway_config, settings.ollama_url)
     model = gateway_config.models[options.model]
     questions = load_questions(_dataset(options.split))
     asked = len(questions) * options.repeats

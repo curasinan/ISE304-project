@@ -13,6 +13,7 @@ from support.gateway_factory import config_data
 from tacticlens_ai.assistant import AssistantConfig, load_assistant_config
 from tacticlens_ai.gateway import UnknownModel, load_gateway_config
 from tacticlens_ai.settings import Settings
+from tacticlens_ai.tools.registry import TOOLS
 
 ROOT = Path(__file__).parents[2]
 
@@ -46,6 +47,22 @@ def test_as07_the_shipped_prompt_states_the_rules_the_code_enforces() -> None:
     # The prompt is the same for every question: no placeholder is filled in per request.
     assert "{" not in prompt
     assert "}" not in prompt
+
+
+def test_as07_the_shipped_prompt_has_a_rule_against_a_judgement_without_a_comparison() -> None:
+    # First evaluation, dev-09 and dev-02: "less intensive press" with nothing to compare,
+    # and a PPDA that was explained the wrong way round. No check of the code sees that.
+    prompt = load_assistant_config(ROOT / "config/assistant.toml").system_prompt
+    _, _, rules = prompt.partition("What the numbers mean\n")
+    rules, _, _ = rules.partition("When data are missing\n")
+
+    assert "nothing to compare" in rules
+    for word in ("high", "low", "good", "bad", "compare_teams"):
+        assert word in rules, word
+    # The prompt and the description of the tool say the same about the direction of PPDA.
+    described = next(t.description for t in TOOLS if t.name == "team_metrics")
+    assert "lower value means more" in described
+    assert "lower PPDA pressed more" in rules
 
 
 def sample_matches() -> list[dict]:

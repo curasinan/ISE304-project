@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.6 (2026-12-23). Nothing in this document is agreed yet.**
+**Status: proposal v0.7 (2026-12-23). Nothing in this document is agreed yet.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -8,13 +8,18 @@ proposal, and not a requirement, are marked *(proposal)*.
 **Implementation status (sections A and B, gateway and assistant):** the
 interfaces of sections 1 to 5 exist in `src/tacticlens_ai/` (`auth`, `usage`,
 `tools`, `gateway`, `assistant`, `api`), with the stand-ins named there, and are
-covered by unit tests that run without a network and without an API key. No
-call to a real model has been made yet. Everything about evaluation, monitoring
-and deployment is still a plan; see the status table in `README.md`. Version
-0.6 replaces the drafts of sections 3 and 5 by what was built: the model can no
-longer name a match or a team in a tool call, the number check is written out
-with its limits, the setting of the metrics provider is called
-`TACTICLENS_METRICS_PROVIDER`, and the error table has four more rows.
+covered by unit tests that run without a network and without an API key. One
+real question has been answered by Claude (`docs/runs/e2e-01.json`; the gateway
+has changed since, so scenario E2E-01 counts as not run until it is repeated).
+The evaluation (section C) exists and has only run with scripted answers.
+Everything about monitoring and deployment is still a plan; see the status table
+in `README.md`. Version 0.7 adds the reserved IDs of the evaluation and the
+division of the monthly budget (section 2), and what a pull request from a fork
+and the key for GitHub Actions get (section 6). Version 0.6 replaced the drafts
+of sections 3 and 5 by what was built: the model can no longer name a match or a
+team in a tool call, the number check is written out with its limits, the
+setting of the metrics provider is called `TACTICLENS_METRICS_PROVIDER`, and the
+error table has four more rows.
 
 This repository contains only the AI platform layer (LLM gateway, analyst
 assistant, evaluation, observability). Authentication, the database schema, the
@@ -265,11 +270,16 @@ first model call, and the estimate is held until the request has ended.
   up to 0.122 USD per model call and 0.366 USD for three calls. The independent
   review measured, with mocked models, 78 requests admitted at once on a fresh
   quota of 5 USD and a worst case of about 28 USD spent; for the system-wide
-  cap of 95 USD the worst case was about 114 USD. Holding the largest possible
+  cap of 95 USD (45 USD since version 0.7) the worst case was about 114 USD. Holding the largest possible
   amount instead would refuse the second request of the FR-37 acceptance test
   far too early. What can limit it: higher estimates or lower output limits in
   the configuration, a limit on requests per team at the same time (backend),
   and a spend limit in the provider's console as the last line.
+- **How the 100 USD of NFR-14 are divided** *(proposal)*: all teams together 45
+  (`system_monthly_usd`), the evaluation on GitHub Actions up to 45.20 (every
+  night 1.20, every push to a pull request 0.08, calculated with 100 pushes),
+  evaluation runs by hand 4.80, and 5 left over. The quota sees only what is
+  written to its own database, so it does not see the runs on GitHub Actions.
 - What bounds the damage of a wrong estimate: the output limit of a call
   (`max_output_tokens`), the input limit (`max_input_chars`) and the limit of
   three model calls per question and model in the assistant. The gateway does
@@ -308,7 +318,10 @@ Open questions for Zeynep:
 4. Evaluation runs (FR-39) call models without a team or a user. Should their
    rows use a reserved system team and system user, or should `team_id` and
    `user_id` be nullable? This proposal prefers reserved IDs, so that every row
-   can be charged to someone and the columns stay non-null *(proposal)*.
+   can be charged to someone and the columns stay non-null *(proposal)*. The
+   evaluation uses the team ID and the user ID `evaluation`, so no real team may
+   get this ID. A live run writes to the database in `TACTICLENS_USAGE_DB`; on
+   GitHub Actions that is an empty one that is not kept.
 5. Is UTC the right boundary for the "calendar month" of FR-37, or should the
    month follow the local time of the teams?
 6. The default quota is a configuration value of the gateway. How does the
@@ -500,7 +513,8 @@ with a separator. The system prompt tells the model to avoid each of them. It
 cannot avoid one more: a name with a digit that rule 2 does not let through. An
 answer that names the team "Kartal 2" or a player "Emre 10" fails, and so does
 "xG per 90", because the 90 is no value. How often a real model still fails is
-not measured yet; that needs real model calls (section C).
+not measured yet: the evaluation counts such answers (status `rejected`), but it
+has not run with a real model.
 
 ### Configuration and stand-in
 
@@ -784,7 +798,8 @@ Response, HTTP 200:
   of Claude, at most three on the local model. The gateway repeats a call up to
   twice after a rate limit, a server error or a lost connection, so up to nine
   requests can reach Claude for one question.
-- How long an answer takes with the real models is not measured yet. The
+- How long an answer takes with the real models is not measured yet; the one
+  real question took 4.9 seconds. The
   configured limits allow almost 14 minutes in the worst case: 7 for Claude
   (three calls of three attempts of 45 seconds, and the waits between them), 6
   for the local model (three calls of 120 seconds) and 50 seconds for the
@@ -865,19 +880,21 @@ live here. Whether the AI layer stays in a repository of its own or moves into
 the team repository is the owner's decision together with the team; the points
 below hold in both cases:
 
-- The AI layer's workflow files will be prefixed `ai-` (`ai-ci.yml`,
-  `ai-eval-pr.yml`, `ai-eval-nightly.yml`). They will not change or replace any
-  workflow Mehmet owns.
+- The AI layer's workflow files are prefixed `ai-`. `ai-eval-pr.yml` and
+  `ai-eval-nightly.yml` exist and have not run yet; `ai-ci.yml` (lint, tests,
+  image build) is planned. They will not change or replace any workflow Mehmet
+  owns.
 - Lint, tests and the image build will run without any secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
   merge is never allowed without a result. Proposal: when the secret is
-  missing, the evaluation job fails and says why; the only exception is a pull
-  request from a fork, which cannot read secrets and is reported as "not run".
-  Such a pull request cannot be merged on that result, because UC-17 E1 allows
-  no merge without a result: a maintainer first has to run the evaluation for
-  it from a branch inside the repository. Every evaluation run has a cost
-  limit.
+  missing, the evaluation job fails and says why. That includes a pull request
+  from a fork, which cannot read secrets: GitHub would count a skipped check as
+  passed. A maintainer first has to run the evaluation for it from a branch
+  inside the repository. Every evaluation run has a cost limit.
+- Proposal: the secret on GitHub is an API key of its own with a monthly spend
+  limit of about 50 USD at the provider. No database adds up the runs on GitHub
+  Actions, and tools from npm run in the same job as the program that has the key.
 - `tests/scenarios.toml` lists the scenarios and `docs/test-results.md` is
   generated from a real test run. Both can be used as input for the team's
   Software Test Report.

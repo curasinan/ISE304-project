@@ -39,12 +39,7 @@ class Question:
         if "stats" in expect:
             sides = {"own": own, "opponent": opponent, None: None}
             expect["stats"] = [
-                {
-                    "id": stat["id"],
-                    "team": sides[stat.get("team")],
-                    "player": stat.get("player"),
-                    "value": stat["value"],
-                }
+                {"player": None, **stat, "team": sides[stat.get("team")]}
                 for stat in expect["stats"]
             ]
         return Case(self.id, self.category, self.language, own, opponent, expect, system_prompt)
@@ -130,8 +125,13 @@ def _check_stat(name: str, stat: object) -> None:
         "value",
         "team",
         "player",
+        "label",
     }:
-        raise ValueError(f"{name}: a statistic has id, value and perhaps team, player: {stat!r}")
+        raise ValueError(
+            f"{name}: a statistic has id, value and perhaps team, player, label: {stat!r}"
+        )
+    if "label" in stat:
+        _check_texts(name, "label", stat["label"])
     if type(stat["value"]) not in (int, float):
         raise ValueError(f"{name}: the value of {stat['id']} has to be a number")
     if stat.get("team") not in ("own", "opponent", None):

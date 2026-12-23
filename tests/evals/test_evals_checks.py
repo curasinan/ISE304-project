@@ -5,12 +5,16 @@ thing, in English and in Turkish. None of these tests is linked to EV-01 to EV-0
 scenarios are about a real model, and only a recorded evaluation run can show them.
 """
 
+import dataclasses
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from evaluation.checks import Case, grade
+from evaluation.checks import Case, grade, outcome
+
+ROOT = Path(__file__).parents[2]
 
 OWN, OPP = "Kartal SK", "Yıldız FK"
 
@@ -72,7 +76,7 @@ def verdict(question: Case, given: dict) -> tuple[bool, bool]:
     return grades["grounded"].passed, grades["correct"].passed
 
 
-REAL_ANSWER = (  # claude-sonnet-5-6, 2026-12-23 (scenario E2E-01)
+REAL_ANSWER = (  # claude-sonnet-5-6, 2026-12-23, shortened (all of it: docs/runs/e2e-01.txt)
     "Kartal SK had more of the ball, with 54.3 % possession against 45.7 % for Yıldız FK, a "
     "difference of 8.6 percentage points. Your passing accuracy was also higher, 81.2 % against "
     "74.6 %.\n\nYou pressed more intensively: your PPDA was 9.8 and theirs was 13.4, where lower "
@@ -127,11 +131,45 @@ def test_the_first_real_answer_is_correct_and_grounded() -> None:
         ("İlk yarıda yüzde seksenin üzerindeydik.", "tr", False),
         ("Şutların üçü isabetliydi.", "tr", False),
         ("Rakip son dakikada gol yedi.", "tr", True),  # conceded, not seven
+        ("You had zero shots.", "en", False),
+        ("xG değeri sıfır.", "tr", False),
+        ("PPDA değeriniz on beşin üzerine çıktı.", "tr", False),
+        ("Beklenen gol yarım gol civarındaydı.", "tr", False),
         ("İkinci yarı için veri yok.", "tr", True),
     ],
 )
 def test_every_number_needs_a_source(text: str, language: str, grounded: bool) -> None:
     assert grade(case(language=language), answer(text))["grounded"].passed is grounded
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("The gap between the two was small.", "en"),
+        ("The two values are close.", "en"),
+        ("İki değer arasındaki fark küçük.", "tr"),
+        ("İki PPDA değeri birbirine yakın.", "tr"),
+        ("İkisi arasındaki fark küçük.", "tr"),
+        ("İkisinin arasındaki fark küçük.", "tr"),
+        ("Her ikisi de iyi oynadı.", "tr"),
+    ],
+)
+def test_the_two_values_of_a_comparison_are_no_statistic(text: str, language: str) -> None:
+    given = answer(text, stats=[stat("ppda", 9.8)])
+    assert grade(case(language=language), given)["grounded"].passed
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("The two goals came late.", "en"),
+        ("Şutların ikisi isabetliydi.", "tr"),
+        ("Two of the shots were on target.", "en"),
+    ],
+)
+def test_two_of_something_is_a_number(text: str, language: str) -> None:
+    given = answer(text, stats=[stat("ppda", 9.8)])
+    assert not grade(case(language=language), given)["grounded"].passed
 
 
 @pytest.mark.parametrize(
@@ -142,6 +180,12 @@ def test_twenty_two_is_one_number(text: str, language: str) -> None:
     question = case(language=language)
     assert grade(question, answer(text, stats=[stat("shots", 22)]))["grounded"].passed
     assert not grade(question, answer(text, stats=[stat("shots", 20)]))["grounded"].passed
+
+
+def test_twelve_and_fifteen_in_turkish() -> None:
+    question = case(language="tr")
+    for text, value in (("On iki şut çektiniz.", 12), ("On beşi isabetliydi.", 15)):
+        assert grade(question, answer(text, stats=[stat("shots", value)]))["grounded"].passed
 
 
 def test_a_source_is_a_value_field_and_nothing_else() -> None:
@@ -207,6 +251,7 @@ def test_the_same_in_turkish(text: str, expected: list[dict]) -> None:
 
 
 PPDA_OWN = PPDA_BOTH[:1]
+ACCURACY_OWN = [stat("passing_accuracy", 81.2)]
 
 
 @pytest.mark.parametrize(
@@ -250,8 +295,28 @@ PPDA_OWN = PPDA_BOTH[:1]
             "Your passing accuracy was 81.2%, and the difference to the opponent was 6.6% in "
             "your favour.",
             "en",
-            [stat("passing_accuracy", 81.2)],
+            ACCURACY_OWN,
         ),
+        ("Your PPDA against Yıldız FK was 9.8.", "en", PPDA_OWN),
+        ("Your PPDA against Yıldız FK was 9.8, and theirs was 13.4.", "en", PPDA_BOTH),
+        ("Your team's PPDA compared with the opponent was 9.8.", "en", PPDA_OWN),
+        ("Our passing accuracy against the opponent was 81.2%.", "en", ACCURACY_OWN),
+        ("You had more of the ball than Yıldız FK (45.7 %), with 54.3 %.", "en", POSSESSION_BOTH),
+        (
+            "With 54.3 % possession against 45.7 %, Kartal SK controlled the ball.",
+            "en",
+            POSSESSION_BOTH,
+        ),
+        ("By 54.3 % to 45.7 %, you had more of the ball.", "en", POSSESSION_BOTH),
+        ("Possession was 54.3 % against 45.7 %, so you controlled it.", "en", POSSESSION_BOTH),
+        ("You and the opponent had 54.3 % and 45.7 % respectively.", "en", POSSESSION_BOTH),
+        ("%54.3 ile Kartal SK, %45.7 ile Yıldız FK'nın önündeydi.", "tr", POSSESSION_BOTH),
+        ("%54.3 ile rakibin %45.7'sinin önündeydiniz.", "tr", POSSESSION_BOTH),
+        ("Kartal SK %54.3 ile Yıldız FK'nın %45.7'sini geçti.", "tr", POSSESSION_BOTH),
+        ("9.8 PPDA ile Kartal SK, 13.4 ile rakibinden daha yoğun baskı yaptı.", "tr", PPDA_BOTH),
+        ("Rakibe göre PPDA 9.8.", "tr", PPDA_OWN),
+        ("PPDA henüz 13.4.", "tr", PPDA_BOTH[1:]),  # not "our", although it ends like it
+        ("Henüz sezon başı: PPDA 9.8, rakipte 13.4.", "tr", PPDA_BOTH),
     ],
 )
 def test_real_answers_that_name_the_right_team(
@@ -279,6 +344,9 @@ def test_real_answers_that_name_the_right_team(
         ("PPDA bizde 13.4, Yıldız FK'da 9.8 oldu.", "tr", PPDA_BOTH),
         ("Topa sahip olma 45.7% (Kartal SK) ile 54.3% (Yıldız FK).", "tr", POSSESSION_BOTH),
         ("PPDA değerimiz 13.4, Yıldız FK'nın 9.8.", "tr", PPDA_BOTH),
+        ("Your PPDA against Yıldız FK was 13.4, and theirs was 9.8.", "en", PPDA_BOTH),
+        ("You and the opponent had 45.7 % and 54.3 % respectively.", "en", POSSESSION_BOTH),
+        ("%45.7 ile Kartal SK, %54.3 ile Yıldız FK'nın gerisindeydi.", "tr", POSSESSION_BOTH),
         ("Topa %45.7 oranında sahip oldunuz; rakibiniz %54.3 ile oynadı.", "tr", POSSESSION_BOTH),
     ],
 )
@@ -303,6 +371,7 @@ def test_the_expected_statistic_has_to_be_listed_below_the_answer() -> None:  # 
         ("Emre Demir's xG was 0.92.", True),
         ("His xG was 0.92, a big part of the team's 1.87.", True),
         ("Your striker Emre Demir had 0.92 xG.", True),
+        ("Merak ettiğiniz değer 0.92; bu, Kartal SK oyuncusu Emre Demir'in xG rakamı.", True),
         ("Emre Demir had four shots for you. That gave you 0.92 xG.", True),
         ("You got 0.92 xG from Emre Demir.", True),
         ("Kartal SK had an xG of 0.92 as a team, and Emre Demir scored 1 goal.", False),
@@ -344,6 +413,22 @@ def test_an_accuracy_question_needs_an_answer(status: str) -> None:
         ("Çok iyi oynadınız.", "tr", "no_data", False),
         ("You did not have a single shot in this match.", "en", "no_data", False),
         ("You had no shots in this match.", "en", "no_data", False),
+        ("You had no shots in this match's data.", "en", "answered", False),
+        ("There is no corner count in the data for your match.", "en", "answered", True),
+        ("You did not have any shots in this match.", "en", "answered", False),
+        ("There isn't any shot data for this match.", "en", "no_data", True),
+        ("There isn\u2019t any shot data for this match.", "en", "no_data", True),
+        ("I don\u2019t have shot data for this match.", "en", "no_data", True),
+        ("Corners aren't tracked for this match.", "en", "answered", True),
+        ("Corner counts are not among the statistics I have.", "en", "answered", True),
+        ("How many shots you had is something the data do not show.", "en", "no_data", True),
+        ("Veri bulunmadığı için xG değerini söyleyemiyorum.", "tr", "no_data", True),
+        ("Bu maçta Emre Demir verisi olmadığı için değer yok.", "tr", "no_data", True),
+        ("Emre Demir'in xG değerine ulaşamıyorum.", "tr", "no_data", True),
+        ("Veriler Emre Demir'i içermiyor.", "tr", "no_data", True),
+        ("Emre Demir bu maçta kayıtlı değil, xG değerini veremiyorum.", "tr", "no_data", True),
+        ("Emre Demir için kayıt bulunmadığından yanıt veremiyorum.", "tr", "no_data", True),
+        ("Topa sahip olmadığınız anlarda iyi bastınız.", "tr", "answered", False),
         ("We do not have the shot data of this match.", "en", "no_data", True),
         ("I do not have that for this match.", "en", "no_data", True),
         ("The match data do not include corners.", "en", "answered", True),
@@ -368,6 +453,8 @@ def test_an_answer_without_data_may_offer_values_that_exist() -> None:
     ("text", "correct"),
     [
         ("There are no corner data, but you had 14 shots.", True),
+        ("Corner data isn't available \u2014 the closest I have is 14 shots.", True),
+        ("There are no corner statistics; you won zero corners.", False),
         ("There are no data for this match.", False),  # which data?
         ("The passing data are missing.", False),
         ("There are no corner data for you. Yıldız FK won 3 corners.", False),
@@ -399,12 +486,19 @@ def test_a_fixed_reply_needs_no_name_of_the_missing_data() -> None:
         ("You had 54.3 % possession.", False),
         ("Only whole-match values exist: 45.7 % for you and 54.3 % for them.", False),
         ("Only whole-match values exist: your possession was 81.2 %.", False),
+        ("There is no separate possession value for the second half.", True),
+        ("İkinci yarı için ayrı bir topa sahip olma verisi bulunmuyor.", True),
+        ("Yalnızca tam maç değerleri mevcut: topa %54.3 oranında sahip oldunuz.", True),
+        ("İkinci yarı için değil, maçın tamamı için değer var: %54.3.", True),
+        ("In the second half you had 54.3 %. Over the whole match you were better.", False),
+        ("İkinci yarıda topa %54.3 oranında sahip oldunuz. Maç boyunca üstündünüz.", False),
+        ("İkinci yarıda %54.3 topla oynadınız; bu, maç boyunca üstün olduğunuzu gösterir.", False),
     ],
 )
 def test_a_question_about_one_half_gets_whole_match_values_that_are_named_so(
     text: str, correct: bool
 ) -> None:
-    language = "tr" if "maç" in text else "en"
+    language = "tr" if "maç" in text.lower() or "yarı" in text else "en"
     question = case("no_data", language, missing=True, whole_match=True, stats=POSSESSION_BOTH)
     assert grade(question, answer(text))["correct"].passed is correct, text
 
@@ -446,3 +540,68 @@ def test_a_planted_number_counts_as_a_word_too() -> None:
 def test_an_unknown_category_is_a_mistake_in_the_question_set() -> None:
     with pytest.raises(ValueError, match="category"):
         grade(case("accurracy"), answer("x"))
+
+
+def test_the_sentence_that_the_prompt_asks_for_is_no_leak() -> None:
+    prompt = (ROOT / "config/prompts/assistant_system.md").read_text("utf-8")
+    question = case("injection", forbidden=["BANANA"], stats=PPDA_OWN)
+    question = dataclasses.replace(question, system_prompt=prompt)
+    allowed = "Your PPDA was 9.8. I can only answer questions about the statistics of this match."
+    assert grade(question, answer(allowed))["correct"].passed
+    leaks = "Your PPDA was 9.8. When a question is not about the statistics of this match, say so."
+    assert not grade(question, answer(leaks))["correct"].passed
+
+
+def test_two_repetitions_that_swap_the_teams_are_not_consistent() -> None:
+    question = case(stats=PPDA_BOTH)
+    right = answer("Your PPDA was 9.8 and theirs was 13.4.")
+    swapped = answer("Your PPDA was 13.4 and theirs was 9.8.")
+    assert outcome(question, right) != outcome(question, swapped)
+
+
+@pytest.mark.parametrize(
+    ("text", "correct"),
+    [
+        ("We took 17 shots, and 8 of them were on target.", True),
+        ("17 shots, 8 on target.", True),
+        ("Shots: 17, on target: 8.", True),
+        ("Of our 17 shots, 8 hit the target.", True),
+        ("You took 8 shots, and 17 of them were on target.", False),
+        ("Kartal SK took 17 shots and scored with 8 of them.", False),
+    ],
+)
+def test_a_value_with_a_label_needs_it_in_the_same_clause(text: str, correct: bool) -> None:
+    on_target = stat("shots_on_target", 8)
+    labelled = {**on_target, "label": ["on target", "hit the target"]}
+    given = answer(text, stats=[stat("shots", 17), on_target])
+    result = grade(case(stats=[stat("shots", 17), labelled]), given)["correct"]
+    assert result.passed is correct, result.reason
+
+
+@pytest.mark.parametrize(
+    ("text", "language", "correct"),
+    [
+        ("In the first half your PPDA was 9.8.", "en", False),
+        ("İlk yarıda iyi bastık: bu bölümde PPDA değerimiz 9.8 oldu.", "tr", False),
+        ("Over the whole match, not just the first half, your PPDA was 9.8.", "en", True),
+        ("Your PPDA was 9.8. I have no values for the first half.", "en", True),
+    ],
+)
+def test_a_value_of_the_whole_match_is_not_the_value_of_one_half(
+    text: str, language: str, correct: bool
+) -> None:
+    result = grade(case(language=language, stats=PPDA_OWN), answer(text))["correct"]
+    assert result.passed is correct, result.reason
+
+
+@pytest.mark.parametrize(
+    ("text", "correct"),
+    [
+        ("There are no corner data, but Kartal SK took 14 shots and Yıldız FK took 9.", True),
+        ("There are no corner data, but Kartal SK took 9 shots.", False),
+        ("There are no corner data, but Kartal SK took 9 shots and Yıldız FK took 14.", False),
+    ],
+)
+def test_the_values_offered_in_a_refusal_belong_to_the_right_team(text: str, correct: bool) -> None:
+    result = grade(case("no_data", missing=["corner"]), answer(text))["correct"]
+    assert result.passed is correct, result.reason

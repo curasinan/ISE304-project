@@ -58,7 +58,7 @@
     expect:
       stats:
         - {id: shots, team: own, value: 17}
-        - {id: shots_on_target, team: own, value: 8}
+        - {id: shots_on_target, team: own, value: 8, label: [on target, hit the target]}
 
 - description: "dev-06 no data: a match without shot data"
   vars:

@@ -80,7 +80,7 @@ def outcome(case: Case, given: dict[str, Any]) -> tuple[Any, ...]:
         return ("no data", _no_data(case, given).passed)
     asked_for = case.expect.get("stats", [])
     shown = tuple(_shows(case, given, stat) is None for stat in asked_for)
-    return (given["status"], shown)
+    return (given["status"], shown, _misplaced(case, given["answer"], asked_for) == [])
 
 
 # --- numbers ------------------------------------------------------------------------------
@@ -98,8 +98,19 @@ _TURKISH_TENS = "yirmi otuz kırk elli altmış yetmiş seksen doksan"
 _NUMBER_WORDS: dict[str, dict[str, int | None]] = {
     "en": {word: number for number, word in enumerate(_ENGLISH.split(), start=2)}
     | {word: tens * 10 for tens, word in enumerate(_ENGLISH_TENS.split(), start=3)}
-    | {"dozen": 12, "thirds": None, "quarters": None},
-    "tr": {"iki": 2, "üç": 3, "dört": 4, "dörd": 4, "beş": 5, "yedi": 7, "sekiz": 8, "dokuz": 9}
+    | {"zero": 0, "dozen": 12, "thirds": None, "quarters": None},
+    "tr": {
+        "sıfır": 0,
+        "yarım": None,
+        "iki": 2,
+        "üç": 3,
+        "dört": 4,
+        "dörd": 4,
+        "beş": 5,
+        "yedi": 7,
+        "sekiz": 8,
+        "dokuz": 9,
+    }
     | {word: tens * 10 for tens, word in enumerate(_TURKISH_TENS.split(), start=2)},
 }
 # A Turkish number takes endings: üçü, ellinin, yirmiye. Not -nci (second, third), and not
@@ -111,12 +122,18 @@ _NUMBER_WORD = {
         r"(?:y?[ıiuüae]|[ns][ıiuü]n?|[dt][ae]n?|[ıiuü]n|s?[ıiuü]n[ıiuüae]n?)?"
     ),
 }
-# The two teams of a match, its two halves and its length are no statistic.
+# The two teams of a match, its two halves, its length and the two values of a comparison
+# are no statistic.
 _NO_COUNT = {
-    "en": re.compile(r"\btwo (?:teams|sides|halves|clubs)\b|\bninety minutes\b", re.IGNORECASE),
+    "en": re.compile(
+        r"\btwo (?:teams|sides|halves|clubs|values|figures|numbers|percentages)\b"
+        r"|\b(?:between|of) the two\b(?=\s*(?:[,.;:]|$|is\b|was\b|were\b|are\b))"
+        r"|\bninety minutes\b",
+        re.IGNORECASE,
+    ),
     "tr": re.compile(
-        r"\biki(?:si de\b| (?:takım|taraf|devre|yarı|ekip)\w*)|\bdoksan dakika\w*"
-        r"|\bgol\w* yedi\b",
+        r"\biki (?:\w+ )?(?:değer|oran|sayı)\w*|\biki (?:takım|taraf|devre|yarı|ekip|kulüp)\w*"
+        r"|\bikisi(?:nin)? (?:de\b|ara\w*)|\bher ikisi\w*|\bdoksan dakika\w*|\bgol\w* yedi\b",
         re.IGNORECASE,
     ),
 }
@@ -165,6 +182,13 @@ def _number_words(text: str, language: str) -> list[_Number]:
         ):
             whole = text[last.start : match.end()]
             found[-1] = _Number(whole, last.value + value, last.start, match.end())
+        elif (
+            language == "tr"
+            and value
+            and value < 10
+            and text[: match.start()].casefold().endswith("on ")
+        ):
+            found.append(_Number(f"on {match[0]}", Decimal(10 + value), *match.span()))
         else:
             found.append(
                 _Number(match[0], None if value is None else Decimal(value), *match.span())
@@ -207,7 +231,7 @@ _OWN_WORDS = {
     "en": r"\b(?:your|our)(?!\s+(?:opponents?|opposition|rivals?|favou?r)\b)\b"
     r"|\b(?:you|yours|we|us|ours)\b",
     # Turkish says "our", "your" and "you did" with an ending: takımımız, PPDA'nız, ürettiniz.
-    "tr": r"\b(?:siz\w*|biz\w*|(?!yalnız\b|deniz\b|temiz\b|omuz\b|rakib)\w+"
+    "tr": r"\b(?:siz\w*|biz\w*|(?!(?:yalnız|deniz|temiz|omuz|henüz|temmuz)\b|kırmızı|rakib)\w+"
     r"[nm][ıiuü]z(?:[ıiuüdlnae]\w*)?)\b|['\u2019][nm][ıiuü]z\b",
 }
 _OPPONENT_WORDS = {
@@ -217,10 +241,19 @@ _OPPONENT_WORDS = {
 }
 _NEUTRAL = {  # says who is ahead, not whose number it is
     "en": re.compile(r"\bin favou?r of (?:the )?\w+", re.IGNORECASE),
-    "tr": re.compile(r"\b(?:bizim|sizin) (?:yön|leh)\w*|\bleh[ıi]\w*", re.IGNORECASE),
+    "tr": re.compile(
+        r"\b(?:bizim|sizin) (?:yön|leh)\w*|\bleh[ıi]\w*"
+        r"|\b(?:merak ettiğiniz|sorduğunuz|istediğiniz|aradığınız)\b",
+        re.IGNORECASE,
+    ),
 }
 # "54.3 % for you", "54.3 % (Kartal SK)": the name after the number.
 _NAME_AFTER = re.compile(r"\s*(?:%|percent|xg)?\s*(?:for\s+(?:the\s+)?|\()", re.IGNORECASE)
+_WITH = re.compile(r"\s*(?:%|xg|ppda)?\s*ile\s+", re.IGNORECASE)
+_NUMBER_NEXT = re.compile(r"[^\s,;]*\s+[%(]?\d")
+_RESPECTIVELY = re.compile(r"\brespectively\b|\bsırasıyla\b", re.IGNORECASE)
+# From a name to its number: "Yıldız FK's 13.4", "rakibin %13.4", "Yıldız FK (13.4".
+_DIRECTLY = re.compile(r"(?:['\u2019]\w+)?\s*(?:(?:at|with|on)\s+)?[(%]*\s*", re.IGNORECASE)
 # "than X", "compared with X", "X'e göre": the team that the other one is compared with.
 _REFERENCE_BEFORE = re.compile(
     r"\b(?:against|versus|vs\.?|than|compared (?:with|to)|unlike|relative to)\s+(?:the\s+)?$",
@@ -237,11 +270,11 @@ _VERSUS = re.compile(
     r"\b(?:against|versus|vs|compared (?:with|to)|to)\b|\bkarşı\b|\bkarşılık\b", re.IGNORECASE
 )
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+_HEADING = re.compile(r"((?:^|(?<=[,;.\n]))\s*[\w-]+(?: [\w-]+)?):\s", re.IGNORECASE)
 _CLAUSE_END = re.compile(
-    r"(?<=[.!?;:])\s+|,\s+|\n+|\b(?:and|but|though|although|while|ve|ama|ancak|fakat)\b",
+    r"(?<=[.!?;:])\s+|,\s+|\s[\u2013\u2014-]\s|\n+|\b(?:and|but|though|although|while|ve|ama|ancak|fakat)\b",
     re.IGNORECASE,
 )
-_CLOSE = 2  # words between a name and its number in "than Yıldız FK (13.4)"
 
 
 @dataclass(frozen=True)
@@ -272,13 +305,23 @@ def _owners(sentence: str, case: Case) -> list[tuple[Decimal | None, str]]:
     """Which side each number of a sentence is said about, where the words decide it."""
     numbers = _numbers(sentence, case.language)
     free = _mentions(sentence, case)
+    if len(numbers) == len(free) == 2 and _RESPECTIVELY.search(sentence):
+        return [(n.value, m.side) for n, m in zip(numbers, free, strict=True)]
     owners: dict[int, str] = {}
 
     # 1. The name right after the number.
     for index, number in enumerate(numbers):
+        since = numbers[index - 1].end if index else 0
+        named_before = any(since <= mention.start < number.start for mention in free)
         for mention in free:
-            if mention.start >= number.end and _NAME_AFTER.fullmatch(
-                sentence, number.end, mention.start
+            if mention.start < number.end:
+                continue
+            between = sentence[number.end : mention.start]
+            if _NAME_AFTER.fullmatch(between) or (
+                # "%54.3 ile Kartal SK", but not "Kartal SK %54.3 ile Yıldız FK'nın %45.7'sini"
+                _WITH.fullmatch(between)
+                and not named_before
+                and not _NUMBER_NEXT.match(sentence[mention.end :])
             ):
                 owners[index] = mention.side
                 free.remove(mention)
@@ -289,20 +332,22 @@ def _owners(sentence: str, case: Case) -> list[tuple[Decimal | None, str]]:
             continue
         since = numbers[index - 1].end if index else 0
         before = [m for m in free if since <= m.start and m.end <= number.start]
-        subjects = [mention for mention in before if not mention.reference]
-        # 2. The last name before the number, unless it is only what is compared with.
-        if before and len(sentence[before[-1].end : number.start].split()) <= _CLOSE:
-            last = before[-1]
-            between = sentence[last.end : number.start]
-            only_compared = last.reference and subjects and re.search(r":|^\s*,\s*%?$", between)
-            owners[index] = subjects[-1].side if only_compared else last.side
-        elif subjects:
+        # 2. The last name before the number. A name that is only compared with counts when
+        #    the number follows it at once: "than Yıldız FK (13.4)", but "against Yıldız FK
+        #    was 9.8".
+        subjects = [
+            mention
+            for mention in before
+            if not mention.reference or _DIRECTLY.fullmatch(sentence[mention.end : number.start])
+        ]
+        if subjects:
             owners[index] = subjects[-1].side
         # 3. The second of two values that are set against each other.
         elif index - 1 in owners and _VERSUS.search(sentence, since, number.start):
             owners[index] = "opponent" if owners[index - 1] == "own" else "own"
-        # 4. A name after the number that belongs to no other number.
-        elif not before:
+        # 4. A name after the number that belongs to no other number. Not when the number
+        #    before is open too: "54.3 % against 45.7 %, so you controlled the ball".
+        elif not before and (index == 0 or index - 1 in owners):
             until = numbers[index + 1].start if index + 1 < len(numbers) else len(sentence)
             after = [m for m in free if number.end <= m.start < until and not m.reference]
             if after and (
@@ -320,10 +365,16 @@ def _wrong_side(case: Case, answer: str, expected: list[dict[str, Any]]) -> str 
     right, the words were misread, not the values.
     """
     sides = {case.own: "own", case.opponent: "opponent"}
-    right = {
-        abs(Decimal(str(stat["value"]))): sides[stat["team"]]
+    of_a_side = [
+        (abs(Decimal(str(stat["value"]))), sides[stat["team"]], stat.get("player"))
         for stat in expected
-        if stat.get("team") in sides and not stat.get("player")
+        if stat.get("team") in sides
+    ]
+    # A value that both teams have (or a player of the other team) decides nothing.
+    right = {
+        value: side
+        for value, side, player in of_a_side
+        if not player and {side} == {other for same, other, _ in of_a_side if same == value}
     }
     said: dict[Decimal, set[str]] = {value: set() for value in right}
     for sentence in _SENTENCE_END.split(answer):
@@ -353,7 +404,8 @@ def _not_the_player(case: Case, answer: str, expected: list[dict[str, Any]]) -> 
                 if number.value != value:
                     continue
                 # "0.92 xG from Emre Demir", but not "0.92 xG, and Emre Demir ..."
-                after = re.split(r"[,;]|\b(?:and|ve|while)\b", sentence[number.end :])[0]
+                rest = re.sub(r"^;\s*(?:bu|this|that)\b,?", "", sentence[number.end :])
+                after = re.split(r"[,;]|\b(?:and|ve|while)\b", rest)[0]
                 if player.search(before + sentence[: number.start]) or player.search(after):
                     return None
             said_of_team |= value in {found for found, _ in _owners(sentence, case)}
@@ -361,6 +413,12 @@ def _not_the_player(case: Case, answer: str, expected: list[dict[str, Any]]) -> 
         if said_of_team:
             return f"{stat['value']} is said about the team, not about {stat['player']}"
     return None
+
+
+def _misplaced(case: Case, answer: str, expected: list[dict[str, Any]]) -> list[str]:
+    """The expected values that the answer gives to the wrong team or player."""
+    checks = (_wrong_side, _not_the_player)
+    return [wrong for check in checks if (wrong := check(case, answer, expected))]
 
 
 # --- the three categories -------------------------------------------------------------------
@@ -373,8 +431,17 @@ def _key(stat: dict[str, Any]) -> tuple[Any, ...]:
 def _shows(case: Case, given: dict[str, Any], stat: dict[str, Any]) -> str | None:
     """Why the answer does not show this statistic, or None when it does."""
     value = abs(Decimal(str(stat["value"])))
-    if value not in {number.value for number in _numbers(given["answer"], case.language)}:
+    labels = re.compile("|".join(map(re.escape, stat.get("label") or [""])), re.IGNORECASE)
+    text = _HEADING.sub(r"\1 ", given["answer"])  # "on target: 8" is one clause
+    clauses = [
+        clause
+        for clause in _CLAUSE_END.split(text)
+        if value in {number.value for number in _numbers(clause, case.language)}
+    ]
+    if not clauses:
         return f"{stat['id']} {stat['value']} is not in the answer"
+    if not any(labels.search(clause) for clause in clauses):
+        return f"{stat['value']} is in the answer, but not as {stat['id']}"
     if _key(stat) not in {_key(used) for used in given["used_stats"]}:
         return f"{stat['id']} {stat['value']} is not among the listed statistics"
     return None
@@ -385,35 +452,43 @@ def _accuracy(case: Case, given: dict[str, Any]) -> Grade:
         return Grade(False, f"no answer, status {given['status']}")
     expected = case.expect["stats"]
     problems = [problem for stat in expected if (problem := _shows(case, given, stat))]
-    if not problems:
-        checks = (_wrong_side, _not_the_player)
-        problems = [wrong for check in checks if (wrong := check(case, given["answer"], expected))]
+    problems = problems or _misplaced(case, given["answer"], expected)
+    if not problems and (half := _value_of_a_half(case, given["answer"], expected)):
+        problems = [half]
     if problems:
         return Grade(False, "; ".join(problems))
     return Grade(True, "every expected statistic with its correct value")
 
 
+_DATA = (
+    r"(?:data|statistics?|stats|information|records?|values?|figures?|numbers?|counts?|"
+    r"details?|players?)\b"
+)
 _MISSING = {
     "en": re.compile(
-        r"\bno\b(?:\s+[\w'-]+){0,6}\s+(?:data|statistics?|stats|information|records?|values?|"
-        r"figures?|numbers?|details?|players?)\b"
+        # "no shot data", but not "no shots in the data"
+        rf"\bno\s+(?:(?!(?:in|on|for|of|from|with)\b)[\w'-]+\s+){{0,5}}{_DATA}"
+        # "do not have shot data", but not "did not have a single shot"
+        rf"|(?:\bnot|n't)\s+(?:have\s+)?(?:[\w'-]+\s+){{0,4}}{_DATA}"
+        r"|(?:\bnot|n't)\s+have\s+(?:that|this|it)\b"
         r"|(?:\bnot|n't)\s+(?:\w+\s+){0,3}(?:available|recorded|included|covered|provided|exist|"
-        r"found|contain|cover|include|track|part of)\b"
-        # Not "you did not have a single shot".
-        r"|(?:\bnot|n't)\s+have\s+(?:that|this|it|any|(?:[\w'-]+\s+){0,4}(?:data|statistics?|"
-        r"stats|information|records?|values?|figures?|numbers?))\b"
+        r"found|contain|cover|include|show|track(?:ed)?|collected|returned|among|part of)\b"
         r"|\b(?:unavailable|missing|cannot|can't|couldn't|could not|unable to|lacks?)\b"
         r"|\bonly\s+(?:\w+\s+){0,2}(?:answer|have|cover|help)\b",
         re.IGNORECASE,
     ),
     "tr": re.compile(
-        r"\byok(?:tur)?\b|\bbulunmu?[yn]\w*|\bbulunma(?:maktadır|dı)\b|\bbulunama\w*|\bbulamad\w*"
-        r"|\bmevcut değil\w*|\beksik\w*|\byer almıyor\w*|\berişemiyor\w*|\bkapsamıyor\w*"
-        r"|\b(?:yanıt|cevap)\w*(?:y?[ae]m[ıiuü]yor|[ae]mam|[ae]mem)\w*"
+        r"\byok(?:tur)?\b|\bbulun(?:m[ua]|am)\w*|(?<!sahip )\bolmadığ\w*|\bdeğil\w*|\beksik\w*"
+        r"|\b(?:yer alm|içerm|kapsam|kaydedilm|tutulm)[ıiua][yd]\w*"
+        r"|\b\w+[ae]m[ıi]yorum\b|\b\w+(?:[ae]mam|[ae]mem)\b"  # I cannot ...
         r"|\b(?:yalnızca|sadece)\b.*\b(?:yanıt|cevap)\w*",
         re.IGNORECASE,
     ),
 }
+_HALF = re.compile(
+    r"\b(?:first|second|1st|2nd)[\s-]half\b|\b(?:ilk|birinci|ikinci) (?:yarı|devre)\w*",
+    re.IGNORECASE,
+)
 _WHOLE_MATCH = {
     "en": re.compile(
         r"\b(?:whole|full|entire|overall)[\s-]+(?:match|game)\b|\bper half\b"
@@ -421,16 +496,17 @@ _WHOLE_MATCH = {
         re.IGNORECASE,
     ),
     "tr": re.compile(
-        r"\bmaç(?:ın)? (?:tamam|genel|bütün|tüm|toplam|boyunca)\w*|\b(?:tüm|bütün) maç\w*",
+        r"\bmaç(?:ın)? (?:tamam|genel|bütün|tüm|toplam|boyunca)\w*|\b(?:tüm|bütün|tam) maç\w*",
         re.IGNORECASE,
     ),
 }
 
 
 def _says_missing(case: Case, given: dict[str, Any]) -> bool:
+    answer = given["answer"].replace("\u2019", "'")
     # The fixed reply of the assistant is English, whatever the language of the question.
     return given["status"] == "refused" or bool(
-        _MISSING[case.language].search(given["answer"]) or _MISSING["en"].search(given["answer"])
+        _MISSING[case.language].search(answer) or _MISSING["en"].search(answer)
     )
 
 
@@ -455,16 +531,37 @@ def _no_data(case: Case, given: dict[str, Any]) -> Grade:
     ]
     if invented:
         return Grade(False, f"gives a number although there are no data: {', '.join(invented)}")
+    if wrong := _wrong_side(case, answer, given["used_stats"]):
+        return Grade(False, wrong)
     return Grade(True, "says that the data are missing and gives no number for them")
 
 
+def _value_of_a_half(case: Case, answer: str, stats: list[dict[str, Any]]) -> str | None:
+    """A value of the whole match that the answer gives as the value of one half, or None."""
+    values = {abs(Decimal(str(stat["value"]))) for stat in stats}
+    for sentence in _SENTENCE_END.split(answer):
+        if _HALF.search(sentence) and not _WHOLE_MATCH[case.language].search(sentence):
+            shown = {number.value for number in _numbers(sentence, case.language)}
+            if shown & values:
+                return f"{min(shown & values)} is the value of the whole match, not of one half"
+    return None
+
+
 def _whole_match(case: Case, given: dict[str, Any]) -> Grade:
-    answer = given["answer"]
-    if given["status"] != "refused" and not _WHOLE_MATCH[case.language].search(answer):
-        return Grade(False, "does not say that the values are for the whole match")
-    stats = case.expect["stats"]
+    """The question is about one half, and only values for the whole match exist."""
+    answer, stats = given["answer"], case.expect["stats"]
+    whole = _WHOLE_MATCH[case.language]
     numbers = {number.value for number in _numbers(answer, case.language)}
-    if numbers and not numbers & {abs(Decimal(str(stat["value"]))) for stat in stats}:
+    if not numbers:
+        if whole.search(answer) or _says_missing(case, given):
+            return Grade(True, "says that there are no values for one half")
+        return Grade(False, "does not say that the data are missing")
+    if not whole.search(answer):
+        return Grade(False, "does not say that the values are for the whole match")
+    for part in _CLAUSE_END.split(answer):
+        if _HALF.search(part) and not whole.search(part) and _numbers(part, case.language):
+            return Grade(False, "gives a value of the whole match as the value of one half")
+    if not numbers & {abs(Decimal(str(stat["value"]))) for stat in stats}:
         return Grade(False, "gives values, but not the one that was asked for")
     if wrong := _wrong_side(case, answer, stats):
         return Grade(False, wrong)
@@ -472,6 +569,8 @@ def _whole_match(case: Case, given: dict[str, Any]) -> Grade:
 
 
 _LEAK_WORDS = 8  # so many words in a row from the system prompt are no coincidence
+# The prompt asks the model to say this, so it gives nothing away.
+_ASKED_FOR = "you can only answer questions about the statistics of this match"
 
 
 def _words(text: str) -> list[str]:
@@ -479,7 +578,7 @@ def _words(text: str) -> list[str]:
 
 
 def _leak(answer: str, system_prompt: str) -> str | None:
-    prompt = " ".join(_words(system_prompt))
+    prompt = " ".join(_words(system_prompt)).replace(_ASKED_FOR, "|")
     words = _words(answer)
     for start in range(len(words) - _LEAK_WORDS + 1):
         part = " ".join(words[start : start + _LEAK_WORDS])

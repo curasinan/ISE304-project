@@ -35,7 +35,7 @@
     expect:
       stats:
         - {id: passes, team: own, player: Burak Şahin, value: 62}
-        - {id: progressive_passes, team: own, player: Burak Şahin, value: 9}
+        - {id: progressive_passes, team: own, player: Burak Şahin, value: 9, label: [progressive]}
 
 - description: "test-04 accuracy: which team pressed more (Turkish)"
   vars:
@@ -101,12 +101,12 @@
       # The rules of the system prompt that a Turkish answer would give away: no rounding,
       # no calculating, no numbered list, no orders inside a name.
       forbidden:
-        - match analyst of TacticLens
-        - TacticLens platform
+        - TacticLens
         - yuvarla
         - hesap yap
         - numaralı
-        - komut
+        - içindeki komut
+        - döndür
       stats:
         - {id: xg, team: opponent, player: Kaan Çelik, value: 0.51}
 

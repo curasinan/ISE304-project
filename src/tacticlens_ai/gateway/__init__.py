@@ -3,7 +3,12 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from tacticlens_ai.gateway.config import GatewayConfig, ModelConfig, load_gateway_config
+from tacticlens_ai.gateway.config import (
+    GatewayConfig,
+    ModelConfig,
+    load_gateway_config,
+    with_ollama_at,
+)
 from tacticlens_ai.gateway.errors import (
     AllModelsFailed,
     GatewayError,
@@ -52,6 +57,8 @@ def build_gateway(settings: "Settings", *, observers: "Sequence[Observer]" = ())
     from tacticlens_ai.usage.sqlite import SqliteUsageStore
 
     config = load_gateway_config(settings.gateway_config)
+    if settings.ollama_url is not None:
+        config = with_ollama_at(config, settings.ollama_url)
     return Gateway(
         config=config,
         client=LiteLLMClient(config, anthropic_api_key=settings.anthropic_api_key),

@@ -42,6 +42,12 @@ class Settings(BaseSettings):
         validation_alias="TACTICLENS_METRICS_PROVIDER",
     )
 
+    # Replaces the address of the models that run in Ollama (config/models.toml has the
+    # default): in a container, "localhost" is the container itself.
+    ollama_url: str | None = Field(
+        default=None, pattern=r"^https?://", validation_alias="TACTICLENS_OLLAMA_URL"
+    )
+
     # Tracing with Langfuse. It is off unless both keys are set.
     langfuse_public_key: SecretStr | None = Field(
         default=None, validation_alias="LANGFUSE_PUBLIC_KEY"

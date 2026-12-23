@@ -3,6 +3,9 @@
 import re
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from tacticlens_ai.gateway import Gateway, build_gateway
 from tacticlens_ai.settings import Settings
 
@@ -55,6 +58,7 @@ NAMES = (
     "LANGFUSE_BASE_URL",
     "LANGFUSE_TRACING_ENVIRONMENT",
     "TACTICLENS_TRACE_CONTENT",
+    "TACTICLENS_OLLAMA_URL",
 )
 
 
@@ -64,6 +68,7 @@ def assert_defaults(s: Settings) -> None:
     assert s.langfuse_base_url == "https://cloud.langfuse.com"  # the region in the EU
     assert s.langfuse_environment == "development"
     assert s.trace_content is True
+    assert s.ollama_url is None
     assert s.anthropic_api_key is None
     assert s.dev_auth_tokens is None
     assert s.gateway_config == Path("config/models.toml")
@@ -140,3 +145,24 @@ def test_a_gateway_can_be_built_from_the_settings_without_a_key_or_a_network(
     gateway = build_gateway(s)
 
     assert isinstance(gateway, Gateway)
+
+
+def test_the_address_of_ollama_can_come_from_the_environment(tmp_path: Path) -> None:
+    # In a container "localhost" is the container itself.
+    s = settings(
+        TACTICLENS_GATEWAY_CONFIG=ROOT / "config" / "models.toml",
+        TACTICLENS_USAGE_DB=tmp_path / "usage.sqlite3",
+        TACTICLENS_OLLAMA_URL="http://ollama:11434",
+    )
+
+    models = build_gateway(s).config.models
+
+    assert models["local"].api_base == "http://ollama:11434"
+    # The key for Claude never goes to that address.
+    assert models["primary"].api_base == "https://api.anthropic.com"
+    assert models["cheap"].api_base == "https://api.anthropic.com"
+
+
+def test_an_address_of_ollama_that_is_no_address_stops_the_start() -> None:
+    with pytest.raises(ValidationError, match="TACTICLENS_OLLAMA_URL"):
+        settings(TACTICLENS_OLLAMA_URL="ollama:11434")

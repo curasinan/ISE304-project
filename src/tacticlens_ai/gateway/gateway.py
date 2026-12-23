@@ -143,6 +143,10 @@ class Gateway:
         # The admissions this gateway issued and has not released yet.
         self._open: dict[int, Admission] = {}
 
+    @property
+    def config(self) -> GatewayConfig:
+        return self._config
+
     # --- quota -------------------------------------------------------------------
 
     async def admit(

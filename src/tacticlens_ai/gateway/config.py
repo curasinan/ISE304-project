@@ -166,6 +166,17 @@ class GatewayConfig(_Section):
         return self
 
 
+def with_ollama_at(config: GatewayConfig, url: str) -> GatewayConfig:
+    """The same configuration with another address for the models that run in Ollama."""
+    models = {
+        alias: model.model_copy(update={"api_base": url})
+        if model.litellm_model.startswith("ollama_chat/")
+        else model
+        for alias, model in config.models.items()
+    }
+    return config.model_copy(update={"models": models})
+
+
 def load_gateway_config(path: str | Path) -> GatewayConfig:
     path = Path(path)
     if not path.is_file():

@@ -16,6 +16,7 @@ import pytest
 import gen_test_results
 from test_gen_test_results import CATALOG, Report, failed, junit_report, passed
 
+ROOT = Path(__file__).parents[1]
 RUN_CATALOG = (
     CATALOG
     + """
@@ -28,6 +29,7 @@ evidence = "run"
 """
 )
 PROMPT = "config/prompt.md"
+UNCHANGED = "config/unchanged.md"  # a file that every record here depends on
 
 
 def record(**changes: Any) -> dict[str, Any]:
@@ -36,7 +38,7 @@ def record(**changes: Any) -> dict[str, Any]:
         "recorded_at": "2026-12-23T20:19:02+03:00",
         "commit": "3569dfe",
         "command": "uv run python evals/run_eval.py --split test --live",
-        "inputs": {},
+        "inputs": {UNCHANGED: hashlib.sha256(b"same").hexdigest()},
         "scenarios": {"EV-01": {"status": "PASS", "actual": "28 of 30 answers (93%)"}},
     }
     values.update(changes)
@@ -47,6 +49,8 @@ def generate(
     root: Path, *records: Any, junit: str | None = None, catalog: str = RUN_CATALOG
 ) -> Report:
     (root / "tests").mkdir(exist_ok=True)
+    (root / "config").mkdir(exist_ok=True)
+    (root / UNCHANGED).write_text("same", encoding="utf-8")
     (root / "tests/scenarios.toml").write_text(catalog, encoding="utf-8")
     (root / "junit.xml").write_text(junit or junit_report(passed("test_gw01_ok")), "utf-8")
     runs = root / "docs/runs"
@@ -102,6 +106,46 @@ def test_tr16_several_records_pass_only_together(
     assert "Run two" in row["actual"]
 
 
+TWO_NEEDED = RUN_CATALOG + 'records = ["run-0", "run-1"]\n'
+
+
+@pytest.mark.parametrize(
+    ("statuses", "together"),
+    [
+        (["PASS"], "NOT RUN"),
+        (["FAIL"], "FAIL"),
+        (["PASS", "PASS"], "PASS"),
+        (["PASS", "FAIL"], "FAIL"),
+    ],
+)
+def test_tr16_a_scenario_that_needs_two_records_does_not_pass_with_one(
+    tmp_path: Path, statuses: list[str], together: str
+) -> None:
+    records = [record(scenarios={"EV-01": {"status": s, "actual": "x"}}) for s in statuses]
+    row = generate(tmp_path, *records, catalog=TWO_NEEDED).row("EV-01")
+    assert row["status"] == together
+    assert ("no record run-1" in row["actual"]) == (len(statuses) == 1)
+
+
+@pytest.mark.parametrize(
+    "line", ["records = []", 'records = "run-0"', "records = [1]", 'records = [" "]']
+)
+def test_tr18_the_needed_records_are_a_list_of_names(tmp_path: Path, line: str) -> None:
+    assert generate(tmp_path, catalog=f"{RUN_CATALOG}{line}\n").exit_code == 2
+
+
+def test_tr18_only_a_scenario_with_recorded_evidence_can_need_records(tmp_path: Path) -> None:
+    catalog = RUN_CATALOG.replace('evidence = "run"', 'records = ["run-0"]')
+    assert generate(tmp_path, catalog=catalog).exit_code == 2
+
+
+def test_an_evaluation_counts_only_with_both_question_sets() -> None:
+    catalog = gen_test_results.load_catalog(ROOT / "tests/scenarios.toml")
+    needed = {scenario.id: scenario.records for scenario in catalog.scenarios if scenario.recorded}
+    for number in (1, 2, 3, 4, 5, 8, 9):
+        assert needed[f"EV-0{number}"] == ("evaluation-dev", "evaluation-test")
+
+
 @pytest.mark.parametrize("case", [passed("test_ev01_unit"), failed("test_ev01_unit", "x")])
 def test_tr16_a_pytest_test_cannot_stand_for_a_real_run(tmp_path: Path, case: str) -> None:
     report = generate(tmp_path, junit=junit_report(passed("test_gw01_ok"), case))
@@ -149,6 +193,7 @@ GOOD = {"status": "PASS", "actual": "x"}
         record(scenarios={"EV-01": {"status": "PASS"}}),
         record(scenarios={"EV-99": GOOD}),
         record(scenarios={"GW-01": GOOD}),  # pytest checks this one
+        record(inputs={}),  # nothing could ever make it out of date
         record(inputs={"config/prompt.md": "abc"}),
         record(inputs={"../outside": "0" * 64}),
         record(inputs={"/etc/hostname": "0" * 64}),

@@ -93,6 +93,7 @@ class Scenario:
     title: str
     expected: str
     recorded: bool = False  # only a record in docs/runs/ can give it a status
+    records: tuple[str, ...] = ()  # files in docs/runs/ that it needs, without ".json"
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,7 @@ class Run:
 class Record:
     """One run outside pytest, as its record file describes it."""
 
+    name: str  # its file name without ".json"
     title: str
     recorded_at: datetime
     commit: str
@@ -183,7 +185,7 @@ def load_catalog(path: Path) -> Catalog:
 def _scenario_from(entry: object) -> Scenario:
     if not isinstance(entry, dict):
         raise ReportError(f"catalog entry {entry!r} is not a [[scenario]] table")
-    unknown = sorted(set(entry) - {*_SCENARIO_FIELDS, "evidence"})
+    unknown = sorted(set(entry) - {*_SCENARIO_FIELDS, "evidence", "records"})
     if unknown:
         raise ReportError(f"catalog entry {entry!r} has unknown keys: {', '.join(unknown)}")
     for field in _SCENARIO_FIELDS:
@@ -192,8 +194,19 @@ def _scenario_from(entry: object) -> Scenario:
             raise ReportError(f"catalog entry {entry!r} needs a non-empty text field {field!r}")
     if entry.get("evidence", _RECORDED) != _RECORDED:
         raise ReportError(f"catalog entry {entry!r}: evidence can only be {_RECORDED!r}")
+    records = entry.get("records", [])
+    if "records" in entry and not (
+        "evidence" in entry
+        and isinstance(records, list)
+        and records
+        and all(isinstance(name, str) and name.strip() for name in records)
+    ):
+        raise ReportError(
+            f"catalog entry {entry!r}: records is a list of record names, for a scenario "
+            f"with evidence = {_RECORDED!r}"
+        )
     fields = {field: entry[field] for field in _SCENARIO_FIELDS}
-    return Scenario(**fields, recorded="evidence" in entry)
+    return Scenario(**fields, recorded="evidence" in entry, records=tuple(records))
 
 
 def _prefix(scenario_id: str) -> str:
@@ -384,13 +397,14 @@ def load_records(directory: Path, root: Path, scenarios: Sequence[Scenario]) -> 
     records = []
     for path in sorted(directory.glob("*.json")):
         try:
-            records.append(_record_from(json.loads(path.read_text("utf-8")), root, recorded))
+            data = json.loads(path.read_text("utf-8"))
+            records.append(_record_from(path.stem, data, root, recorded))
         except (ValueError, OSError) as error:  # ValueError: also broken JSON and bad UTF-8
             raise ReportError(f"{path} is not a valid record: {error}") from error
     return sorted(records, key=lambda record: record.recorded_at)
 
 
-def _record_from(data: object, root: Path, recorded: dict[str, bool]) -> Record:
+def _record_from(name: str, data: object, root: Path, recorded: dict[str, bool]) -> Record:
     if not isinstance(data, dict) or set(data) != set(_RECORD_FIELDS):
         raise ValueError(f"it has to be an object with exactly {', '.join(_RECORD_FIELDS)}")
     for field in ("title", "recorded_at", "commit", "command"):
@@ -400,18 +414,18 @@ def _record_from(data: object, root: Path, recorded: dict[str, bool]) -> Record:
     if recorded_at.tzinfo is None:
         raise ValueError("recorded_at needs a time zone")
 
-    if not isinstance(data["inputs"], dict):
-        raise ValueError("inputs has to map file names to SHA-256 digests")
+    if not isinstance(data["inputs"], dict) or not data["inputs"]:
+        raise ValueError("inputs has to map the files the run depended on to SHA-256 digests")
     changed = []
-    for name, digest in data["inputs"].items():
+    for file_name, digest in data["inputs"].items():
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
-            raise ValueError(f"the digest of {name} is not a SHA-256 digest")
-        path = Path(name)
+            raise ValueError(f"the digest of {file_name} is not a SHA-256 digest")
+        path = Path(file_name)
         if path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"{name} is not a path inside the project")
+            raise ValueError(f"{file_name} is not a path inside the project")
         file = root / path
         if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-            changed.append(name)
+            changed.append(file_name)
 
     if not isinstance(data["scenarios"], dict) or not data["scenarios"]:
         raise ValueError("it names no scenario")
@@ -430,6 +444,7 @@ def _record_from(data: object, root: Path, recorded: dict[str, bool]) -> Record:
             raise ValueError(f"{scenario_id} does not say what was observed")
         results[scenario_id] = (status, actual)
     return Record(
+        name=name,
         title=data["title"],
         recorded_at=recorded_at,
         commit=data["commit"],
@@ -439,14 +454,14 @@ def _record_from(data: object, root: Path, recorded: dict[str, bool]) -> Record:
     )
 
 
-def judge_records(scenario_id: str, records: Sequence[Record]) -> tuple[str, str]:
+def judge_records(scenario: Scenario, records: Sequence[Record]) -> tuple[str, str]:
     """Return (status, actual) for a scenario that only recorded runs can show."""
-    mine = [record for record in records if scenario_id in record.scenarios]
+    mine = [record for record in records if scenario.id in record.scenarios]
     if not mine:
         return NOT_RUN, "No recorded run"
     statuses, parts = set(), []
     for record in mine:
-        status, actual = record.scenarios[scenario_id]
+        status, actual = record.scenarios[scenario.id]
         origin = f"{_text(record.title)}, {record.recorded_at.date()}"
         if record.changed_inputs:
             status = NOT_RUN
@@ -455,6 +470,10 @@ def judge_records(scenario_id: str, records: Sequence[Record]) -> tuple[str, str
         else:
             parts.append(f"{origin}: {status}, {_text(actual)}")
         statuses.add(status)
+    for name in scenario.records:
+        if name not in {record.name for record in mine}:
+            statuses.add(NOT_RUN)
+            parts.append(f"no record {_text(name)}")
     if FAILED in statuses:
         together = FAILED
     elif statuses == {PASSED}:
@@ -545,7 +564,7 @@ def judge(linked: Sequence[Outcome]) -> tuple[str, str]:
 def render(catalog: Catalog, run: Run, records: Sequence[Record] = ()) -> str:
     links = link_outcomes(catalog.scenarios, run.outcomes)
     judged = {
-        scenario.id: judge_records(scenario.id, records)
+        scenario.id: judge_records(scenario, records)
         if scenario.recorded
         else judge(links.by_scenario[scenario.id])
         for scenario in catalog.scenarios

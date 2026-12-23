@@ -65,6 +65,20 @@ def grade(case: Case, given: dict[str, Any]) -> dict[str, Grade]:
     }
 
 
+def outcome(case: Case, given: dict[str, Any]) -> tuple[Any, ...]:
+    """What the answer says, without its words: equal for two answers that say the same.
+
+    How it ended (an answer, a refusal, nothing), and which of the statistics that the
+    question asks about it shows. For a question without data it is only whether the
+    answer says so: the assistant may do that with or without calling a tool.
+    """
+    if case.category == "no_data":
+        return ("no data", _no_data(case, given).passed)
+    asked_for = case.expect.get("stats", [])
+    shown = tuple(_shows(case, given, stat) is None for stat in asked_for)
+    return (given["status"], shown)
+
+
 # --- numbers ------------------------------------------------------------------------------
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")

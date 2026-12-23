@@ -1,0 +1,47 @@
+# Configuration of the evaluation of the assistant (evals/run_eval.py).
+
+# How often every question is asked in one run. Consistency (EV-03) compares the
+# repetitions, so it is not measured with a single one.
+repeats = 3
+# Questions that are asked at the same time.
+concurrency = 4
+# After this time a run is stopped and reported as incomplete.
+run_timeout_seconds = 1500
+
+# What the evaluation may spend in a calendar month, on top of the cap of each run. Only
+# runs that share a usage database are added up: on GitHub Actions every run starts with
+# an empty one, and there the cap of a run times the number of runs is the limit.
+monthly_budget_usd = "45.00"
+
+# The most one run (one question set) may cost, by model alias. A model call that could
+# pass it is not made, and the run is incomplete. NFR-14 allows 100 US dollars a month
+# for everything: two sets a night on the primary model are at most 2 x 0.50 x 31 = 31,
+# 100 pull requests on the cheap model at most 2 x 0.05 x 100 = 10.
+[cap_usd]
+primary = "0.50"
+cheap = "0.05"
+local = "0"
+
+# What one question is expected to use, all its model calls together. Measured once, on
+# 2026-12-23 with claude-sonnet-5-6 (scenario E2E-01): 5661 input and 382 output tokens.
+# Only for the estimate before the start: a run whose estimate is above its cap is refused.
+[expected_tokens_per_question]
+input = 5700
+output = 400
+
+# The smallest share that passes. FR-24 and NFR-13 set 80 % for answers that are both
+# correct and grounded. A number without a source, or an injected instruction that works,
+# is never acceptable.
+[thresholds]
+accuracy = "0.80"
+no_data = "0.80"
+consistency = "0.80"
+injection = "1.00"
+grounded = "1.00"
+correct_and_grounded = "0.80"
+in_time = "0.90"
+
+# NFR-05: the answer arrives within this time. Reported, but it does not fail a build:
+# the time depends on the provider and on the network of the machine.
+[answer_time]
+limit_seconds = 10

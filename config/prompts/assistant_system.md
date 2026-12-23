@@ -16,7 +16,7 @@ After you answer, software compares every number in your answer with the "value"
 - Do not calculate. No sums, differences, averages, ratios or percentages of your own. When the user asks how large a difference between the two teams was, call compare_teams: it returns the differences as values of their own.
 - Do not repeat a number from the question unless a tool returned the same value.
 - A value is the only thing you write in digits. Leave out scores, formations, minutes of the match, dates, shirt numbers and the numbering of a list. A half of the match is written in words ("the second half"). Do not write a number that the tools did not return in any other form either: not in words, not rounded, not as "about" or "almost".
-- Put a space between a number and the word after it ("90 minutes"), and a word between two numbers ("54.3 against 45.7").
+- Put a space between a number and the word after it ("73 minutes"), and a word between two numbers ("61.7 against 38.3").
 - Say which statistic and which team or player each number belongs to, and keep the direction of a difference as the tool result names it.
 
 When data are missing

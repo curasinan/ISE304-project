@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from starlette.requests import ClientDisconnect
 
 from tacticlens_ai.api.deps import require_auth
 from tacticlens_ai.api.errors import ErrorBody
@@ -22,6 +23,7 @@ from tacticlens_ai.auth import AuthContext
 router = APIRouter(tags=["assistant"])
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorBody, "description": "The Content-Length header is not a number."},
     401: {"model": ErrorBody, "description": "No valid bearer token."},
     402: {"model": ErrorBody, "description": "The monthly AI quota of the team is used up."},
     403: {
@@ -64,10 +66,14 @@ async def _read_body(request: Request, limit: int) -> bytes:
         if int(declared) > limit:
             raise too_large
     body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > limit:
-            raise too_large
+    try:
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > limit:
+                raise too_large
+    except ClientDisconnect:
+        # Nobody reads this response; it keeps the log free of an error that is none.
+        raise HTTPException(400, "The request body is incomplete.") from None
     return bytes(body)
 
 

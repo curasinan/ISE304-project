@@ -8,7 +8,8 @@ The order of one question (UC-11):
 4. The team's share of the quota is held once for the whole question, else
    ``QuotaExceeded``. Nothing above this line calls a model.
 5. Up to three model calls: the model asks for tools, the tools run for the match
-   and team of the request, the model writes the answer.
+   and team of the request, the model writes the answer. A conversation that cannot
+   end in an answer from tool results ends with a fixed reply.
 6. The answer is checked: every number has to be a value of the tool results.
 
 When Claude cannot answer, the question starts again from step 5 on the local
@@ -19,7 +20,8 @@ to it.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,14 +34,30 @@ from tacticlens_ai.assistant.errors import (
     UngroundedAnswer,
 )
 from tacticlens_ai.assistant.grounding import check_grounding, presentable
-from tacticlens_ai.assistant.schemas import CANNOT_ANSWER, AssistantAnswer, AssistantEvent
+from tacticlens_ai.assistant.schemas import (
+    CANNOT_ANSWER,
+    AssistantAnswer,
+    AssistantEvent,
+    is_blank,
+)
 from tacticlens_ai.auth.base import AuthContext
-from tacticlens_ai.gateway.errors import AllModelsFailed, GatewayError, InputTooLarge
+from tacticlens_ai.gateway.errors import (
+    AllModelsFailed,
+    GatewayError,
+    InputTooLarge,
+    ProviderRejected,
+)
 from tacticlens_ai.gateway.gateway import Gateway
 from tacticlens_ai.gateway.llm import ToolCall
 from tacticlens_ai.gateway.schemas import Admission, LLMRequest, LLMResult
 from tacticlens_ai.tools.base import MetricsProvider, MetricsUnavailable
-from tacticlens_ai.tools.registry import TOOLS, ToolRun, run_tool, tool_definitions
+from tacticlens_ai.tools.registry import (
+    TOOLS,
+    ToolRun,
+    cancel_requests,
+    run_tool,
+    tool_definitions,
+)
 from tacticlens_ai.tools.schemas import Stat, ToolOutput
 from tacticlens_ai.usage.base import Purpose
 
@@ -48,6 +66,7 @@ logger = logging.getLogger("tacticlens_ai.assistant")
 _TOOL_NAMES = frozenset(tool.name for tool in TOOLS)
 # Numbers named in the request to write an answer again; more would not help the model.
 _MAX_NAMED_NUMBERS = 20
+_MAX_NAMED_LENGTH = 40  # of each of them
 
 
 @dataclass(frozen=True)
@@ -64,22 +83,18 @@ class _Trace:
     """What the log record of a question says. Never the question, an answer or tool data."""
 
     request_id: str | None = None
-    model: str | None = None
+    model: str | None = None  # the model that was called last
     fallback_used: bool = False
-    tools: list[str] = field(default_factory=list)
-    model_calls: int = 0
+    tools: list[str] = field(default_factory=list)  # every tool that ran, for any answer
+    model_calls: int = 0  # calls that were made, answered or not
     ungrounded_numbers: int = 0
 
 
-def _model_name(result: LLMResult) -> str:
-    """The provider's name of the model, without the provider: "claude-sonnet-5-6"."""
-    return result.provider_model.split("/", 1)[-1]
-
-
 def _correction(numbers: tuple[str, ...]) -> str:
+    named = ", ".join(number[:_MAX_NAMED_LENGTH] for number in numbers[:_MAX_NAMED_NUMBERS])
     return (
         "Your answer was not shown to the user, because these numbers are not values in "
-        f"the tool results: {', '.join(numbers[:_MAX_NAMED_NUMBERS])}. Write the answer "
+        f"the tool results: {named}. Write the answer "
         "again. Leave out every statement that needs one of these numbers, or say that "
         "the data for it are missing. Do not write such a number in another form either: "
         "not in words, not rounded, not as a symbol. The numbers you do write have to be "
@@ -97,7 +112,7 @@ def _sendable(calls: tuple[ToolCall, ...]) -> bool:
     for call in calls:
         try:
             arguments = json.loads(call.arguments)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
             return False
         if not isinstance(arguments, dict):
             return False
@@ -131,8 +146,9 @@ class AssistantService:
     ) -> AssistantAnswer:
         """Answer one question, or raise the reason why there is no answer.
 
-        Raises ``Forbidden``, ``InputTooLarge`` or ``QuotaExceeded`` before any model
-        is called; ``MetricsUnavailable`` when the metrics provider fails;
+        Raises ``Forbidden``, ``InputTooLarge`` (the question is too long) or
+        ``QuotaExceeded`` before any model is called; ``MetricsUnavailable`` when the
+        metrics provider fails;
         ``UngroundedAnswer`` when the model does not write an answer whose numbers
         come from the tool results; ``ProviderRejected`` or ``AllModelsFailed`` when
         no model produced an answer.
@@ -160,7 +176,7 @@ class AssistantService:
         ctx: AuthContext,
         purpose: Purpose = "assistant",
         model: str | None = None,
-    ) -> AsyncIterator[AssistantEvent]:
+    ) -> AsyncGenerator[AssistantEvent]:
         """Like ``ask``, as a sequence of events that ends with the checked answer.
 
         A caller that stops reading has to close the generator (``aclose``), so that
@@ -170,13 +186,24 @@ class AssistantService:
             text=question, match_id=match_id, team_id=team_id, ctx=ctx, purpose=purpose
         )
         trace = _Trace()
+        answered = False
         try:
-            async for event in self._answer(asked, model or self._config.model, trace):
-                if event.answer is not None:
-                    self._log(logging.INFO, event.answer.status, asked, trace)
-                yield event
+            # Closed at once when the caller stops reading, not when Python collects them.
+            async with aclosing(self._answer(asked, model or self._config.model, trace)) as steps:
+                async for event in steps:
+                    if event.answer is not None:
+                        answered = True
+                        self._log(logging.INFO, event.answer.status, asked, trace)
+                    yield event
         except (AssistantError, GatewayError, MetricsUnavailable) as error:
             self._log(logging.WARNING, error.code, asked, trace)
+            raise
+        except (asyncio.CancelledError, GeneratorExit):
+            if not answered:  # calls that were made may have been paid
+                self._log(logging.WARNING, "cancelled", asked, trace)
+            raise
+        except Exception:
+            self._log(logging.ERROR, "internal_error", asked, trace)
             raise
 
     def _log(self, level: int, status: str, asked: _Question, trace: _Trace) -> None:
@@ -212,11 +239,17 @@ class AssistantService:
             raise RoleNotAllowed
 
     async def _may_read(self, asked: _Question) -> bool:
+        requests = cancel_requests()
         try:
             async with asyncio.timeout(self._config.tool_timeout_seconds):
                 allowed = await self._provider.check_access(
                     asked.match_id, asked.team_id, asked.ctx
                 )
+        except asyncio.CancelledError:
+            if cancel_requests() > requests:
+                raise
+            logger.error("metrics provider cancelled its own work in check_access")
+            raise MetricsUnavailable("check_access") from None
         except Exception as error:
             # A provider that fails is not a provider that says no.
             logger.error("metrics provider failed in check_access (%s)", type(error).__name__)
@@ -230,9 +263,9 @@ class AssistantService:
 
     async def _answer(
         self, asked: _Question, alias: str, trace: _Trace
-    ) -> AsyncIterator[AssistantEvent]:
+    ) -> AsyncGenerator[AssistantEvent]:
         self._authorize(asked.team_id, asked.ctx)
-        if not asked.text.strip():
+        if is_blank(asked.text):
             raise ValueError("the question is empty")
         if len(asked.text) > self._config.max_question_chars:
             raise InputTooLarge(
@@ -246,49 +279,62 @@ class AssistantService:
         ) as admission:
             trace.request_id = admission.request_id
             try:
-                async for event in self._converse(asked, alias, admission, trace):
-                    yield event
-            except AllModelsFailed:
+                async with aclosing(self._converse(asked, alias, admission, trace)) as steps:
+                    async for event in steps:
+                        yield event
+                return
+            except AllModelsFailed as failed:
                 fallback = self._gateway.fallback_for(alias, asked.purpose)
                 if fallback is None:
                     raise
-                # From the start: the local model gets the question, not the conversation
-                # that the other model began, and calls the tools itself.
-                trace.fallback_used = True
-                trace.tools.clear()
-                yield AssistantEvent(type="fallback")
-                async for event in self._converse(asked, fallback, admission, trace):
-                    yield event
+                first_failures = failed.failures
+            # From the start: the local model gets the question, not the conversation
+            # that the other model began, and calls the tools itself.
+            trace.fallback_used = True
+            yield AssistantEvent(type="fallback")
+            try:
+                async with aclosing(self._converse(asked, fallback, admission, trace)) as steps:
+                    async for event in steps:
+                        yield event
+            except AllModelsFailed as failed:
+                raise AllModelsFailed(first_failures + failed.failures) from None
+            except ProviderRejected as rejected:
+                # As in the gateway: a fallback model that refuses the request is one more
+                # failed model. The cause is the first failure, and trying again can help.
+                failures = (*first_failures, (rejected.model, "bad_request"))
+                raise AllModelsFailed(failures) from None
 
     async def _converse(
         self, asked: _Question, alias: str, admission: Admission, trace: _Trace
-    ) -> AsyncIterator[AssistantEvent]:
+    ) -> AsyncGenerator[AssistantEvent]:
         """One conversation on one model: at most ``max_model_calls`` calls."""
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._config.system_prompt},
             {"role": "user", "content": asked.text},
         ]
         outputs: list[ToolOutput] = []  # of the tools that ran, in the order of the calls
+        used_tools: list[str] = []
         written_again = False
-        result: LLMResult | None = None
+        # Without the provider: "claude-sonnet-5-6".
+        model = self._gateway.provider_model(alias).split("/", 1)[-1]
 
         for call_no in range(1, self._config.max_model_calls + 1):
             last_call = call_no == self._config.max_model_calls
-            result = await self._gateway.complete(
-                LLMRequest(
-                    team_id=asked.team_id,
-                    user_id=asked.ctx.user_id,
-                    purpose=asked.purpose,
-                    model=alias,
-                    messages=list(messages),
-                    tools=tool_definitions(),
-                    # Never another model in the middle of a conversation.
-                    allow_fallback=False,
-                ),
-                admission=admission,
-            )
+            if last_call and not outputs:
+                break  # no tool would run any more, and nothing else can be shown
+            trace.model = model
             trace.model_calls += 1
-            trace.model = _model_name(result)
+            try:
+                result = await self._complete(asked, alias, messages, admission)
+            except InputTooLarge:
+                trace.model_calls -= 1  # refused by the gateway before the call
+                if call_no == 1:
+                    raise
+                # The tool results made it too long; the user has nothing to shorten.
+                logger.warning(
+                    "the conversation is too long to go on: request=%s", admission.request_id
+                )
+                break
 
             if result.tool_calls and result.finish_reason == "tool_calls":
                 if last_call or not _sendable(result.tool_calls):
@@ -300,8 +346,9 @@ class AssistantService:
                     )
                     if run.output is not None:
                         outputs.append(run.output)
-                        if run.name not in trace.tools:
-                            trace.tools.append(run.name)
+                        for names in (used_tools, trace.tools):
+                            if run.name not in names:
+                                names.append(run.name)
                     yield AssistantEvent(
                         type="tool",
                         tool=run.name if run.name in _TOOL_NAMES else "unknown",
@@ -323,8 +370,8 @@ class AssistantService:
                         answer=text,
                         status="answered" if found else "no_data",
                         used_stats=list(check.cited) or _each_once(found),
-                        used_tools=list(trace.tools),
-                        model=trace.model,
+                        used_tools=used_tools,
+                        model=model,
                         fallback_used=trace.fallback_used,
                     ),
                 )
@@ -336,7 +383,6 @@ class AssistantService:
             messages.append(result.message)
             messages.append({"role": "user", "content": _correction(check.ungrounded)})
 
-        trace.tools.clear()
         yield AssistantEvent(
             type="answer",
             answer=AssistantAnswer(
@@ -345,9 +391,30 @@ class AssistantService:
                 status="refused",
                 used_stats=[],
                 used_tools=[],
-                model=trace.model or alias,
+                model=model,
                 fallback_used=trace.fallback_used,
             ),
+        )
+
+    async def _complete(
+        self,
+        asked: _Question,
+        alias: str,
+        messages: list[dict[str, Any]],
+        admission: Admission,
+    ) -> LLMResult:
+        return await self._gateway.complete(
+            LLMRequest(
+                team_id=asked.team_id,
+                user_id=asked.ctx.user_id,
+                purpose=asked.purpose,
+                model=alias,
+                messages=list(messages),
+                tools=tool_definitions(),
+                # Never another model in the middle of a conversation.
+                allow_fallback=False,
+            ),
+            admission=admission,
         )
 
     async def _run_tools(self, calls: tuple[ToolCall, ...], asked: _Question) -> list[ToolRun]:

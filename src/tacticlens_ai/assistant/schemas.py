@@ -1,9 +1,10 @@
 """What a caller sends to the assistant and what it gets back."""
 
+import unicodedata
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
 from tacticlens_ai.tools.schemas import Stat
 
@@ -18,6 +19,17 @@ Status = Literal["answered", "no_data", "refused"]
 CANNOT_ANSWER = "I cannot answer this question from the statistics of this match."
 
 
+def is_blank(text: str) -> bool:
+    """Is there nothing to see: only spaces, line breaks, control and format characters?"""
+    return all(unicodedata.category(char) in ("Cc", "Cf", "Zs", "Zl", "Zp") for char in text)
+
+
+def _not_blank(text: str) -> str:
+    if is_blank(text):
+        raise ValueError("the question is empty")
+    return text
+
+
 class AskRequest(BaseModel):
     """Body of ``POST /assistant/ask``."""
 
@@ -26,7 +38,11 @@ class AskRequest(BaseModel):
     team_id: _Id  # the team the user asks for; it is charged for the question
     match_id: _Id
     # Its length is limited by the assistant configuration (HTTP 413), not here.
-    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    question: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1),
+        AfterValidator(_not_blank),
+    ]
 
 
 class AssistantAnswer(BaseModel):

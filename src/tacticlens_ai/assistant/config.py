@@ -22,9 +22,9 @@ class AssistantConfig(BaseModel):
     max_tool_calls_per_step: int = Field(default=8, ge=1, le=32)
     # How long the metrics provider may take for the tools of one step, and for the
     # question whether the match may be read.
-    tool_timeout_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
-    max_question_chars: int = Field(default=2000, ge=1)
-    max_body_bytes: int = Field(default=16_384, ge=1)  # of the HTTP request body
+    tool_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
+    max_question_chars: int = Field(default=2000, ge=1, le=10_000)
+    max_body_bytes: int = Field(default=16_384, ge=1, le=1_048_576)  # of the HTTP request body
     # Roles of a team membership that may ask (UC-11: coach and analyst).
     allowed_roles: tuple[_Name, ...] = Field(default=("coach", "analyst"), min_length=1)
     # The same text for every question: nothing is filled in per request.
@@ -44,6 +44,11 @@ def load_assistant_config(path: Path) -> AssistantConfig:
         raise ValueError(f"{path}: the file cannot be read ({type(error).__name__}).") from error
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise ValueError(f"{path}: not valid TOML ({error}).") from error
+    if "system_prompt" in values:
+        raise ValueError(
+            f"{path}: system_prompt is not a setting. The prompt is a file of its own, named "
+            "by system_prompt_file."
+        )
     prompt_file = values.pop("system_prompt_file", None)
     if not isinstance(prompt_file, str) or not prompt_file:
         raise ValueError(f"{path}: system_prompt_file is missing.")

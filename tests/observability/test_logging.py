@@ -71,6 +71,18 @@ def test_a_field_that_is_no_json_does_not_break_the_log() -> None:
     assert as_json(record)["path"] == "/tmp/x"  # noqa: S108
 
 
+def test_a_mark_that_litellm_puts_on_a_record_is_left_out() -> None:
+    # Importing LiteLLM adds a filter to the loggers of other libraries, uvicorn included.
+    import litellm  # noqa: F401
+
+    uvicorn = logging.getLogger("uvicorn.error")
+    record = uvicorn.makeRecord(uvicorn.name, logging.INFO, "f", 1, "m", (), None)
+    assert uvicorn.filter(record)
+    assert any(name.startswith("litellm_") for name in vars(record))
+
+    assert set(as_json(record)) == {"time", "level", "logger", "message"}
+
+
 def test_the_configuration_for_the_container_can_be_loaded() -> None:
     # The file that uvicorn gets with --log-config. Applied by its own reader, on loggers
     # that are put back afterwards.

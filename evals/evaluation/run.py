@@ -32,10 +32,11 @@ from evaluation.host import build_host
 from evaluation.stand_in import FAULTS, StandInModel
 from tacticlens_ai.assistant import AssistantConfig
 from tacticlens_ai.assistant.config import load_assistant_config
-from tacticlens_ai.gateway import GatewayConfig, ModelConfig, load_gateway_config
+from tacticlens_ai.gateway import GatewayConfig, ModelConfig, load_gateway_config, with_ollama_at
 from tacticlens_ai.gateway.cost import cost_micro_usd
 from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.gateway.llm import LLMClient
+from tacticlens_ai.observability.tracing import LangfuseTracing, build_tracing
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.usage import SqliteUsageStore
 
@@ -227,6 +228,7 @@ class _Setup:
     client: LLMClient
     usage_db: Path | None  # None: a dry run spends nothing and records nothing
     other_settings: list[str]
+    tracing: LangfuseTracing | None  # None too when the keys of Langfuse are not set
 
 
 def _set_up(options: Options) -> _Setup:
@@ -237,6 +239,8 @@ def _set_up(options: Options) -> _Setup:
     settings = _settings()
     config = load_evaluation_config(CONFIG)
     gateway_config = load_gateway_config(ROOT / settings.gateway_config)
+    if settings.ollama_url is not None:
+        gateway_config = with_ollama_at(gateway_config, settings.ollama_url)
     model = gateway_config.models[options.model]
     questions = load_questions(_dataset(options.split))
     asked = len(questions) * options.repeats
@@ -269,6 +273,7 @@ def _set_up(options: Options) -> _Setup:
         client=client,
         usage_db=ROOT / settings.usage_db if options.live else None,
         other_settings=_other_settings(settings),
+        tracing=build_tracing(settings) if options.live else None,
     )
 
 
@@ -290,6 +295,10 @@ async def run(options: Options) -> int:
         f"cost cap {format_usd(options.cap_micro_usd)} US dollars",
         flush=True,
     )
+    if setup.tracing is not None:
+        # As the service does it, but before the first question: every call is linked.
+        prompt, text = setup.assistant_config.prompt, setup.assistant_config.system_prompt
+        await asyncio.to_thread(setup.tracing.link_prompt, prompt, text)
     details = {
         "split": options.split,
         "model": options.model,
@@ -321,6 +330,7 @@ async def run(options: Options) -> int:
             cap_micro_usd=options.cap_micro_usd,
             monthly_micro_usd=int(setup.config.monthly_budget_usd * 1_000_000),
             sleep=asyncio.sleep if options.live else _no_wait,
+            observers=[] if setup.tracing is None else [setup.tracing],
         )
         write_cases(_cases(setup.questions, setup.assistant_config), folder / "cases.json")
         server = await asyncio.start_unix_server(host.handle, path=folder / "host.sock")
@@ -331,6 +341,9 @@ async def run(options: Options) -> int:
             await host.stop()
             details["spent_micro_usd"] = host.client.spent_micro_usd
             _write_json(directory / "run.json", details)
+            # Last: it can take some seconds, and a signal may end the program meanwhile.
+            if setup.tracing is not None:
+                await asyncio.to_thread(setup.tracing.close)
     if ended is not None:
         raise CannotRun(f"{ended} Its output is in {directory / 'promptfoo.log'}.")
     return _finish(directory, record=options.record)

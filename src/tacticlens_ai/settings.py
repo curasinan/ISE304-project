@@ -42,7 +42,50 @@ class Settings(BaseSettings):
         validation_alias="TACTICLENS_METRICS_PROVIDER",
     )
 
-    @field_validator("anthropic_api_key", "dev_auth_tokens", mode="before")
+    # Replaces the address of the models that run in Ollama (config/models.toml has the
+    # default): in a container, "localhost" is the container itself.
+    ollama_url: str | None = Field(
+        default=None, pattern=r"^https?://", validation_alias="TACTICLENS_OLLAMA_URL"
+    )
+
+    # Tracing with Langfuse. It is off unless both keys are set.
+    langfuse_public_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY"
+    )
+    # Keys belong to one region; the default is the region in the EU.
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com",
+        pattern=r"^https?://",
+        validation_alias="LANGFUSE_BASE_URL",
+    )
+    # The rule of Langfuse for these names. The SDK does not enforce it here.
+    langfuse_environment: str = Field(
+        default="development",
+        pattern=r"^[a-z0-9_-]+$",
+        max_length=40,
+        validation_alias="LANGFUSE_TRACING_ENVIRONMENT",
+    )
+
+    # False: traces without questions, answers, prompts and tool results.
+    trace_content: bool = Field(default=True, validation_alias="TACTICLENS_TRACE_CONTENT")
+
+    @field_validator("langfuse_environment")
+    @classmethod
+    def _not_reserved(cls, value: str) -> str:
+        if value.startswith("langfuse"):
+            raise ValueError('a name that starts with "langfuse" is reserved')
+        return value
+
+    @field_validator(
+        "anthropic_api_key",
+        "dev_auth_tokens",
+        "langfuse_public_key",
+        "langfuse_secret_key",
+        mode="before",
+    )
     @classmethod
     def _empty_means_not_set(cls, value: object) -> object:
         # A secret that is only white space is not a secret.

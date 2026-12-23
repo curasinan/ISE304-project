@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import gen_test_results
 from evaluation import promptfoo_hooks, run
@@ -24,8 +25,11 @@ from evaluation.host import Host, build_host
 from evaluation.library import TEAM
 from evaluation.run import Options, main, promptfoo_command, subprocess_environment
 from evaluation.stand_in import StandInModel
+from support.langfuse_stand_in import SECRET, PromptServer, tracing, without_network
 from tacticlens_ai.assistant.config import load_assistant_config
 from tacticlens_ai.gateway import load_gateway_config
+from tacticlens_ai.observability.prompts import publish_prompt
+from tacticlens_ai.observability.tracing import LangfuseTracing
 from tacticlens_ai.usage import SqliteUsageStore
 
 ROOT = Path(__file__).parents[2]
@@ -360,6 +364,74 @@ def test_ev07_a_live_run_is_written_to_the_usage_database_with_its_monthly_budge
     assert rows == {("evaluation", "evaluation")}
     config = load_evaluation_config(ROOT / "config/evaluation.toml")
     assert quota == int(config.monthly_budget_usd * 1_000_000)
+
+
+def test_the_local_model_is_asked_where_the_settings_say(
+    short_cut: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TACTICLENS_OLLAMA_URL", "http://ollama:11434")
+    arguments = run._parser().parse_args(["--split", "dev", "--model", "local", "--live"])
+    setup = run._set_up(run._options(arguments))
+    assert setup.gateway_config.models["local"].api_base == "http://ollama:11434"
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_only_a_live_run_is_traced(
+    live: bool, short_cut: list[Path], real_client: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", f"pk-lf-test-evaluation-{live}")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
+
+    assert main(["--split", "dev", "--repeat", "1", *(["--live"] if live else [])]) == 0
+
+    # The scripted answers of a dry run say nothing about the assistant.
+    questions = [s for s in exporter.get_finished_spans() if s.name == "assistant-question"]
+    assert len(questions) == (len(QUESTIONS["dev"]) if live else 0)
+    assert all(s.attributes["langfuse.trace.tags"] == ("evaluation",) for s in questions)
+
+
+def test_ob09_a_live_run_is_linked_to_the_prompt_in_langfuse(
+    short_cut: list[Path], real_client: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exporter, prompts = InMemorySpanExporter(), PromptServer()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter, prompts))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test-evaluation-linked")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
+    config = load_assistant_config(ROOT / "config/assistant.toml")
+    with tracing(prompts=prompts) as traces:
+        publish_prompt(traces.client, config.prompt, config.system_prompt)
+
+    assert main(["--split", "dev", "--repeat", "1", "--live"]) == 0
+
+    calls = [s for s in exporter.get_finished_spans() if s.name == "model-call"]
+    assert calls
+    assert {s.attributes.get("langfuse.observation.prompt.version") for s in calls} == {1}
+
+
+def test_ev10_the_result_of_a_live_run_is_written_before_the_traces_are_sent(
+    short_cut: list[Path], real_client: list[str], output: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Langfuse may take its time, and somebody may press Ctrl-C: the answers are paid for.
+    monkeypatch.setattr("langfuse.Langfuse", without_network())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test-evaluation-written")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
+    written: list[list[Path]] = []
+    close = LangfuseTracing.close
+
+    def note(self: LangfuseTracing) -> None:
+        written.append(list(output.glob("*/run.json")))
+        close(self)
+
+    monkeypatch.setattr(LangfuseTracing, "close", note)
+
+    assert main(["--split", "dev", "--repeat", "1", "--live"]) == 0
+
+    assert [len(files) for files in written] == [1]
 
 
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])

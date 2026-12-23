@@ -3,6 +3,9 @@
 import re
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from tacticlens_ai.gateway import Gateway, build_gateway
 from tacticlens_ai.settings import Settings
 
@@ -29,6 +32,7 @@ def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
     s = settings(ANTHROPIC_API_KEY="sk-ant-unit-test-1234", DEV_AUTH_TOKENS='{"zq-token-1": {}}')
 
     assert "sk-ant-unit-test-1234" not in repr(s)
+    assert "sk-lf-zq" not in repr(settings(LANGFUSE_SECRET_KEY="sk-lf-zq"))  # noqa: S106
     assert "zq-token-1" not in repr(s)
     assert "zq-token-1" not in s.model_dump_json()
     assert "sk-ant-unit-test-1234" not in s.model_dump_json()
@@ -49,10 +53,22 @@ NAMES = (
     "TACTICLENS_USAGE_DB",
     "TACTICLENS_ASSISTANT_CONFIG",
     "TACTICLENS_METRICS_PROVIDER",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_TRACING_ENVIRONMENT",
+    "TACTICLENS_TRACE_CONTENT",
+    "TACTICLENS_OLLAMA_URL",
 )
 
 
 def assert_defaults(s: Settings) -> None:
+    assert s.langfuse_public_key is None
+    assert s.langfuse_secret_key is None
+    assert s.langfuse_base_url == "https://cloud.langfuse.com"  # the region in the EU
+    assert s.langfuse_environment == "development"
+    assert s.trace_content is True
+    assert s.ollama_url is None
     assert s.anthropic_api_key is None
     assert s.dev_auth_tokens is None
     assert s.gateway_config == Path("config/models.toml")
@@ -129,3 +145,24 @@ def test_a_gateway_can_be_built_from_the_settings_without_a_key_or_a_network(
     gateway = build_gateway(s)
 
     assert isinstance(gateway, Gateway)
+
+
+def test_the_address_of_ollama_can_come_from_the_environment(tmp_path: Path) -> None:
+    # In a container "localhost" is the container itself.
+    s = settings(
+        TACTICLENS_GATEWAY_CONFIG=ROOT / "config" / "models.toml",
+        TACTICLENS_USAGE_DB=tmp_path / "usage.sqlite3",
+        TACTICLENS_OLLAMA_URL="http://ollama:11434",
+    )
+
+    models = build_gateway(s).config.models
+
+    assert models["local"].api_base == "http://ollama:11434"
+    # The key for Claude never goes to that address.
+    assert models["primary"].api_base == "https://api.anthropic.com"
+    assert models["cheap"].api_base == "https://api.anthropic.com"
+
+
+def test_an_address_of_ollama_that_is_no_address_stops_the_start() -> None:
+    with pytest.raises(ValidationError, match="TACTICLENS_OLLAMA_URL"):
+        settings(TACTICLENS_OLLAMA_URL="ollama:11434")

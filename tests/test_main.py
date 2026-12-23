@@ -4,6 +4,7 @@ One question goes through the whole service here, the LiteLLM adapter included;
 only the HTTP call to the model provider is replaced by LiteLLM's own mock.
 """
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,12 @@ import litellm
 import pytest
 from fastapi import FastAPI
 from litellm import ModelResponse
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from support.langfuse_stand_in import SECRET, PromptServer, without_network
+from support.waiting import until
 from tacticlens_ai.main import create_app
+from tacticlens_ai.observability.prompts import publish_prompt
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools.fake import FakeMetricsProvider
 from tacticlens_ai.usage import SqliteUsageStore
@@ -84,9 +89,10 @@ def tool_step(name: str, arguments: str) -> dict[str, Any]:
 def test_as10_the_service_starts_from_the_shipped_configuration(tmp_path: Path) -> None:
     app = create_app(settings(tmp_path))
 
-    # One endpoint. The streaming one is a decision that is still open (AS-12).
+    # No streaming endpoint: that is a decision that is still open (AS-12).
     assert {path: list(methods) for path, methods in app.openapi()["paths"].items()} == {
-        "/assistant/ask": ["post"]
+        "/assistant/ask": ["post"],
+        "/health": ["get"],
     }
     assistant = app.state.assistant
     assert assistant.config.model == "primary"
@@ -190,3 +196,103 @@ def test_as15_an_assistant_configuration_that_cannot_work_stops_the_start(tmp_pa
 
     with pytest.raises(ValueError, match=r"missing\.md"):
         create_app(settings(tmp_path, TACTICLENS_ASSISTANT_CONFIG=broken))
+
+
+# --- monitoring -------------------------------------------------------------------------
+
+
+async def test_ob01_without_langfuse_keys_the_service_answers_and_traces_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    app = create_app(settings(tmp_path))
+
+    async with app.router.lifespan_context(app):
+        response = await post(app, BODY)
+
+    assert response.status_code == 200, response.text
+    assert app.state.monitoring.tracing is None
+
+
+async def test_ob01_with_langfuse_keys_the_service_traces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exporter = InMemorySpanExporter()
+    prompts = PromptServer()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter, prompts))
+    model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    keys = {"LANGFUSE_PUBLIC_KEY": "pk-lf-test-main", "LANGFUSE_SECRET_KEY": SECRET}
+    app = create_app(settings(tmp_path, **keys))
+
+    async with app.router.lifespan_context(app):
+        response = await post(app, BODY)
+
+    assert response.status_code == 200, response.text
+    # Stopping the service has sent what was still waiting.
+    names = [span.name for span in exporter.get_finished_spans()]
+    assert sorted(names) == ["assistant-question", "model-call", "model-call"]
+    # The version in Langfuse was looked up when the service started.
+    label = f"text-{app.state.assistant.config.prompt_version}"
+    assert [r.url.params["label"] for r in prompts.requests] == [label]
+
+
+def with_langfuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompts: PromptServer, key: str
+) -> tuple[FastAPI, InMemorySpanExporter]:
+    """The service with tracing, and a model that answers one question."""
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter, prompts))
+    model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    keys = {"LANGFUSE_PUBLIC_KEY": key, "LANGFUSE_SECRET_KEY": SECRET}
+    return create_app(settings(tmp_path, **keys)), exporter
+
+
+async def test_ob09_a_prompt_that_is_published_later_is_linked_without_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tacticlens_ai.main.LINK_AGAIN_SECONDS", 0.01)
+    prompts = PromptServer()
+    app, exporter = with_langfuse(tmp_path, monkeypatch, prompts, "pk-lf-test-later")
+    config = app.state.assistant.config
+    tracing = app.state.monitoring.tracing
+
+    async with app.router.lifespan_context(app):
+        await until(lambda: len(prompts.requests) > 1)  # not there, and asked again
+        await asyncio.to_thread(publish_prompt, tracing.client, config.prompt, config.system_prompt)
+        await until(lambda: config.prompt in tracing._linked)
+        asked = len(prompts.requests)
+        assert (await post(app, BODY)).status_code == 200
+        await asyncio.sleep(0.05)
+        assert len(prompts.requests) == asked  # found: no reason to ask any more
+
+    calls = [span for span in exporter.get_finished_spans() if span.name == "model-call"]
+    assert [c.attributes["langfuse.observation.prompt.name"] for c in calls] == [
+        config.prompt.name
+    ] * 2
+
+
+async def test_ob07_the_start_and_the_answers_do_not_wait_for_langfuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompts = PromptServer()
+    prompts.answers.clear()
+    app, _ = with_langfuse(tmp_path, monkeypatch, prompts, "pk-lf-test-slow")
+
+    async with app.router.lifespan_context(app):
+        response = await post(app, BODY)
+        assert not prompts.answers.is_set()
+        prompts.answers.set()
+
+    assert response.status_code == 200, response.text

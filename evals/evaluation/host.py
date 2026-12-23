@@ -28,6 +28,7 @@ from tacticlens_ai.assistant import AssistantAnswer, AssistantConfig, AssistantS
 from tacticlens_ai.assistant.errors import AssistantError, UngroundedAnswer
 from tacticlens_ai.gateway import AllModelsFailed, Gateway, GatewayConfig, GatewayError
 from tacticlens_ai.gateway.llm import LLMClient
+from tacticlens_ai.observability.events import Observer
 from tacticlens_ai.tools.base import MetricsUnavailable
 from tacticlens_ai.usage import SqliteUsageStore
 
@@ -139,14 +140,18 @@ async def build_host(
     cap_micro_usd: int,
     monthly_micro_usd: int,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    observers: Sequence[Observer] = (),
 ) -> Host:
     metered = MeteredClient(
         client, models=gateway_config.models.values(), cap_micro_usd=cap_micro_usd
     )
     await store.set_quota(TEAM, monthly_micro_usd, updated_by="run_eval")
     service = AssistantService(
-        gateway=Gateway(config=gateway_config, client=metered, store=store, sleep=sleep),
+        gateway=Gateway(
+            config=gateway_config, client=metered, store=store, sleep=sleep, observers=observers
+        ),
         provider=sample_library(),
         config=assistant_config,
+        observers=observers,
     )
     return Host(service=service, client=metered, store=store, questions=questions, model=model)

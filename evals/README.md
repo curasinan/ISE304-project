@@ -34,7 +34,7 @@ uv run python evals/run_eval.py --split dev --model cheap --live
 |---|---|
 | `--split dev\|test` | The question set. Look only at `dev` while changing the prompt; `test` is for the result. |
 | `--model` | `cheap` (default), `primary` or `local`, from `config/models.toml`. There is no fallback to another model. |
-| `--live` | Ask the real model. Without it nothing is paid. |
+| `--live` | Ask the real model. Without it nothing is paid. With Langfuse keys in `.env` the calls are traced, tagged `evaluation`. |
 | `--max-cost-usd` | A lower cost cap for this run. It cannot be raised here. |
 | `--repeat` | Another number of repetitions. Consistency is not measured with one. |
 | `--regrade DIR` | Grade a finished run again, for example after a change of the checks. Asks no model. |
@@ -143,6 +143,10 @@ them yet. On `cheap`, all three answers to dev-09 give the right PPDA of 9.8 and
 answer to dev-02 gives the definition of PPDA the wrong way round. On `primary` they found
 no misleading statement, but one Turkish sentence that cannot be understood and a few loose
 wordings. Ten questions are too few to say how often a model is wrong.
+
+After this run, the system prompt got a rule for exactly these errors: a value is judged only
+against another value, and the direction of PPDA is written out. The prompt has not been asked
+since, so whether the rule helps is not known, and the table above is about the prompt before it.
 
 ## In GitHub Actions
 

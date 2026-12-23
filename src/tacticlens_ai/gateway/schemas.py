@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tacticlens_ai.gateway.llm import ToolCall
+from tacticlens_ai.observability.events import PromptRef
 from tacticlens_ai.usage.base import Purpose
 
 
@@ -22,6 +23,8 @@ class LLMRequest(BaseModel):
     # False: fail when the requested model fails. The assistant uses it to restart a
     # question on the local model itself instead of switching models in mid-conversation.
     allow_fallback: bool = True
+    # The system prompt among the messages, for the trace of the call (FR-38).
+    prompt: PromptRef | None = None
 
 
 @dataclass
@@ -60,6 +63,15 @@ class LLMResult:
     cost_micro_usd: int  # all attempts of this call, failed ones included
     cost_estimated: bool
     latency_ms: int  # the whole call, waits between retries included
+
+
+@dataclass(frozen=True)
+class MonthBudget:
+    """What all teams together have spent in a calendar month (UTC), and their limit."""
+
+    month: str
+    spent_micro_usd: int
+    limit_micro_usd: int
 
 
 @dataclass(frozen=True)

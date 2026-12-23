@@ -471,7 +471,7 @@ expected = "The service starts and answers requests; tracing is switched off."
 id = "OB-02"
 section = "D"
 title = "Health endpoint"
-expected = "GET /health reports the service status."
+expected = "GET /health needs no token, calls no model and says HTTP 200 when the usage store can be read and written, else HTTP 503."
 
 [[scenario]]
 id = "OB-03"
@@ -499,3 +499,27 @@ section = "D"
 title = "Continuous integration"
 expected = "GitHub Actions runs lint, tests and the image build without any API key."
 evidence = "run"
+
+[[scenario]]
+id = "OB-07"
+section = "D"
+title = "Monitoring that fails"
+expected = "An error in the metrics or in the tracing, or a tracing service that cannot be reached, changes no answer and no usage record."
+
+[[scenario]]
+id = "OB-08"
+section = "D"
+title = "What monitoring data hold"
+expected = "Metrics and traces hold no user, team or match ID; the log holds these IDs and none of the texts. Only traces hold texts, and a setting turns that off. None of them holds a secret."
+
+[[scenario]]
+id = "OB-09"
+section = "D"
+title = "Prompt versions"
+expected = "The prompt comes from the repository, its version is computed from its text, and a trace is linked to the prompt in Langfuse only when the texts are the same."
+
+[[scenario]]
+id = "OB-10"
+section = "D"
+title = "Dashboard and alerts"
+expected = "Every metric that the Grafana dashboard and the Prometheus alerts name is one that the service exports."

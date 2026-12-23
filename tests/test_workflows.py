@@ -15,7 +15,7 @@ from evaluation.run import BELOW_THRESHOLD, _parser
 
 ROOT = Path(__file__).parents[1]
 FILES = sorted((ROOT / ".github/workflows").glob("*.yml"))
-PR, NIGHTLY = "ai-eval-pr", "ai-eval-nightly"
+PR, NIGHTLY, CI = "ai-eval-pr", "ai-eval-nightly", "ai-ci"
 
 
 def load(name: str) -> dict[str, Any]:
@@ -93,3 +93,47 @@ def test_an_evaluation_never_installs_other_versions_than_the_locked_ones(name: 
     started = [line.strip() for line in lines if "uv run" in line]
     assert started
     assert all(line.startswith("uv run --locked ") for line in started)
+
+
+# --- lint, tests and image --------------------------------------------------------------
+
+
+def commands(name: str) -> list[str]:
+    jobs = load(name)["jobs"].values()
+    return [line.strip() for j in jobs for s in j["steps"] for line in s.get("run", "").split("\n")]
+
+
+def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
+    text = (ROOT / f".github/workflows/{CI}.yml").read_text("utf-8")
+    assert "secrets" not in text
+    # For the pull request, and for main after it was merged.
+    assert load(CI)["on"] == {"pull_request": "", "push": {"branches": ["main"]}}
+    for needed in (
+        "uv run --locked ruff check .",
+        "uv run --locked ruff format --check .",
+        "uv run --locked pytest",
+        "docker compose up --build --detach --wait --wait-timeout 240 ai prometheus grafana",
+        "python3 scripts/check_stack.py --without-ollama",
+    ):
+        assert needed in commands(CI), needed
+
+
+def test_a_failure_in_the_build_is_never_hidden_and_nothing_is_published() -> None:
+    text = "\n".join(commands(CI))
+    assert "||" not in text
+    assert "docker push" not in text
+    assert "--push" not in text
+    assert "continue-on-error" not in (ROOT / f".github/workflows/{CI}.yml").read_text("utf-8")
+
+
+def test_the_alerts_are_tested_with_the_prometheus_that_is_shipped() -> None:
+    (line,) = [line for line in commands(CI) if "promtool" in line]
+    assert line == (
+        "docker compose run --rm --no-deps --entrypoint promtool prometheus "
+        "test rules /etc/prometheus/alerts.test.yml"
+    )
+
+
+def test_the_tests_that_need_promptfoo_are_not_skipped_in_the_build() -> None:
+    installed = [line for line in commands(CI) if line.startswith("npm ")]
+    assert installed == [line for line in commands(PR) if line.startswith("npm ")]

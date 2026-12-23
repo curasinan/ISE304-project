@@ -20,7 +20,8 @@ to it.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
+import time
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,6 +51,12 @@ from tacticlens_ai.gateway.errors import (
 from tacticlens_ai.gateway.gateway import Gateway
 from tacticlens_ai.gateway.llm import ToolCall
 from tacticlens_ai.gateway.schemas import Admission, LLMRequest, LLMResult
+from tacticlens_ai.observability.events import (
+    Observer,
+    Observers,
+    QuestionFinished,
+    QuestionStarted,
+)
 from tacticlens_ai.tools.base import MetricsProvider, MetricsUnavailable
 from tacticlens_ai.tools.registry import (
     TOOLS,
@@ -82,6 +89,7 @@ class _Question:
 class _Trace:
     """What the log record of a question says. Never the question, an answer or tool data."""
 
+    started: float = field(default_factory=time.monotonic)
     request_id: str | None = None
     model: str | None = None  # the model that was called last
     fallback_used: bool = False
@@ -121,11 +129,17 @@ def _sendable(calls: tuple[ToolCall, ...]) -> bool:
 
 class AssistantService:
     def __init__(
-        self, *, gateway: Gateway, provider: MetricsProvider, config: AssistantConfig
+        self,
+        *,
+        gateway: Gateway,
+        provider: MetricsProvider,
+        config: AssistantConfig,
+        observers: Sequence[Observer] = (),
     ) -> None:
         self._gateway = gateway
         self._provider = provider
         self._config = config
+        self._observers = Observers(observers)
         # A model name the gateway does not know is refused when the service starts,
         # not at the first question.
         gateway.fallback_for(config.model, "assistant")
@@ -193,20 +207,44 @@ class AssistantService:
                 async for event in steps:
                     if event.answer is not None:
                         answered = True
-                        self._log(logging.INFO, event.answer.status, asked, trace)
+                        self._report(
+                            logging.INFO, event.answer.status, asked, trace, event.answer.answer
+                        )
                     yield event
         except (AssistantError, GatewayError, MetricsUnavailable) as error:
-            self._log(logging.WARNING, error.code, asked, trace)
+            self._report(logging.WARNING, error.code, asked, trace)
             raise
         except (asyncio.CancelledError, GeneratorExit):
             if not answered:  # calls that were made may have been paid
-                self._log(logging.WARNING, "cancelled", asked, trace)
+                self._report(logging.WARNING, "cancelled", asked, trace)
             raise
         except Exception:
-            self._log(logging.ERROR, "internal_error", asked, trace)
+            self._report(logging.ERROR, "internal_error", asked, trace)
             raise
 
-    def _log(self, level: int, status: str, asked: _Question, trace: _Trace) -> None:
+    def _report(
+        self,
+        level: int,
+        status: str,
+        asked: _Question,
+        trace: _Trace,
+        answer: str | None = None,
+    ) -> None:
+        """Write the outcome of a question to the log and tell the monitoring."""
+        self._observers.question_finished(
+            QuestionFinished(
+                request_id=trace.request_id,
+                purpose=asked.purpose,
+                status=status,
+                seconds=time.monotonic() - trace.started,
+                model=trace.model,
+                model_calls=trace.model_calls,
+                fallback_used=trace.fallback_used,
+                tools=tuple(trace.tools),
+                ungrounded_numbers=trace.ungrounded_numbers,
+                answer=answer,
+            )
+        )
         logger.log(
             level,
             "assistant question %s: request=%s model=%s model_calls=%d",
@@ -278,6 +316,14 @@ class AssistantService:
             team_id=asked.team_id, purpose=asked.purpose, model=alias
         ) as admission:
             trace.request_id = admission.request_id
+            self._observers.question_started(
+                QuestionStarted(
+                    request_id=admission.request_id,
+                    purpose=asked.purpose,
+                    question=asked.text,
+                    prompt=self._config.prompt,
+                )
+            )
             try:
                 async with aclosing(self._converse(asked, alias, admission, trace)) as steps:
                     async for event in steps:
@@ -413,6 +459,7 @@ class AssistantService:
                 tools=tool_definitions(),
                 # Never another model in the middle of a conversation.
                 allow_fallback=False,
+                prompt=self._config.prompt,
             ),
             admission=admission,
         )

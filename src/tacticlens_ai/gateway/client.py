@@ -37,7 +37,13 @@ class LiteLLMClient:
         # of their own, so a service that is debugged through the root logger would write
         # message text to its log, which this layer promises never to do.
         for name in _LITELLM_LOGGERS:
-            logging.getLogger(name).setLevel(logging.WARNING)
+            library = logging.getLogger(name)
+            library.setLevel(logging.WARNING)
+            # They also have a handler of their own, which writes every line a second time
+            # and not in the format of the service.
+            library.handlers.clear()
+        # Otherwise it prints a few lines about where to get help for every failed call.
+        litellm.suppress_debug_info = True
         for model in config.models.values():
             if model.free:
                 # A local model that LiteLLM does not know: without this entry LiteLLM asks

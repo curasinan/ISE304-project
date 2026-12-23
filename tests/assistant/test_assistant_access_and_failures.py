@@ -171,6 +171,34 @@ async def test_as18_a_team_without_quota_left_gets_no_model_call_and_no_tool() -
     assert nothing_was_called(rig)
 
 
+@pytest.mark.parametrize("ctx", [OUTSIDER, PLAYER])
+async def test_as18_a_user_who_may_not_ask_is_not_told_about_the_quota(ctx: AuthContext) -> None:
+    rig = make_assistant()
+    await rig.h.store.set_quota(TEAM, ONE_REQUEST - 1, updated_by="test")
+
+    with pytest.raises(Forbidden) as refused:
+        await ask(rig, ctx=ctx)
+
+    assert "quota" not in str(refused.value)
+
+
+async def test_as18_the_quota_is_held_for_the_model_that_the_caller_names() -> None:
+    held: list[int] = []
+
+    class Watching(SpyProvider):
+        async def team_metrics(self, args, ctx):
+            held.append(await in_flight(rig.h))
+            return await super().team_metrics(args, ctx)
+
+    rig = make_assistant({CHEAP: list(ANSWERS)}, provider=Watching())
+
+    await ask(rig, model="cheap", purpose="evaluation")
+
+    async with rig.h.gateway.admission(team_id=TEAM, purpose="evaluation", model="cheap"):
+        assert held == [await in_flight(rig.h)]
+    assert held != [ONE_REQUEST]  # what the configured model would need
+
+
 async def test_as18_the_library_is_checked_before_the_quota() -> None:
     rig = make_assistant(provider=SpyProvider(access=False))
     await rig.h.store.set_quota(TEAM, ONE_REQUEST - 1, updated_by="test")
@@ -373,6 +401,22 @@ async def test_as16_the_local_model_has_its_own_three_calls() -> None:
 # --- AS-17: the metrics provider fails ------------------------------------------------
 
 
+@pytest.mark.parametrize("where", ["access", "team_metrics_result"])
+async def test_as17_the_text_of_a_provider_error_is_not_logged(
+    caplog: pytest.LogCaptureFixture, where: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    failing = SpyProvider(**{where: RuntimeError("database is gone: password=hunter2")})
+
+    with pytest.raises(MetricsUnavailable) as failure:
+        await ask(make_assistant({PRIMARY: list(ANSWERS)}, provider=failing))
+
+    assert "hunter2" not in str(failure.value)
+    assert any("RuntimeError" in record.getMessage() for record in caplog.records)
+    assert "hunter2" not in caplog.text
+    assert not any("hunter2" in repr(record.__dict__) for record in caplog.records)
+
+
 async def test_as17_a_failing_tool_ends_the_question_without_an_answer() -> None:
     provider = SpyProvider(team_metrics_result=RuntimeError("database is gone"))
     rig = make_assistant({PRIMARY: list(ANSWERS)}, provider=provider)
@@ -521,8 +565,60 @@ async def test_as19_a_question_without_an_answer_is_logged_with_its_reason(
 
 
 def record_of(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
-    (record,) = [r for r in caplog.records if r.name == "tacticlens_ai.assistant"]
+    """The one record of the question; others of the same logger describe a single step."""
+    (record,) = [r for r in caplog.records if hasattr(r, "model_calls")]
     return record
+
+
+@pytest.mark.parametrize(
+    ("status", "failing"),
+    [
+        ("forbidden", {"provider": SpyProvider(access=False)}),
+        ("metrics_unavailable", {"provider": SpyProvider(access=RuntimeError("gone"))}),
+        ("input_too_large", {"config": assistant_config(max_question_chars=5)}),
+        ("provider_rejected", {"script": {PRIMARY: Fail("bad_request")}}),
+        ("all_models_failed", {"script": {PRIMARY: Fail("timeout"), LOCAL: Fail("timeout")}}),
+    ],
+)
+async def test_as19_every_failed_question_leaves_one_record(
+    caplog: pytest.LogCaptureFixture, status: str, failing: dict
+) -> None:
+    caplog.set_level(logging.INFO)
+    options = dict(failing)
+    rig = make_assistant(options.pop("script", None), **options)
+
+    with pytest.raises(Exception) as failure:  # noqa: PT011 - the kind is checked by its code
+        await ask(rig)
+
+    assert failure.value.code == status
+    assert (record_of(caplog).status, record_of(caplog).levelno) == (status, logging.WARNING)
+
+
+async def test_as19_a_question_without_quota_leaves_one_record(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant()
+    await rig.h.store.set_quota(TEAM, ONE_REQUEST - 1, updated_by="test")
+
+    with pytest.raises(QuotaExceeded):
+        await ask(rig)
+
+    assert record_of(caplog).status == "quota_exceeded"
+    assert record_of(caplog).model_calls == 0
+
+
+async def test_as19_an_answer_of_the_local_model_is_logged_as_such(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    rig = make_assistant({PRIMARY: Fail("timeout"), LOCAL: list(ANSWERS)})
+
+    await ask(rig)
+
+    record = record_of(caplog)
+    assert (record.status, record.model) == ("answered", "llama3.1:8b")
+    assert record.fallback_used is True
 
 
 async def test_as19_a_failed_question_names_the_model_that_was_called_last(

@@ -452,6 +452,27 @@ async def test_as06_the_model_can_correct_a_refused_tool_call() -> None:
     assert rig.provider.called("shots") == []
 
 
+@pytest.mark.parametrize("question", ["", "  \n", "\u200b", "\u2060 \x00"])
+async def test_as15_a_question_without_anything_to_read_calls_nothing(question: str) -> None:
+    # The endpoint refuses it with HTTP 422; this is for callers inside the project.
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says(GROUNDED)]})
+
+    with pytest.raises(ValueError, match="empty"):
+        await ask(rig, question)
+
+    assert rig.client.calls == []
+    assert rig.provider.calls == []
+
+
+async def test_as03_statistics_that_two_calls_returned_are_listed_once() -> None:
+    again = tool_call("team_metrics", '{"team": "own"}', call_id="toolu_again")
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS, again), says("A balanced match.")]})
+
+    answer = await ask(rig)
+
+    assert answer.used_stats == list(TEAM_METRICS.stats)
+
+
 # --- AS-15: limits ------------------------------------------------------------------
 
 
@@ -674,6 +695,22 @@ async def test_as12_an_event_does_not_repeat_the_name_of_a_tool_that_does_not_ex
 
     assert [(e.tool, e.found) for e in events[:-1]] == [("unknown", False), ("team_metrics", True)]
     assert events[-1].answer.used_tools == ["team_metrics"]
+
+
+async def test_as12_an_event_says_when_a_tool_has_no_data() -> None:
+    provider = SpyProvider(team_metrics_result=nothing())
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), says("There are no team metrics.")]}, provider=provider
+    )
+
+    events = [
+        event
+        async for event in rig.service.events(
+            question=QUESTION, match_id=MATCH, team_id=TEAM, ctx=COACH
+        )
+    ]
+
+    assert [(e.type, e.tool, e.found) for e in events[:-1]] == [("tool", "team_metrics", False)]
 
 
 async def test_as12_ask_returns_the_answer_of_the_last_event() -> None:

@@ -100,9 +100,10 @@ async def test_as02_a_player_is_found_however_the_name_is_typed(
 async def test_as02_turkish_letters_typed_without_their_marks_still_find_the_player(
     provider: FakeMetricsProvider,
 ) -> None:
-    output = await provider.player_summary(PlayerSummaryInput(**SCOPE, player="burak sahin"), COACH)
+    for written, name in (("burak sahin", "Burak Şahin"), ("kaan yilmaz", "Kaan Yılmaz")):
+        output = await provider.player_summary(PlayerSummaryInput(**SCOPE, player=written), COACH)
 
-    assert {stat.player for stat in output.stats} == {"Burak Şahin"}
+        assert {stat.player for stat in output.stats} == {name}
 
 
 async def test_as02_compare_teams_returns_both_teams_and_the_differences(
@@ -170,7 +171,7 @@ async def test_as02_data_that_do_not_exist_are_reported_as_missing_not_as_zeros(
     }
 
 
-@pytest.mark.parametrize("player", ["Lionel Messi", "x", "Kaan"])
+@pytest.mark.parametrize("player", ["Lionel Messi", "x", "Kaan", "em", "Emre Dem"])
 async def test_as02_an_unknown_or_ambiguous_player_is_reported_as_missing(
     provider: FakeMetricsProvider, player: str
 ) -> None:

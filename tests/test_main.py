@@ -84,7 +84,10 @@ def tool_step(name: str, arguments: str) -> dict[str, Any]:
 def test_as10_the_service_starts_from_the_shipped_configuration(tmp_path: Path) -> None:
     app = create_app(settings(tmp_path))
 
-    assert list(app.openapi()["paths"]["/assistant/ask"]) == ["post"]
+    # One endpoint. The streaming one is a decision that is still open (AS-12).
+    assert {path: list(methods) for path, methods in app.openapi()["paths"].items()} == {
+        "/assistant/ask": ["post"]
+    }
     assistant = app.state.assistant
     assert assistant.config.model == "primary"
     assert len(assistant.config.system_prompt) > 800

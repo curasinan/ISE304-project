@@ -174,6 +174,7 @@ def test_as01_a_tool_input_that_does_not_fit_its_schema_is_refused(
         {"name": "PPDA\x00"},
         {"name": "PPDA\x1b[31m"},  # a terminal escape sequence
         {"team": "Kartal\u2028SK"},  # a line separator
+        {"team": "Kartal\u2029SK"},  # a paragraph separator
         {"team": "   "},
         {"player": ""},
     ],

@@ -443,7 +443,8 @@ async def test_as14_a_declared_length_that_is_not_a_number_is_refused() -> None:
         headers={"Content-Type": "application/json", "Content-Length": "many"},
     )
 
-    assert response.status_code in (400, 413)
+    assert response.status_code == 400
+    assert error_of(response) == "bad_request"
     assert nothing_was_called(rig)
 
 
@@ -509,3 +510,4 @@ async def test_as17_a_failing_metrics_provider_is_503_and_says_nothing_about_the
     assert error_of(response) == "metrics_unavailable"
     assert "zq-database-password" not in response.text
     assert "RuntimeError" not in response.text
+    assert "team_metrics" not in response.text

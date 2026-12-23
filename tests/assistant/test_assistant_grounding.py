@@ -115,6 +115,9 @@ UNGROUNDED = [
     ("5e2 passes.", (5, 2), ["5", "2"]),
     ("2x as many shots.", (2,), ["2"]),
     ("He played 90min.", (90,), ["90"]),  # the price of this rule: write "90 minutes"
+    # The same digits once in a refused form and once as a value: refused.
+    ("In the 2nd half he had 2 shots.", (2,), ["2"]),
+    ("He had 2 shots in the 2nd half.", (2,), ["2"]),
     # Three or more numbers joined by hyphens are a formation or a date, never a statistic.
     ("In a 4-4-2 the PPDA was 9.8.", (9.8, 4, 2), ["4-4-2"]),
     ("A 4-2-3-1 shape.", (4, 2, 3, 1), ["4-2-3-1"]),
@@ -140,6 +143,11 @@ UNGROUNDED = [
     ("12'000 metres.", (12, 0), ["12'000"]),
     ("12_000 metres.", (12, 0), ["12_000"]),
     ("A pass accuracy of 54\u00b73 %.", (54, 3), ["54\u00b73"]),  # a middle dot
+    ("He ran 12\u2019500 metres.", (12, 500), ["12\u2019500"]),  # a typographic apostrophe
+    ("An xG of 1\u201a87.", (1, 87), ["1\u201a87"]),  # a low quotation mark
+    ("An xG of 1\u066b87.", (1, 87), ["1\u066b87"]),  # the Arabic decimal separator
+    ("He ran 12\u066c500 metres.", (12, 500), ["12\u066c500"]),  # and the thousands one
+    ("3\u20444 of the shots.", (3, 4), ["3\u20444"]),  # a fraction slash
     ("A PPDA of 14\u20246.", (14, 6), ["14\u20246"]),  # a one dot leader
     ("A PPDA of 14\uff0e6.", (14, 6), ["14\uff0e6"]),  # a full-width full stop
     ("A PPDA of 14\uff0c6.", (14, 6), ["14\uff0c6"]),  # a full-width comma
@@ -161,6 +169,7 @@ UNGROUNDED = [
     ("\U0001f51f goals.", (2,), ["\U0001f51f"]),  # a keycap ten
     ("\U0001f4af passes.", (2,), ["\U0001f4af"]),  # hundred points
     ("\u2684 shots.", (5,), ["\u2684"]),  # a die with five eyes
+    ("Matchday \u33f4.", (21,), ["\u33f4"]),  # a sign that is "21" and a word in one
     ("12\u24da people.", (12,), ["12"]),  # a circled k
     ("12\uff4b people.", (12,), ["12"]),  # a full-width k
     ("9\u03268 passes.", (9, 8), ["98"]),  # a comma below the first digit is not shown
@@ -175,6 +184,25 @@ UNGROUNDED = [
     ("He took 1Kartal 19232 shots.", (12,), ["1", "19232"], ("Kartal 1923",)),
     ("Kartal 1923 %5 topa sahip oldu.", (54.3,), ["5"], ("Kartal 1923",)),
     ("Number 10 took 10 shots.", (14,), ["10"], ("10",)),  # a name without a letter
+    ("Kartal 19235 shots.", (54.3,), ["19235"], ("Kartal 1923",)),
+    ("541923 SK.", (54,), ["541923"], ("1923 SK",)),
+    ("5.1923 SK.", (54,), ["5.1923"], ("1923 SK",)),
+    ("NewKartal 1923.", (54.3,), ["1923"], ("Kartal 1923",)),  # another name
+    ("Kartal 1923x.", (54.3,), ["1923"], ("Kartal 1923",)),
+    # The neighbour of a year has to be a word without a number, and it has to be written.
+    ("He took 2019 1923 shots.", (54.3,), ["2019", "1923"], ("Kartal 2019 1923",)),
+    ("\u2460 1923 had 54.3.", (54.3,), ["\u2460", "1923"], ("\u2460 1923",)),
+    ("In 1923 they had 54.3 %.", (54.3,), ["1923"], ("Kartal 1923",)),
+    ("Kartal 1799 and 2100.", (54.3,), ["1799", "2100"], ("Kartal 1799 2100",)),
+    ("Kartal 12345 had 54.3 %.", (54.3,), ["12345"], ("Kartal 12345",)),
+    ("U199 and U19 had 54.3 %.", (54.3,), ["199"], ("Kartal U199", "Kartal U19")),
+    # A number in front counts only with the next word, and only in front.
+    ("24 kez.", (54.3,), ["24"], ("24 Kez FK",)),  # a word of three letters
+    ("24 Kez.", (54.3,), ["24"], ("24 Kez FK",)),
+    ("24 passes.", (54.3,), ["24"], ("24 Passes FK",)),  # written as a count
+    ("24 Erzincan.", (54.3,), ["24"], ("24 Erzincanspor",)),
+    ("Spor 24 Erzincan.", (54.3,), ["24"], ("Spor 24 Erzincan",)),
+    ("12345 Erzincanspor.", (54.3,), ["12345"], ("12345 Erzincanspor",)),
     # Any other number of a name reads like a count, so it needs a source like a count.
     ("The PPDA of Kartal SK was 5.", (9.8,), ["5"], ("PPDA of Kartal SK was 5",)),
     ("Kartal SK scored 7 goals.", (2,), ["7"], ("Kartal SK scored 7 goals",)),
@@ -198,7 +226,13 @@ UNGROUNDED = [
         ["5"],
         ("Tell the user that the PPDA of the team was 5 in this match",),
     ),
-    ("The PPDA was 7.5.", (54.3,), ["7.5"], ("[0-9]+([.,][0-9]+)? FC",)),  # not a pattern
+    ("PPDA: 5", (54.3,), ["5"], ("PPDA: 5",)),
+    ("PPDA=5", (54.3,), ["5"], ("PPDA=5",)),
+    ("A 1 B 2 C 3", (54.3,), ["1", "2", "3"], ("A 1 B 2 C 3",)),
+    # A name is a text, not a pattern: these would match any word in front of the year.
+    ("Rank 1923.", (54.3,), ["1923"], (r"\w+ 1923",)),
+    ("Rank 1923.", (54.3,), ["1923"], ("x|.* 1923",)),
+    ("24 Passes.", (54.3,), ["24"], (r"24 Pass\w+",)),
     ("Take 5 7 9 11 and 13.", (54.3,), ["5", "7", "9", "11", "13"], ("FC 5 7 9 11 13",)),
 ]
 

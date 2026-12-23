@@ -6,6 +6,7 @@ configuration value, ``TACTICLENS_METRICS_PROVIDER=module:Class``.
 """
 
 import importlib
+import inspect
 from typing import Protocol, runtime_checkable
 
 from tacticlens_ai.auth.base import AuthContext
@@ -21,7 +22,14 @@ from tacticlens_ai.tools.schemas import (
 )
 
 _SETTING = "TACTICLENS_METRICS_PROVIDER"
-_METHODS = ("check_access", "team_metrics", "shots", "player_summary", "compare_teams")
+# Each method with the names of the arguments it is called with, by position.
+_METHODS = {
+    "check_access": ("match_id", "team_id", "ctx"),
+    "team_metrics": ("args", "ctx"),
+    "shots": ("args", "ctx"),
+    "player_summary": ("args", "ctx"),
+    "compare_teams": ("args", "ctx"),
+}
 
 
 class MetricsUnavailable(Exception):
@@ -75,7 +83,18 @@ def load_metrics_provider(spec: str) -> MetricsProvider:
             f"{_SETTING}: {class_name!r} cannot be created without arguments "
             f"({type(error).__name__})."
         ) from error
-    for method in _METHODS:
-        if not callable(getattr(provider, method, None)):
-            raise ValueError(f"{_SETTING}: {class_name!r} has no method {method}.")
+    # What would otherwise fail at the first question of a user fails when the service starts.
+    for name, arguments in _METHODS.items():
+        method = getattr(provider, name, None)
+        if not callable(method):
+            raise ValueError(f"{_SETTING}: {class_name!r} has no method {name}.")
+        if not inspect.iscoroutinefunction(method):
+            raise ValueError(f"{_SETTING}: {name} of {class_name!r} has to be an async method.")
+        try:
+            inspect.signature(method).bind(*arguments)
+        except TypeError:
+            raise ValueError(
+                f"{_SETTING}: {name} of {class_name!r} does not take the arguments "
+                f"({', '.join(arguments)})."
+            ) from None
     return provider

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from support.metrics import COACH, MATCH, SHOTS, TEAM, SpyProvider, data, stat
+from support.metrics import COACH, MATCH, SHOTS, TEAM, Slow, SpyProvider, data, stat
 from tacticlens_ai.gateway.llm import ToolCall
 from tacticlens_ai.tools import MetricsUnavailable
 from tacticlens_ai.tools.registry import run_tool, tool_definitions
@@ -297,18 +297,33 @@ async def test_as08_a_field_that_is_not_in_the_schema_does_not_reach_the_model()
     assert result.output == data(GOOD)
 
 
-async def test_as17_a_decimal_from_a_database_is_no_statistic_value() -> None:
-    # The schema refuses it when the object is built; an unchecked copy must not pass either.
+async def test_as02_a_decimal_from_a_database_arrives_as_a_plain_number() -> None:
+    # The schema turns it into a float when the object is built; an unchecked copy that
+    # still holds it could not be written as JSON.
     unchecked = data(GOOD.model_copy(update={"value": Decimal("9.8")}))
 
-    with pytest.raises(MetricsUnavailable):
-        await run(SpyProvider(shots_result=unchecked), call("shots", '{"team": "own"}'))
+    result = await run(SpyProvider(shots_result=unchecked), call("shots", '{"team": "own"}'))
+
+    assert json.loads(result.content)["stats"][0]["value"] == 9.8
+    assert type(result.output.stats[0].value) is float
 
 
 async def test_as17_a_cancelled_tool_call_stays_cancelled() -> None:
-    provider = SpyProvider(shots_result=asyncio.CancelledError())
+    provider = SpyProvider(shots_result=Slow(5.0))
+    task = asyncio.create_task(run(provider, call("shots", '{"team": "own"}')))
+    await provider.waiting.wait()
+
+    task.cancel()
 
     with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_as17_a_provider_that_cancels_its_own_work_has_failed() -> None:
+    # Nobody cancelled the question; the user gets an error, not a dropped connection.
+    provider = SpyProvider(shots_result=asyncio.CancelledError())
+
+    with pytest.raises(MetricsUnavailable):
         await run(provider, call("shots", '{"team": "own"}'))
 
 

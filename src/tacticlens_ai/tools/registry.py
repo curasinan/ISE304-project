@@ -6,6 +6,7 @@ model cannot read another match or another team's library, whatever a prompt or
 a tool result tells it.
 """
 
+import asyncio
 import copy
 import json
 import logging
@@ -21,6 +22,7 @@ from tacticlens_ai.tools.schemas import (
     CompareTeamsInput,
     PlayerSummaryInput,
     ShotsInput,
+    Stat,
     TeamMetricsInput,
     ToolInput,
     ToolOutput,
@@ -161,6 +163,35 @@ def _problems(error: ValidationError, tool: Tool) -> str:
     return f"The arguments do not fit the tool ({'; '.join(problems)}). Its fields: {fields}."
 
 
+def cancel_requests() -> int:
+    """How often the running task was asked to stop.
+
+    A ``CancelledError`` that arrives while this number stays the same comes from the
+    work the task waited for, not from the caller. Compared with its value before the
+    work, not with zero: after a failed ``TaskGroup``, Python 3.12 does not count back.
+    """
+    task = asyncio.current_task()
+    return task.cancelling() if task is not None else 0
+
+
+def _checked(output: ToolOutput) -> ToolOutput:
+    """The output, built again from its fields.
+
+    Pydantic checks an object when it is created. A copy with changed fields
+    (``model_copy``), an object made with ``model_construct`` or a subclass with more
+    fields has not passed that check. Only what passes it here reaches the model.
+    """
+    return ToolOutput.model_validate(
+        {
+            "found": output.found,
+            "reason": output.reason,
+            "stats": [
+                {name: getattr(stat, name) for name in Stat.model_fields} for stat in output.stats
+            ],
+        }
+    )
+
+
 async def run_tool(
     provider: MetricsProvider,
     call: ToolCall,
@@ -185,7 +216,7 @@ async def run_tool(
     text = call.arguments.strip()
     try:
         raw = json.loads(text) if text else {}
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
         return refused("The arguments are not valid JSON. Send one JSON object.")
     if not isinstance(raw, dict):
         return refused("The arguments have to be one JSON object.")
@@ -200,8 +231,14 @@ async def run_tool(
     except ValidationError as error:
         return refused(_problems(error, tool))
 
+    requests = cancel_requests()
     try:
         output = await getattr(provider, tool.name)(args, ctx)
+    except asyncio.CancelledError:
+        if cancel_requests() > requests:
+            raise
+        logger.error("metrics provider cancelled its own work in %s", tool.name)
+        raise MetricsUnavailable(tool.name) from None
     except Exception as error:
         # Only the kind of error: its text can carry details of the backend.
         logger.error("metrics provider failed in %s (%s)", tool.name, type(error).__name__)
@@ -209,6 +246,15 @@ async def run_tool(
     if not isinstance(output, ToolOutput):
         logger.error("metrics provider returned no tool output in %s", tool.name)
         raise MetricsUnavailable(tool.name)
+    try:
+        output = _checked(output)
+    except Exception as error:
+        logger.error(
+            "metrics provider returned an output that does not fit the schema in %s (%s)",
+            tool.name,
+            type(error).__name__,
+        )
+        raise MetricsUnavailable(tool.name) from None
     if any(stat.match_id != match_id for stat in output.stats):
         logger.error("metrics provider returned another match in %s", tool.name)
         raise MetricsUnavailable(tool.name)

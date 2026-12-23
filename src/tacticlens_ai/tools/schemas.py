@@ -22,10 +22,15 @@ from pydantic import (
 # library holds the match, "opponent" is the other one.
 Side = Literal["own", "opponent"]
 
+# No statistic of a match is anywhere near this; a value beyond it is a fault of its source.
+MAX_VALUE = 10**12
+MAX_STATS = 100
+
 # A count is an int and stays one (12 shots, never 12.0). Other values are floats in the
 # rounding the user is to see. No text, no true/false, no infinity.
 StatValue = (
-    Annotated[int, Field(strict=True)] | Annotated[float, Field(strict=True, allow_inf_nan=False)]
+    Annotated[int, Field(strict=True, ge=-MAX_VALUE, le=MAX_VALUE)]
+    | Annotated[float, Field(strict=True, allow_inf_nan=False, ge=-MAX_VALUE, le=MAX_VALUE)]
 )
 
 
@@ -72,7 +77,7 @@ class ToolOutput(BaseModel):
 
     found: StrictBool
     reason: _line(300, min_length=0) | None = None
-    stats: tuple[Stat, ...] = ()
+    stats: tuple[Stat, ...] = Field(default=(), max_length=MAX_STATS)
 
     @model_validator(mode="after")
     def _data_or_reason(self) -> Self:

@@ -9,12 +9,12 @@ proposal, and not a requirement, are marked *(proposal)*.
 interfaces of sections 1 to 5 exist in `src/tacticlens_ai/` (`auth`, `usage`,
 `tools`, `gateway`, `assistant`, `api`), with the stand-ins named there, and are
 covered by unit tests that run without a network and without an API key. One
-real question has been answered by Claude (`docs/runs/e2e-01.json`; the gateway
-has changed since, so scenario E2E-01 counts as not run until it is repeated).
-The evaluation (section C) exists; both Claude models have answered its
-development set once (`evals/README.md`), the test set has not been asked yet.
-Monitoring and the containers (section D) exist as files and are unit-tested; what
-has not run yet is in the status table in `README.md`. Version 0.8 adds
+real question has been answered by Claude (`docs/runs/e2e-01.json`), and with
+Claude out of reach by the local model (`docs/runs/e2e-02.json`).
+The evaluation (section C) exists; the primary model has passed both of its
+question sets (`evals/README.md`).
+The containers (section D) have been started on one computer; what has not run
+yet is in the status table in `README.md`. Version 0.8 adds
 `GET /health` and `GET /metrics` (section 5), what the monitoring holds, and what
 the compose file starts (section 8). Version 0.7 added the reserved IDs of the evaluation and the
 division of the monthly budget (section 2), and what a pull request from a fork

@@ -1,0 +1,15 @@
+{
+  "title": "Used-up quota on the application",
+  "recorded_at": "2026-12-23T20:19:50+03:00",
+  "commit": "3569dfe",
+  "command": "one POST /assistant/ask to the application with a team quota below one question; a local server stood in for the provider (a script outside the repository)",
+  "inputs": {
+    "config/models.toml": "c678cfc8e40f32d12204b450db85740091772c40856f325d5eac45add3932d12"
+  },
+  "scenarios": {
+    "E2E-03": {
+      "status": "PASS",
+      "actual": "HTTP 402 quota_exceeded; the server that stood in for the provider received no request, and no usage record was written"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "title": "One question to the real primary model",
+  "recorded_at": "2026-12-23T20:19:50+03:00",
+  "commit": "3569dfe",
+  "command": "one POST /assistant/ask to the application, with the real API key (a script outside the repository)",
+  "inputs": {
+    "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
+    "config/models.toml": "c678cfc8e40f32d12204b450db85740091772c40856f325d5eac45add3932d12",
+    "config/prompts/assistant_system.md": "0ca10e0d713e66a4c54ac103dc2ac00f545e3e1e4c98fb4e5b34c8e0e662bd98",
+    "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
+    "src/tacticlens_ai/assistant/service.py": "8f626b7368de8d5416e8fccf92f6c9800c9726f05fa4a545f719762aae54f5a6",
+    "src/tacticlens_ai/tools/fixtures/matches.json": "e2c69c47b42857e82af110114d855a394c32e5af73e6e0ad9a7e3b3eb9bf5d45",
+    "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7"
+  },
+  "scenarios": {
+    "E2E-01": {
+      "status": "PASS",
+      "actual": "HTTP 200 from claude-sonnet-5-6 after 4.91 s, two model calls and one tool; all 20 numbers of the answer checked against the match data, value and team right; usage records with 5661 input and 382 output tokens, 0.015142 US dollars"
+    }
+  }
+}

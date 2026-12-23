@@ -52,8 +52,8 @@ class QuotaExceeded(GatewayError):
         remaining_micro_usd: int,
     ) -> None:
         left = (
-            f"{format_usd(remaining_micro_usd)} of {format_usd(limit_micro_usd)} US dollars are "
-            f"left for {month} (UTC), and that does not cover another request"
+            f"the rest for {month} (UTC), {format_usd(remaining_micro_usd)} of "
+            f"{format_usd(limit_micro_usd)} US dollars, does not cover another request"
         )
         if scope == "team":
             message = (

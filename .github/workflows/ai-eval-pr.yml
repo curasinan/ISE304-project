@@ -1,0 +1,63 @@
+# Evaluation of the analyst assistant on every pull request, with the lowest-cost model
+# (FR-39). The job fails when a share is below its threshold and when there is no result:
+# a pull request from a fork gets no secrets, so its job fails and says so. A maintainer
+# then runs the evaluation for it from a branch of this repository.
+#
+# There is no path filter: GitHub counts a skipped required check as passed.
+# Cost: at most 0.04 US dollars for each question set (config/evaluation.toml).
+name: AI evaluation (pull request)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push replaces the run of the one before.
+concurrency:
+  group: ai-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    name: Evaluate the assistant (cheap model)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Install the project
+        run: uv sync --locked
+      - name: Install promptfoo
+        working-directory: evals
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Wrong answers have to fail the gate (free, scripted answers)
+        run: |
+          code=0
+          uv run python evals/run_eval.py --split test --fault wrong-answer || code=$?
+          test "$code" -eq 1
+
+      - name: Development set
+        if: ${{ !cancelled() }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run python evals/run_eval.py --split dev --model cheap --live
+      - name: Test set
+        if: ${{ !cancelled() }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run python evals/run_eval.py --split test --model cheap --live
+
+      - name: Keep the answers and the reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluation
+          path: evals/output/
+          retention-days: 30

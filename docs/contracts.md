@@ -629,8 +629,8 @@ is unreachable" and names no exception)*:
 | A streamed answer breaks after its first piece of text | No | No: the stream ends with an `error` event |
 | The caller goes away (cancelled request, closed stream) | No | No; the attempt is recorded as `interrupted` |
 
-Two rows differ from the table the owner decided on 2026-12-22 and need the
-owner's confirmation. That table listed HTTP 404 with 400 and 422. The review
+Two rows differ from the table the owner decided on 2026-12-22. The owner
+approved section A together with the 404 change on 2026-12-23. The first table listed HTTP 404 with 400 and 422. The review
 showed what that meant in practice: with Claude down and the Ollama model not
 pulled, the caller was told that its request had been rejected (HTTP 502), and
 a retired Claude model ID stopped every request although the local model could

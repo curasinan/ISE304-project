@@ -7,10 +7,20 @@
     "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
     "config/models.toml": "c678cfc8e40f32d12204b450db85740091772c40856f325d5eac45add3932d12",
     "config/prompts/assistant_system.md": "0ca10e0d713e66a4c54ac103dc2ac00f545e3e1e4c98fb4e5b34c8e0e662bd98",
+    "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
     "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
     "src/tacticlens_ai/assistant/service.py": "8f626b7368de8d5416e8fccf92f6c9800c9726f05fa4a545f719762aae54f5a6",
+    "src/tacticlens_ai/gateway/client.py": "1b8e9bcf45f35bb56daab817464292f13ade10bc3c121ce440dc876dcd8406d2",
+    "src/tacticlens_ai/gateway/config.py": "af89ef780f137ed604f80405a3af8de9073a63660eb5f00d4b12b4a6dd784ef1",
+    "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
+    "src/tacticlens_ai/gateway/gateway.py": "670b35a946ece234447c323bab79f5ffc1c8c53a60c6f2df8139188c88cc12cb",
+    "src/tacticlens_ai/gateway/llm.py": "02ad9f4ea732f18f6ba74d9bf38ae80b28ff0829341171230e79963dcf665824",
+    "src/tacticlens_ai/tools/base.py": "c0b53412196f6b73ea3212f531b0ad9192f5900daf530f1377d441a3cd638b16",
+    "src/tacticlens_ai/tools/fake.py": "3d07031f5b3bb31d9fe1727914fb56f02532bbddf9e27539f3698d1cd477fcc6",
     "src/tacticlens_ai/tools/fixtures/matches.json": "e2c69c47b42857e82af110114d855a394c32e5af73e6e0ad9a7e3b3eb9bf5d45",
-    "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7"
+    "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7",
+    "src/tacticlens_ai/tools/schemas.py": "a947a8a910a22f6b0babbcdeef1b1dcb015566a0bb39e10a7d873d1a6981ab5e",
+    "src/tacticlens_ai/usage/sqlite.py": "34870e50bb13f48f719abcb6cb6a8cf50d5ade12794cd68792e8d152dd2b4f73"
   },
   "scenarios": {
     "E2E-01": {

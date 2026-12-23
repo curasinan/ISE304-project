@@ -213,3 +213,34 @@ def test_tr18_a_record_that_cannot_be_trusted_stops_the_generator(
 def test_tr18_the_catalog_knows_one_kind_of_evidence(tmp_path: Path, value: str) -> None:
     catalog = RUN_CATALOG.replace('evidence = "run"', f"evidence = {value}")
     assert generate(tmp_path, catalog=catalog).exit_code == 2
+
+
+SOURCE = "src/tacticlens_ai"
+ON_THE_WAY = {  # the code that a question passes before a model is asked, or refused
+    f"{SOURCE}/api/assistant.py",
+    f"{SOURCE}/assistant/service.py",
+    f"{SOURCE}/gateway/config.py",
+    f"{SOURCE}/gateway/cost.py",
+    f"{SOURCE}/gateway/gateway.py",
+    f"{SOURCE}/usage/sqlite.py",
+    "config/models.toml",
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "needed"),
+    [
+        (
+            "e2e-01",
+            ON_THE_WAY
+            | {f"{SOURCE}/gateway/{file}.py" for file in ("client", "llm")}
+            | {f"{SOURCE}/tools/{file}.py" for file in ("base", "fake", "registry", "schemas")},
+        ),
+        ("e2e-03", ON_THE_WAY | {f"{SOURCE}/gateway/errors.py", f"{SOURCE}/api/errors.py"}),
+    ],
+)
+def test_a_record_of_this_project_names_the_code_it_went_through(
+    name: str, needed: set[str]
+) -> None:
+    data = json.loads((ROOT / f"docs/runs/{name}.json").read_text("utf-8"))
+    assert set(data["inputs"]) >= needed

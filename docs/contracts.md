@@ -157,6 +157,7 @@ class UsageStore(Protocol):
     ) -> QuotaDecision: ...
     async def release(self, reservation_id: str) -> None: ...
     async def reserved(self, team_id: str, month: str, *, now: datetime) -> int: ...
+    async def check(self) -> None: ...  # raises unless the store can be written now
 ```
 
 The authoritative definition is `src/tacticlens_ai/usage/base.py`.
@@ -169,6 +170,9 @@ The authoritative definition is `src/tacticlens_ai/usage/base.py`.
   refuses everything else with `ValueError` (a negative amount, a fraction,
   infinity, `True`) and keeps the old limit (UC-14 E1). `updated_by` is the user
   ID of the administrator who made the change.
+- `check` is behind `GET /health` (section 5) and is asked several times a minute. It
+  has to try a write and to answer quickly: on a full disk everything can still be
+  read, and every question fails because `reserve` cannot write.
 - The default quota of a team and a system-wide monthly cap are configuration
   values of the gateway. The cap protects the limit of 100 US dollars per month
   for the whole system, evaluation runs included (NFR-14).
@@ -867,8 +871,9 @@ word by word. If the endpoint is added, the event names are written here first.
 Two endpoints for the operation of the service. They ask for no token, call no
 model and are not for the browser.
 
-- `GET /health`: HTTP 200 when the usage records can be read, else HTTP 503.
-  Without them no quota can be checked, so every question would fail. The body is
+- `GET /health`: HTTP 200 when the usage records can be read and written, else
+  HTTP 503. Without them no part of a quota can be held, so every question would
+  fail. The body is
   `{"status": "ok", "version": "0.1.0", "checks": {"usage_store": "ok"}, "tracing": "off"}`;
   `status` is `ok` or `unavailable`. It does not ask Claude or Ollama: a check
   must not cost money, and a provider that fails is in the metrics.

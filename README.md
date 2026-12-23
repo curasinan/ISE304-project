@@ -130,15 +130,17 @@ How a question is answered:
 3. The answer is checked in code: every number in it has to be a value of the
    tool results of this answer. An answer with any other number is not
    returned; the model is asked once to write it again, and after that the
-   request ends with HTTP 502. An answer that was written without a tool result
+   request ends with HTTP 502. Digits of a team or player name are let through
+   in a few forms only ("Kartal 1923", "U19"). An answer that was written
+   without a tool result
    is replaced by a fixed "cannot answer" text.
 4. When Claude cannot answer, the question starts again on the local model and
    the answer is marked with `fallback_used`.
 
 The rule of the number check, its known limits, the answer schema and the error
 codes are in [docs/contracts.md](docs/contracts.md), sections 3 and 5. The
-limits of one question (three model calls per model, eight tool calls per step,
-ten seconds for the tools) and the system prompt are in `config/assistant.toml`
+limits of one question (three model calls per model, each repeated up to twice
+after a server error, eight tool calls per step, ten seconds for the tools) and the system prompt are in `config/assistant.toml`
 and `config/prompts/assistant_system.md`.
 
 ## Test report

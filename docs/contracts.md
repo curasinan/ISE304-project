@@ -76,8 +76,7 @@ so that code handling one request cannot alter what a later request sees.
 How the AI layer uses it:
 
 - No token or `InvalidCredentials`: the request ends with HTTP 401 and no model
-  is called. One known exception concerns the status code only, see "Known
-  limit" in section 5.
+  is called.
 - The request names the team it acts for. If the user is not a member of that
   team, the request ends with HTTP 403 and no model is called (team isolation,
   FR-04, NFR-02).
@@ -346,7 +345,7 @@ class MetricsProvider(Protocol):
 |---|---|---|
 | `team_metrics` | `team`: `"own"` or `"opponent"` | `possession`, `passing_accuracy`, `ppda`, `field_tilt` |
 | `shots` | `team`: `"own"` or `"opponent"` | `shots`, `shots_on_target`, `goals`, `xg` |
-| `player_summary` | `player`: a name or a part of one, 1 to 80 characters | `minutes`, `passes`, `progressive_passes`, `shots`, `goals`, `xg` (FR-12) |
+| `player_summary` | `player`: the full name, or the first name or the surname alone; 1 to 80 characters | `minutes`, `passes`, `progressive_passes`, `shots`, `goals`, `xg` (FR-12) |
 | `compare_teams` | none | every statistic of the first two tools for both teams, and `<id>_diff` for each |
 
 **What the model can and cannot say in a tool call.** Every input schema has
@@ -357,10 +356,11 @@ them is not run. The model therefore cannot name a match or a team at all; it
 only chooses `"own"` (the team of `team_id`: we, us, our team) or `"opponent"`
 (the other team of the match), or names a player. This replaces the earlier
 proposal ("the model names a match and the code refuses any other"), and it is
-the proposed answer to open question 4 below. A call of an unknown tool, with
-arguments that are not a JSON object, or with arguments that do not fit the
-schema is not run either; the model gets an error result that repeats nothing
-it sent.
+the proposed answer to open question 4 below. A call of an unknown tool, or with
+arguments that do not fit the schema, is not run either; the model gets an error
+result that repeats nothing it sent, and can correct itself. A call whose
+arguments are not a JSON object at all cannot be sent back to the provider; it
+ends the question with the status `refused` (section 5).
 
 Every output has the same envelope:
 
@@ -368,7 +368,7 @@ Every output has the same envelope:
 class Stat(BaseModel):
     id: str  # stable identifier, e.g. "ppda"; at most 64 characters
     name: str  # display name, e.g. "PPDA"; at most 200 characters
-    value: int | float  # no text, no true/false, no NaN or infinity
+    value: int | float  # between -10**12 and 10**12; no text, no true/false, no NaN
     unit: str = ""  # "%", or empty; at most 16 characters
     match_id: str  # has to be the match of the call
     team: str | None = None  # display name, at most 80 characters
@@ -378,16 +378,20 @@ class Stat(BaseModel):
 class ToolOutput(BaseModel):
     found: bool
     reason: str | None = None  # when found is False; at most 300 characters
-    stats: tuple[Stat, ...] = ()
+    stats: tuple[Stat, ...] = ()  # at most 100
 ```
 
 `found = True` needs at least one statistic and has no reason; `found = False`
 needs a reason and has no statistics. Every text field is a single line:
 control characters and line breaks are refused. The texts reach the model, so
-they are kept short.
+they are kept short. The assistant builds every output again from its fields, so
+an object that was made without validation (`model_copy`, `model_construct`) is
+checked too, and a field that is not in the schema does not reach the model.
 
 Rules that every implementation has to follow:
 
+- Every method is an `async def` method and takes its arguments by position, as
+  shown above. Both are checked when the service starts.
 - Every tool call carries the caller (`ctx`), because UC-11 step 3 says that
   the tools run with the permissions of the user. The provider must not return
   data that this user may not see (FR-04, NFR-02).
@@ -396,12 +400,13 @@ Rules that every implementation has to follow:
   calls it before any model call. `False` is the answer for a match of another
   team and for a match that does not exist; the assistant answers both with the
   same HTTP 403.
-- A provider that fails is not a provider without data. An exception, a result
-  that is not the agreed output type, a statistic of another match than the one
-  asked for, an answer of `check_access` that is not a boolean, and no answer
-  within the time limit (10 seconds for the tools of one step, configurable)
-  all end the request with HTTP 503 `metrics_unavailable`. They are never
-  turned into "no data", and the model is not asked again.
+- A provider that fails is not a provider without data. An exception, a
+  `CancelledError` that did not come from the request itself, a result that is
+  not the agreed output type or does not fit the schema, a statistic of another
+  match than the one asked for, an answer of `check_access` that is not a
+  boolean, and no answer within the time limit (10 seconds for the tools of one
+  step, configurable) all end the request with HTTP 503 `metrics_unavailable`.
+  They are never turned into "no data", and the model is not asked again.
 - A count is an `int` and stays one (12 shots, not 12.0). Other values are
   returned in the unit and rounding the user will see (54.3 for 54.3 %, not
   0.543 and not 54.29999923706055). The values are compared exactly, see "The
@@ -429,26 +434,37 @@ code (`tacticlens_ai.assistant.grounding`), it runs on every answer before the
 answer is returned, and no prompt, question or tool result can switch it off.
 Its rule:
 
-1. The answer is cleaned before it is checked and before it is shown: invisible
-   format characters are removed (zero-width space, soft hyphen, direction
-   overrides). The user reads the text that was checked. The answer is plain
-   text; a client must not render it as Markdown or HTML.
-2. A name from the tool results that contains digits may be written ("Kartal
-   1923", "U19"). Only a text shaped like a name counts: at most 40 characters,
-   with a letter, at most two groups of at most four digits, no decimal number
-   and none of the characters `% = : ; ( ) [ ] { } < >`. Its digits are let
-   through only together with a neighbouring word of the name, so "Kartal 1923"
-   passes for the team "Kartal 1923 SK" and a bare "1923" does not.
+1. The answer is cleaned once, and the cleaned text is both checked and shown:
+   characters that a reader does not see (zero-width space, soft hyphen,
+   direction overrides, control characters other than a line break and a tab),
+   marks on anything but a letter, and small digits above a letter are removed.
+   The answer is plain text; a client must not render it as Markdown or HTML.
+2. Some digits belong to a name. They may be written only when the name is the
+   `team` or `player` of a statistic in the tool results, and only in these
+   three forms, in which they cannot be read as a statistic:
+   - a founding year (1800 to 2099) together with a neighbouring word of the
+     name: for the team "Kartal 1923 SK", "Kartal 1923" and "1923 SK" pass and
+     a bare "1923" does not;
+   - an age group that is a word of its own: "U19", "U-17";
+   - a number of up to four digits in front of the name, together with the next
+     word, if that word has at least four letters and is written with a capital:
+     "24 Erzincanspor", "1461 Trabzon".
+
+   Every other digit of a name (a shirt number, "Kartal 2") reads like a count
+   and needs a source like any other number. The `name`, `unit` and `id` of a
+   statistic are not names in this sense.
 3. A number is a run of the digits 0 to 9, with one "." or "," and more digits
    when they follow directly; ".5" is 0.5. A sign or a percent sign is not part
    of it. "," between digits is a decimal point (Turkish "54,3"); there are no
    thousands separators.
 4. Never grounded, whatever the tool results hold: a numeral that is not one of
-   the digits 0 to 9 (a superscript, a fraction, a circled or full-width
-   digit); a number that touches a letter ("2nd", "U19", "12k", "90min"); three
-   or more numbers joined by hyphens ("4-4-2"); digit groups joined by a
-   character that looks like a separator ("12'000", "54·3"); a number with a
-   needless leading zero ("007").
+   the digits 0 to 9 (a superscript, a fraction, a circled or full-width digit,
+   a die); a number that touches a letter ("2nd", "12k", "90min"); three or more
+   numbers joined by hyphens or dashes of any kind ("4-4-2", "3 – 5 – 2"); digit
+   groups joined by one character that is no ordinary joiner and can be read as
+   a separator ("12'000", "54·3"); a number with a needless leading zero
+   ("007"). Ordinary joiners are dashes between two numbers and
+   `. , / : ; ( ) = + * | < > ~ &`.
 5. The sources are the `value` fields of the statistics in the tool results of
    this answer, from results with `found = True`. Nothing else is a source: not
    the question, not an identifier, not the reason of a result without data,
@@ -480,9 +496,11 @@ Its strictness has a price: a correct answer can fail. Known cases are a number
 in the question that the answer repeats, an ordinal or a minute written in
 digits ("2. yarı", "after minute 60"), a rounded value, a value the model
 calculated itself, "90min" without a space, and a count of 1000 or more written
-with a separator. The system prompt tells the model to avoid each of them. How
-often a real model still fails is not measured yet; that needs real model calls
-(section C).
+with a separator. The system prompt tells the model to avoid each of them. It
+cannot avoid one more: a name with a digit that rule 2 does not let through. An
+answer that names the team "Kartal 2" or a player "Emre 10" fails, and so does
+"xG per 90", because the 90 is no value. How often a real model still fails is
+not measured yet; that needs real model calls (section C).
 
 ### Configuration and stand-in
 
@@ -494,8 +512,8 @@ TACTICLENS_METRICS_PROVIDER=tacticlens_backend.assistant_tools:BackendMetricsPro
 
 The value is `module:Class`. The class is created without arguments when the
 service starts, and a value that cannot work (module not importable, no such
-class, a method of the interface missing) stops the start with a message that
-names the setting.
+class, a method of the interface missing, not `async` or with other arguments)
+stops the start with a message that names the setting.
 
 Stand-in (implemented): `tacticlens_ai.tools.fake:FakeMetricsProvider`, the
 default. It reads fixed sample data from
@@ -503,9 +521,9 @@ default. It reads fixed sample data from
 statistics and five players, `m-002` without shot data and without players,
 `m-003` whose team and player names carry instructions (for the injection
 tests), all three in the library of team `t-01`, and `m-900` in the library of
-team `t-02`. A player is found by full name or by a part of the name that fits
-exactly one player; the comparison ignores case and the marks of Turkish
-letters.
+team `t-02`. A player is found by the full name, or by the first name or the
+surname alone when exactly one player has it; the comparison ignores case and
+the marks of Turkish letters.
 
 Not covered by the four tools that the owner of this repository listed. Both
 points are open decisions of the owner:
@@ -534,11 +552,14 @@ Open questions for Zeynep and Asaf:
    answer.
 4. How does a tool call name a team and a player? This proposal: `"own"` or
    `"opponent"` for a team, because the request already names the team that
-   asks, and a name or a part of one for a player. Can the backend resolve both
-   that way?
-5. Do team, player or statistic names contain digits ("Kartal 1923", "U19")?
-   Rule 2 of the number check handles names of that shape; a name that carries
-   a decimal number or a bracket makes every answer that repeats it fail.
+   asks, and for a player the full name, or the first name or the surname
+   alone. Can the backend resolve both that way?
+5. Which team and player names contain digits? Rule 2 of the number check knows
+   a founding year, an age group and a number in front of the name. A second
+   team called "Kartal 2", or a shirt number inside a player name, makes every
+   answer that repeats the name fail. Can the backend keep shirt numbers out of
+   the names, and does it check the names that users type in? A name is text
+   that a user of the platform wrote, and it reaches the model.
 
 ## 4. Gateway for other LLM features (offered to: Zeynep)
 
@@ -725,8 +746,10 @@ Response, HTTP 200:
     what is missing and contains no number (FR-26, UC-11 A2);
   - `refused`: there is no answer from tool results. The model answered without
     calling a tool (also for a question that is not about the match), its answer
-    was cut off, blocked or empty, or it did not finish within three model
-    calls. `answer` is then the fixed text "I cannot answer this question from
+    was cut off, blocked or empty, it did not finish within three model calls,
+    it wrote a tool call that cannot be sent back to the provider, or the tool
+    results made the conversation longer than the input limit of the gateway.
+    `answer` is then the fixed text "I cannot answer this question from
     the statistics of this match." and never anything the model wrote. A client
     can show its own text for this status, in its own language.
 
@@ -758,8 +781,17 @@ Response, HTTP 200:
   without one of these roles in the team may not *(proposal; the roles are a
   list in `config/assistant.toml`)*.
 - One question makes at most three model calls on Claude and, after a failure
-  of Claude, at most three on the local model. How long that takes with the
-  real models is not measured yet.
+  of Claude, at most three on the local model. The gateway repeats a call up to
+  twice after a rate limit, a server error or a lost connection, so up to nine
+  requests can reach Claude for one question.
+- How long an answer takes with the real models is not measured yet. The
+  configured limits allow almost 14 minutes in the worst case: 7 for Claude
+  (three calls of three attempts of 45 seconds, and the waits between them), 6
+  for the local model (three calls of 120 seconds) and 50 seconds for the
+  metrics provider. A client should wait at least two minutes, show that the
+  assistant is working, and treat its own timeout like a 503 *(proposal)*. A
+  client that stops waiting does not stop the question: it is finished and
+  charged.
 
 Errors use one envelope:
 
@@ -771,16 +803,16 @@ Errors use one envelope:
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | The `Content-Length` header is not a number |
+| 400 | `bad_request` | The `Content-Length` header is not a number, or the connection ended before the body was complete. See the note on malformed HTTP below |
 | 401 | `invalid_credentials` | Missing or invalid token; the response has `WWW-Authenticate: Bearer` |
 | 402 | `quota_exceeded` | The team's monthly quota is used up *(status code is a proposal)* |
 | 403 | `forbidden` | Not a member of the team; role may not use the assistant; or the match is not in the team's library |
 | 413 | `request_too_large` | The body is larger than the limit; it is not read to its end |
 | 413 | `input_too_large` | The question is longer than the limit |
 | 415 | `unsupported_media_type` | The body is not sent as `application/json` |
-| 422 | `invalid_request` | The body is not valid JSON, or a field is missing, unknown or of the wrong type; the message names the field and never repeats its value |
+| 422 | `invalid_request` | The body is not valid JSON, a field is missing, unknown or of the wrong type, or the question holds nothing but spaces and invisible characters; the message names the field and never repeats its value |
 | 500 | `internal_error` | Unexpected failure; the message carries no internal details |
-| 502 | `provider_rejected` | The model provider rejected the request itself |
+| 502 | `provider_rejected` | The provider of Claude rejected the request itself |
 | 502 | `ungrounded_answer` | The answer contained a number without a source, also at the second try; nothing of it is returned |
 | 503 | `all_models_failed` | No model produced an answer: Claude failed, and the local model failed too |
 | 503 | `metrics_unavailable` | The metrics provider failed or did not answer in time (section 3) |
@@ -791,6 +823,11 @@ Errors use one envelope:
   No model and no tool is called before all of them have passed.
 - The token is checked before the body is read: a request without a valid token
   gets 401 whatever its body is.
+- Malformed HTTP is the one exception to the envelope and to that order. The web
+  server (uvicorn) answers it itself with HTTP 400 in plain text, before the
+  service sees the request; a `Content-Length` that is not a number is such a
+  case. The row for 400 above describes what the service does behind a server
+  that lets the request through.
 - A match of another team gets 403, as in UC-06 E2. A match that does not exist
   gets the same 403 with the same message, so that the API does not reveal
   which match IDs exist. The requirements never use 404.

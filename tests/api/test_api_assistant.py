@@ -27,6 +27,7 @@ from support.gateway_factory import ONE_REQUEST
 from support.metrics import ANALYST, COACH, MATCH, OUTSIDER, PLAYER, TEAM, SpyProvider
 from tacticlens_ai.auth import StaticTokenAuthProvider
 from tacticlens_ai.main import build_app
+from tacticlens_ai.observability import build_monitoring
 
 GROUNDED = "Kartal SK pressed intensively: a PPDA of 9.8 with 54.3 % possession."
 ANSWERS = [asks_for(OWN_METRICS), says(GROUNDED)]
@@ -41,7 +42,12 @@ BODY = {"team_id": TEAM, "match_id": MATCH, "question": QUESTION}
 
 
 def make_app(rig: Rig) -> FastAPI:
-    return build_app(auth_provider=StaticTokenAuthProvider(TOKENS), assistant=rig.service)
+    return build_app(
+        auth_provider=StaticTokenAuthProvider(TOKENS),
+        assistant=rig.service,
+        gateway=rig.h.gateway,
+        monitoring=build_monitoring((PRIMARY, LOCAL)),
+    )
 
 
 def answering(**changes: Any) -> Rig:

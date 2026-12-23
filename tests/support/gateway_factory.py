@@ -13,12 +13,14 @@ pass ``timeout_seconds=FAST_TIMEOUT``.
 """
 
 import copy
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from support.fake_llm import FakeLLMClient, Step
 from tacticlens_ai.gateway import Gateway, GatewayConfig, LLMRequest
+from tacticlens_ai.observability.events import Observer
 from tacticlens_ai.usage import SqliteUsageStore
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
@@ -107,6 +109,7 @@ def make_gateway(
     config: dict[str, Any] | None = None,
     store: SqliteUsageStore | None = None,
     timeout_seconds: float | None = None,
+    observers: Sequence[Observer] = (),
 ) -> Harness:
     config = config or config_data()
     if timeout_seconds is not None:
@@ -126,6 +129,7 @@ def make_gateway(
         store=store,
         clock=clock,
         sleep=record_sleep,
+        observers=observers,
     )
     return Harness(gateway=gateway, client=client, store=store, clock=clock, sleeps=sleeps)
 

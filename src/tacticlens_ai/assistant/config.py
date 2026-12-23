@@ -7,6 +7,11 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from tacticlens_ai.observability.events import PromptRef
+
+# The name of the system prompt in traces and in the prompt management of Langfuse.
+PROMPT_NAME = "assistant-system"
+
 _Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -35,6 +40,10 @@ class AssistantConfig(BaseModel):
     def prompt_version(self) -> str:
         """Changes whenever the prompt text changes; written to the log with every question."""
         return hashlib.sha256(self.system_prompt.encode("utf-8")).hexdigest()[:12]
+
+    @property
+    def prompt(self) -> PromptRef:
+        return PromptRef(name=PROMPT_NAME, version=self.prompt_version)
 
 
 def load_assistant_config(path: Path) -> AssistantConfig:

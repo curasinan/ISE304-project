@@ -7,10 +7,12 @@ One call goes through these steps, in this order:
    system-wide cap, unless the caller already holds an admission for it;
 3. the model is called with a time limit; a failed call is retried a bounded
    number of times or handed to the local model, depending on how it failed;
-4. every attempt is written to the usage store with its tokens, cost and latency.
+4. every attempt is written to the usage store with its tokens, cost and latency,
+   and reported to the monitoring.
 
 The gateway knows nothing about football or about tools. It never logs or stores
-the text of a message.
+the text of a message. The monitoring gets the messages, because a trace has to show
+them (FR-38).
 """
 
 import asyncio
@@ -18,7 +20,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,7 +36,21 @@ from tacticlens_ai.gateway.errors import (
     UnknownModel,
 )
 from tacticlens_ai.gateway.llm import LLMClient, ModelCall, ProviderError, RawResponse
-from tacticlens_ai.gateway.schemas import Admission, LLMRequest, LLMResult, StreamEvent
+from tacticlens_ai.gateway.schemas import (
+    Admission,
+    LLMRequest,
+    LLMResult,
+    MonthBudget,
+    StreamEvent,
+)
+from tacticlens_ai.observability.events import (
+    CallFinished,
+    CallStarted,
+    Observer,
+    Observers,
+    QuotaRefused,
+    UsageNotStored,
+)
 from tacticlens_ai.usage.base import AttemptStatus, Purpose, UsageRecord, UsageStore, month_of
 
 logger = logging.getLogger("tacticlens_ai.gateway")
@@ -89,6 +105,7 @@ class _Attempt:
     number: int
     model: ModelConfig
     created_at: datetime
+    attempt_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     started: float = field(default_factory=time.monotonic)
     response: RawResponse | None = None
     error_kind: str | None = None
@@ -115,12 +132,14 @@ class Gateway:
         store: UsageStore,
         clock: Callable[[], datetime] = _utc_now,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        observers: Sequence[Observer] = (),
     ) -> None:
         self._config = config
         self._client = client
         self._store = store
         self._clock = clock
         self._sleep = sleep
+        self._observers = Observers(observers)
         # The admissions this gateway issued and has not released yet.
         self._open: dict[int, Admission] = {}
 
@@ -152,9 +171,11 @@ class Gateway:
             ttl_seconds=self._config.quota.reservation_ttl_seconds,
         )
         if not decision.granted:
+            scope = decision.scope or "team"
+            self._observers.quota_refused(QuotaRefused(purpose=purpose, scope=scope))
             raise QuotaExceeded(
                 team_id=team_id,
-                scope=decision.scope or "team",
+                scope=scope,
                 month=month_of(now),
                 limit_micro_usd=decision.limit_micro_usd,
                 remaining_micro_usd=decision.remaining_micro_usd,
@@ -183,6 +204,18 @@ class Gateway:
                 admission.request_id,
                 extra={"request_id": admission.request_id},
             )
+
+    async def month_budget(self) -> MonthBudget:
+        """The recorded spend of all teams in this month and the limit it is checked against.
+
+        Raises what the usage store raises: no request can be admitted then either.
+        """
+        month = month_of(self._clock())
+        return MonthBudget(
+            month=month,
+            spent_micro_usd=await self._store.total_month_spend(month),
+            limit_micro_usd=self._config.quota.system_monthly_micro_usd,
+        )
 
     def _estimate(self, purpose: Purpose, alias: str) -> int:
         """What one request of this purpose is expected to cost on this model, in micro-USD."""
@@ -327,6 +360,18 @@ class Gateway:
                     )
                     admission.attempts += 1
                     attempt = _Attempt(admission.attempts, model, self._clock())
+                    self._observers.call_started(
+                        CallStarted(
+                            attempt_id=attempt.attempt_id,
+                            request_id=admission.request_id,
+                            attempt_no=attempt.number,
+                            purpose=request.purpose,
+                            model=model.litellm_model,
+                            max_tokens=max_tokens,
+                            messages=call.messages,
+                            prompt=request.prompt,
+                        )
+                    )
                     try:
                         if streaming:
                             async with aclosing(self._stream_call(call, attempt)) as pieces:
@@ -442,7 +487,7 @@ class Gateway:
         cost, estimated = self._cost_of(attempt, status, chars)
         response = attempt.response
         row = UsageRecord(
-            attempt_id=str(uuid.uuid4()),
+            attempt_id=attempt.attempt_id,
             request_id=admission.request_id,
             attempt_no=attempt.number,
             team_id=request.team_id,
@@ -458,6 +503,9 @@ class Gateway:
             error_kind=attempt.error_kind,
             created_at=attempt.created_at,
         )
+        self._observers.call_finished(
+            CallFinished(record=row, output=response.message if response else None)
+        )
         try:
             await self._store.record(row)
         except Exception as error:
@@ -465,6 +513,7 @@ class Gateway:
             # delivering. What could not be stored goes to the log, without any message
             # text, and the request keeps its hold on the quota (see ``release``).
             admission.unrecorded = True
+            self._observers.usage_not_stored(UsageNotStored(model=row.model))
             logger.error(
                 "ALERT usage record not written (%s): request=%s model=%s status=%s "
                 "input_tokens=%s output_tokens=%s cost_micro_usd=%d",

@@ -1,0 +1,128 @@
+# Run with: promtool test rules alerts.test.yml
+# Each alert has to fire on what it is for, and has to stay quiet close to it.
+
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: the service is gone
+    interval: 1m
+    input_series:
+      - {series: 'up{job="tacticlens-ai", instance="ai:8000"}', values: "1 1 1 0 0 0"}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: AIServiceDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: AIServiceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tacticlens-ai, instance: "ai:8000"}
+            exp_annotations:
+              summary: The AI service does not answer.
+              description: Prometheus could not read /metrics for a minute. Look at the log of the service.
+
+  - name: the usage database cannot be read, so the spend is not known either
+    interval: 1m
+    input_series:
+      - {series: tacticlens_usage_store_up, values: "1 1 0 0 0"}
+      - {series: tacticlens_llm_month_cost_usd, values: "1 1 NaN NaN NaN"}
+      - {series: tacticlens_llm_month_limit_usd, values: "45 45 NaN NaN NaN"}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: UsageStoreDown, exp_alerts: []}
+      - eval_time: 4m
+        alertname: UsageStoreDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: The usage records cannot be read, so every question is refused.
+              description: No quota can be checked. Look at the volume with the usage database (full, read-only, locked).
+      - {eval_time: 4m, alertname: MonthBudgetNearlyUsed, exp_alerts: []}
+
+  - name: one usage record is lost
+    interval: 1m
+    input_series:
+      - {series: tacticlens_usage_records_lost_total, values: "0 0 0 1 1 1"}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: UsageRecordsLost, exp_alerts: []}
+      - eval_time: 4m
+        alertname: UsageRecordsLost
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Usage records could not be written.
+              description: Their cost is missing in the quotas and in the budget of the month. The log has the values (alert "usage_record_failed").
+
+  - name: Claude refuses the key; a time limit of the local model is no such case
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_llm_errors_total{model="anthropic/claude-sonnet-5-6", kind="auth"}', values: "0 0 0 1 1 1"}
+      - {series: 'tacticlens_llm_errors_total{model="ollama_chat/llama3.1:8b", kind="timeout"}', values: "0 1 2 3 4 5"}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: ProviderAccountRejected, exp_alerts: []}
+      - eval_time: 4m
+        alertname: ProviderAccountRejected
+        exp_alerts:
+          - exp_labels: {severity: critical, model: anthropic/claude-sonnet-5-6}
+            exp_annotations:
+              summary: "anthropic/claude-sonnet-5-6 refuses the key, or does not know the model."
+              description: This does not get better by itself. For Claude look at the key and its spend limit, for Ollama at whether the model was downloaded.
+
+  - name: every second question fails
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_assistant_questions_total{purpose="assistant", status="answered"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_questions_total{purpose="assistant", status="all_models_failed"}', values: "0+1x30"}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: QuestionsFail
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: More than a fifth of the questions end without an answer.
+              description: The panel "Questions by outcome" shows how they end.
+
+  - name: questions that are refused on purpose, or a single failure, are no alert
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_assistant_questions_total{purpose="assistant", status="refused"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_questions_total{purpose="assistant", status="internal_error"}', values: "0x10 1x20"}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: QuestionsFail, exp_alerts: []}
+
+  - name: answers take 12 seconds
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_assistant_question_duration_seconds_bucket{purpose="assistant", le="10.0"}', values: "0x30"}
+      - {series: 'tacticlens_assistant_question_duration_seconds_bucket{purpose="assistant", le="15.0"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_question_duration_seconds_bucket{purpose="assistant", le="+Inf"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_question_duration_seconds_count{purpose="assistant"}', values: "0+1x30"}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AnswersSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Answers take longer than 10 seconds (NFR-05).
+              description: One answer in twenty took longer. The panel "Time of one model call" shows which model is slow.
+
+  - name: answers take 4 seconds
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_assistant_question_duration_seconds_bucket{purpose="assistant", le="5.0"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_question_duration_seconds_bucket{purpose="assistant", le="+Inf"}', values: "0+1x30"}
+      - {series: 'tacticlens_assistant_question_duration_seconds_count{purpose="assistant"}', values: "0+1x30"}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: AnswersSlow, exp_alerts: []}
+
+  - name: the budget of the month
+    interval: 1m
+    input_series:
+      - {series: tacticlens_llm_month_cost_usd, values: "35 36 36.9"}
+      - {series: tacticlens_llm_month_limit_usd, values: "45 45 45"}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: MonthBudgetNearlyUsed, exp_alerts: []}
+      - eval_time: 2m
+        alertname: MonthBudgetNearlyUsed
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "82% of the budget of this month is spent."
+              description: At the limit every question is refused until the next month (config/models.toml, system_monthly_usd).

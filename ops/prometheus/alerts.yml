@@ -1,0 +1,65 @@
+# What somebody has to look at. The dashboard shows the alerts that fire; nothing sends a
+# message (docs/deploy.md says how to add that).
+#
+# Every counter starts at zero with all its series, so the first error is an increase too.
+
+groups:
+  - name: tacticlens-ai
+    rules:
+      - alert: AIServiceDown
+        expr: up{job="tacticlens-ai"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The AI service does not answer.
+          description: Prometheus could not read /metrics for a minute. Look at the log of the service.
+
+      - alert: UsageStoreDown
+        expr: tacticlens_usage_store_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The usage records cannot be read, so every question is refused.
+          description: No quota can be checked. Look at the volume with the usage database (full, read-only, locked).
+
+      - alert: UsageRecordsLost
+        expr: increase(tacticlens_usage_records_lost_total[1h]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: Usage records could not be written.
+          description: Their cost is missing in the quotas and in the budget of the month. The log has the values (alert "usage_record_failed").
+
+      - alert: ProviderAccountRejected
+        expr: sum by (model) (increase(tacticlens_llm_errors_total{kind=~"auth|not_found"}[10m])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.model }} refuses the key, or does not know the model."
+          description: This does not get better by itself. For Claude look at the key and its spend limit, for Ollama at whether the model was downloaded.
+
+      - alert: QuestionsFail
+        expr: |
+          sum(increase(tacticlens_assistant_questions_total{status=~"ungrounded_answer|provider_rejected|all_models_failed|metrics_unavailable|internal_error"}[15m]))
+            / sum(increase(tacticlens_assistant_questions_total[15m])) > 0.2
+          and sum(increase(tacticlens_assistant_questions_total[15m])) >= 5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: More than a fifth of the questions end without an answer.
+          description: The panel "Questions by outcome" shows how they end.
+
+      - alert: AnswersSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(tacticlens_assistant_question_duration_seconds_bucket[15m]))) > 10
+          and sum(increase(tacticlens_assistant_question_duration_seconds_count[15m])) >= 5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Answers take longer than 10 seconds (NFR-05).
+          description: One answer in twenty took longer. The panel "Time of one model call" shows which model is slow.
+
+      - alert: MonthBudgetNearlyUsed
+        expr: tacticlens_llm_month_cost_usd / tacticlens_llm_month_limit_usd > 0.8
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the budget of this month is spent."
+          description: At the limit every question is refused until the next month (config/models.toml, system_monthly_usd).

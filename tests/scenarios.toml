@@ -510,7 +510,7 @@ expected = "An error in the metrics or in the tracing, or a tracing service that
 id = "OB-08"
 section = "D"
 title = "What monitoring data hold"
-expected = "Metrics, logs and traces hold no user, team or match ID as a label and no secret; only traces hold texts, and a setting turns that off."
+expected = "Metrics and traces hold no user, team or match ID; the log holds these IDs and none of the texts. Only traces hold texts, and a setting turns that off. None of them holds a secret."
 
 [[scenario]]
 id = "OB-09"

@@ -6,10 +6,10 @@ repository holds one part of it: the AI platform layer.
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Not yet run against a real model, and not yet reviewed by a teammate |
-| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Not yet run against a real model, and not yet reviewed by a teammate |
-| C Evaluation | promptfoo question sets with a pass threshold and a cost cap per run | Not started |
-| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions | Not started |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran once against the real primary model ([record](docs/runs/e2e-01.json)), before the last changes; the fallback to the local model has only been tested with mocks. Not yet reviewed by a teammate |
+| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). Not yet reviewed by a teammate |
+| C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. Both Claude models answered the development set once and passed ([results](evals/README.md#first-results-with-real-models)); the test set has not been asked, and the two GitHub workflows have not run. Not yet reviewed by a teammate |
+| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose, GitHub Actions for lint, test and image build | Not started |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
@@ -20,6 +20,8 @@ proposal; no teammate has agreed to it yet.
 
 - Python 3.12
 - [uv](https://docs.astral.sh/uv/) 0.12 or newer
+- Only for the evaluation: Node.js and promptfoo ([evals/README.md](evals/README.md)). Without
+  them the tests that start promptfoo are skipped.
 
 ## Getting started
 
@@ -143,6 +145,17 @@ limits of one question (three model calls per model, each repeated up to twice
 after a server error, eight tool calls per step, ten seconds for the tools) and the system prompt are in `config/assistant.toml`
 and `config/prompts/assistant_system.md`.
 
+## Evaluation
+
+```bash
+uv run python evals/run_eval.py --split dev
+```
+
+asks the ten questions of the development set three times and prints what share of the
+answers was right. This is a dry run with scripted answers; `--live` asks the real model
+and costs money. [evals/README.md](evals/README.md) explains the measures, the question
+sets, the cost caps and what the checks cannot see.
+
 ## Test report
 
 `docs/test-results.md` is generated, not written by hand. One command runs
@@ -170,8 +183,11 @@ through its name (`test_gw01_...` belongs to `GW-01`).
 - With `--junit FILE` the generator reads an existing result file instead of
   running the tests. The report then says that it cannot tell what that file
   covers.
-- Scenarios that pytest cannot check (real API calls, promptfoo runs, Docker
-  Compose, GitHub Actions) stay NOT RUN.
+- Scenarios that pytest cannot check (real API calls, evaluations of a model, Docker
+  Compose, GitHub Actions) take their status from the records of real runs in
+  `docs/runs/`, and from nothing else. A record names the files the result depends on;
+  when one of them has changed since, the scenario is NOT RUN again. Without a record it
+  is NOT RUN.
 
 ## Layout
 
@@ -179,6 +195,7 @@ through its name (`test_gw01_...` belongs to `GW-01`).
 conftest.py          test setup for the whole repository (environment guard)
 config/models.toml   models, prices, time limits, retries, quotas
 config/assistant.toml  model, limits and roles of the assistant; prompts/ holds its system prompt
+config/evaluation.toml  thresholds, repetitions and cost caps of the evaluation
 src/tacticlens_ai/   the package
   main.py            the HTTP service (create_app)
   api/               POST /assistant/ask, bearer token check, the HTTP error envelope
@@ -188,9 +205,11 @@ src/tacticlens_ai/   the package
   usage/             usage records and quotas: interface and SQLite implementation
   auth/              authentication interface and a development stand-in
   settings.py        settings from the environment or .env
+evals/               the evaluation: question sets, checks, run_eval.py
 tests/               unit tests, scenario catalog, test helpers
 scripts/             gen_test_results.py
-docs/                contracts.md, test-results.md, ai-usage.md
+docs/                contracts.md, test-results.md, ai-usage.md; runs/ holds records of real runs
+.github/workflows/   the evaluation of pull requests and of every night
 ```
 
 ## Documents

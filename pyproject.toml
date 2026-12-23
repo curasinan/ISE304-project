@@ -23,6 +23,7 @@ dev = [
     "pytest-asyncio>=1.5,<2",
     "httpx2>=2.18,<3",
     "ruff>=0.17.8,<0.18",
+    "pyyaml>=6.0.5,<7",  # reads the question sets of the evaluation and the workflow files
 ]
 
 [build-system]
@@ -32,7 +33,7 @@ build-backend = "uv_build"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "scripts"]
+src = ["src", "tests", "scripts", "evals"]
 
 [tool.ruff.lint]
 # Explicit selection: since ruff 0.16 the default set is ~400 rules and changes
@@ -48,7 +49,7 @@ allowed-confusables = ["ı"]
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["scripts", "tests"]
+pythonpath = ["scripts", "tests", "evals"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

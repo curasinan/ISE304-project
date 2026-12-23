@@ -390,3 +390,19 @@ async def test_gw08_each_purpose_is_checked_against_its_own_estimate() -> None:
     result = await h.gateway.complete(ask(purpose="report"))  # expected to cost 10 x 2 + 5 x 10
 
     assert result.text == "answer"
+
+
+@pytest.mark.parametrize("scope", ["team", "system"])
+def test_a_small_rest_does_not_contradict_the_message(scope: str) -> None:
+    error = QuotaExceeded(
+        team_id="t-01",
+        scope=scope,
+        month="2026-12",
+        limit_micro_usd=10_000,
+        remaining_micro_usd=10_000,
+    )
+    # The first version said "is used up: 0.01 of 0.01 US dollars are left".
+    assert (
+        "is used up: the rest for 2026-12 (UTC), 0.01 of 0.01 US dollars, does not cover "
+        "another request. An administrator can change"
+    ) in str(error)

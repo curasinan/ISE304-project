@@ -22,11 +22,18 @@ ErrorKind = Literal[
 
 
 class ProviderError(Exception):
-    """A model call failed. ``kind`` decides whether it is retried or sent elsewhere."""
+    """A model call failed. ``kind`` decides whether it is retried or sent elsewhere.
 
-    def __init__(self, kind: ErrorKind, message: str = "") -> None:
+    ``http_status`` is set when the provider answered with an error. Without it nobody
+    knows how far the call got, and whether it is charged.
+    """
+
+    def __init__(
+        self, kind: ErrorKind, message: str = "", *, http_status: int | None = None
+    ) -> None:
         super().__init__(message or kind)
         self.kind: ErrorKind = kind
+        self.http_status = http_status
 
 
 @dataclass(frozen=True)

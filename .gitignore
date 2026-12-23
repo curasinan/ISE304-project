@@ -39,7 +39,8 @@ data/
 *.sqlite-*
 *.sqlite3-*
 
-# Evaluation tooling
+# Evaluation tooling (.tools/ holds a local copy of Node.js, see evals/README.md)
+.tools/
 node_modules/
 .promptfoo/
 .promptfoo-cache/

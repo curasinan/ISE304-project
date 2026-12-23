@@ -1,0 +1,95 @@
+"""The GitHub workflows of the AI layer, as far as a file can be checked without GitHub.
+
+That a workflow runs at all is a scenario of its own and needs a real run on GitHub.
+"""
+
+import re
+import shlex
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from evaluation.run import BELOW_THRESHOLD, _parser
+
+ROOT = Path(__file__).parents[1]
+FILES = sorted((ROOT / ".github/workflows").glob("*.yml"))
+PR, NIGHTLY = "ai-eval-pr", "ai-eval-nightly"
+
+
+def load(name: str) -> dict[str, Any]:
+    # BaseLoader: YAML 1.1 would read the key "on" as true.
+    text = (ROOT / f".github/workflows/{name}.yml").read_text("utf-8")
+    return yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506 - it builds only texts
+
+
+def steps(name: str) -> list[dict[str, Any]]:
+    (job,) = load(name)["jobs"].values()
+    return job["steps"]
+
+
+def evaluations(name: str) -> list[Any]:
+    """The command lines of run_eval.py in a workflow, read by its own parser."""
+    commands = [line for step in steps(name) for line in step.get("run", "").splitlines()]
+    lines = [shlex.split(line.split("||")[0]) for line in commands if "run_eval.py" in line]
+    return [_parser().parse_args(line[line.index("evals/run_eval.py") + 1 :]) for line in lines]
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda path: path.stem)
+def test_a_workflow_uses_fixed_actions_and_few_rights(path: Path) -> None:
+    text = path.read_text("utf-8")
+    assert path.stem.startswith("ai-")  # docs/contracts.md, section 6
+    used = re.findall(r"uses: (.+)", text)
+    assert used
+    for action in used:
+        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", action), action
+    workflow = load(path.stem)
+    assert workflow["permissions"] == {"contents": "read"}
+    # It would hand the secrets to the code of a stranger's pull request.
+    assert "pull_request_target" not in workflow["on"]
+    assert all("timeout-minutes" in job for job in workflow["jobs"].values())
+
+
+def test_a_pull_request_is_evaluated_with_the_cheap_model() -> None:
+    assert set(load(PR)["on"]) == {"pull_request"}
+    # With a path filter the check would be skipped, and GitHub counts skipped as passed.
+    assert not load(PR)["on"]["pull_request"]
+    paid = [e for e in evaluations(PR) if e.live]
+    assert [(e.split, e.model) for e in paid] == [("dev", "cheap"), ("test", "cheap")]
+
+
+def test_every_night_the_production_model_is_evaluated() -> None:
+    assert set(load(NIGHTLY)["on"]) == {"schedule", "workflow_dispatch"}
+    paid = [e for e in evaluations(NIGHTLY) if e.live]
+    assert [(e.split, e.model) for e in paid] == [("dev", "primary"), ("test", "primary")]
+
+
+@pytest.mark.parametrize("name", [PR, NIGHTLY])
+def test_only_the_paid_steps_get_the_key_and_none_may_fail_in_silence(name: str) -> None:
+    for step in steps(name):
+        paid = "--live" in step.get("run", "")
+        assert ("ANTHROPIC_API_KEY" in step.get("env", {})) == paid
+        assert "continue-on-error" not in step
+        if paid:
+            assert "||" not in step["run"]
+            # The second set is asked also when the first one was below its threshold.
+            assert step["if"] == "${{ !cancelled() }}"
+            assert "secrets" not in step["if"]
+
+
+def test_every_pull_request_shows_that_wrong_answers_fail_the_build() -> None:
+    (fault,) = [e for e in evaluations(PR) if e.fault]
+    assert (fault.fault, fault.live) == ("wrong-answer", False)
+    (script,) = [step["run"] for step in steps(PR) if "--fault" in step.get("run", "")]
+    # Exactly "below the threshold": with 1, the code of a program that breaks, or with 2
+    # the step would prove nothing.
+    assert script.splitlines()[-1] == f'test "$code" -eq {BELOW_THRESHOLD}'
+
+
+@pytest.mark.parametrize("name", [PR, NIGHTLY])
+def test_an_evaluation_never_installs_other_versions_than_the_locked_ones(name: str) -> None:
+    lines = [line for step in steps(name) for line in step.get("run", "").splitlines()]
+    started = [line.strip() for line in lines if "uv run" in line]
+    assert started
+    assert all(line.startswith("uv run --locked ") for line in started)

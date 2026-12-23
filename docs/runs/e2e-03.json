@@ -1,0 +1,23 @@
+{
+  "title": "Used-up quota on the application",
+  "recorded_at": "2026-12-23T21:23:27+03:00",
+  "commit": "70c837f",
+  "command": "one POST /assistant/ask to the application with a team quota below one question; a local server stood in for the provider (a script outside the repository)",
+  "inputs": {
+    "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
+    "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
+    "src/tacticlens_ai/api/errors.py": "250ccde7a1d4669c23f96a2aa12d2f13a35c96c62669251486e9f88761fe36f3",
+    "src/tacticlens_ai/assistant/service.py": "8f626b7368de8d5416e8fccf92f6c9800c9726f05fa4a545f719762aae54f5a6",
+    "src/tacticlens_ai/gateway/config.py": "af89ef780f137ed604f80405a3af8de9073a63660eb5f00d4b12b4a6dd784ef1",
+    "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
+    "src/tacticlens_ai/gateway/errors.py": "3fca53210a3d8525b9fe58286d7f0995e540d2c3c3aad014a19e62add093847d",
+    "src/tacticlens_ai/gateway/gateway.py": "670b35a946ece234447c323bab79f5ffc1c8c53a60c6f2df8139188c88cc12cb",
+    "src/tacticlens_ai/usage/sqlite.py": "34870e50bb13f48f719abcb6cb6a8cf50d5ade12794cd68792e8d152dd2b4f73"
+  },
+  "scenarios": {
+    "E2E-03": {
+      "status": "PASS",
+      "actual": "HTTP 402 quota_exceeded; the server that stood in for the provider received no request, and no usage record was written"
+    }
+  }
+}

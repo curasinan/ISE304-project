@@ -13,6 +13,12 @@ A test is linked to a scenario through its name: ``test_gw01_...`` belongs to
 linked test passed. A failed test is never dropped: one that belongs to no
 scenario is listed at the end of the report.
 
+What pytest cannot show (a real model call, an evaluation run, docker compose)
+has ``evidence = "run"`` in the catalog. Such a scenario takes its status from
+the records in ``docs/runs/*.json`` and from nothing else. A record names the
+files its run depended on with their SHA-256; when one of them has changed, the
+record is out of date and counts as NOT RUN.
+
 "The suite" is what pytest collects with the project's own configuration
 (``testpaths``, file and function patterns, ``conftest.py``). Within that, a run
 is refused when the generator can see that it is incomplete: a collection error,
@@ -28,6 +34,7 @@ left as it was.
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -48,6 +55,9 @@ NOT_RUN = "NOT RUN"
 
 _SCENARIO_ID = re.compile(r"[A-Z][A-Z0-9]*-[0-9]{2}")
 _SCENARIO_FIELDS = ("id", "section", "title", "expected")
+_RECORDED = "run"  # the one value of the optional field "evidence"
+_RECORD_FIELDS = ("title", "recorded_at", "commit", "command", "inputs", "scenarios")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 _MAX_DETAIL_LENGTH = 200
 _SEVERITY = {"passed": 0, "skipped": 1, "xfailed": 1, "failed": 2}
 _COLLECTION_MESSAGES = ("collection failure", "collection skipped")
@@ -82,6 +92,8 @@ class Scenario:
     section: str
     title: str
     expected: str
+    recorded: bool = False  # only a record in docs/runs/ can give it a status
+    records: tuple[str, ...] = ()  # files in docs/runs/ that it needs, without ".json"
 
 
 @dataclass(frozen=True)
@@ -105,6 +117,19 @@ class Run:
     timestamp: str
     source: str  # one Markdown sentence saying where the results came from
     outcomes: list[Outcome]
+
+
+@dataclass(frozen=True)
+class Record:
+    """One run outside pytest, as its record file describes it."""
+
+    name: str  # its file name without ".json"
+    title: str
+    recorded_at: datetime
+    commit: str
+    command: str
+    changed_inputs: tuple[str, ...]  # files the run depended on that are different now
+    scenarios: dict[str, tuple[str, str]]  # scenario ID -> (status, what was observed)
 
 
 @dataclass(frozen=True)
@@ -160,14 +185,28 @@ def load_catalog(path: Path) -> Catalog:
 def _scenario_from(entry: object) -> Scenario:
     if not isinstance(entry, dict):
         raise ReportError(f"catalog entry {entry!r} is not a [[scenario]] table")
-    unknown = sorted(set(entry) - set(_SCENARIO_FIELDS))
+    unknown = sorted(set(entry) - {*_SCENARIO_FIELDS, "evidence", "records"})
     if unknown:
         raise ReportError(f"catalog entry {entry!r} has unknown keys: {', '.join(unknown)}")
     for field in _SCENARIO_FIELDS:
         value = entry.get(field)
         if not isinstance(value, str) or not value.strip():
             raise ReportError(f"catalog entry {entry!r} needs a non-empty text field {field!r}")
-    return Scenario(**{field: entry[field] for field in _SCENARIO_FIELDS})
+    if entry.get("evidence", _RECORDED) != _RECORDED:
+        raise ReportError(f"catalog entry {entry!r}: evidence can only be {_RECORDED!r}")
+    records = entry.get("records", [])
+    if "records" in entry and not (
+        "evidence" in entry
+        and isinstance(records, list)
+        and records
+        and all(isinstance(name, str) and name.strip() for name in records)
+    ):
+        raise ReportError(
+            f"catalog entry {entry!r}: records is a list of record names, for a scenario "
+            f"with evidence = {_RECORDED!r}"
+        )
+    fields = {field: entry[field] for field in _SCENARIO_FIELDS}
+    return Scenario(**fields, recorded="evidence" in entry, records=tuple(records))
 
 
 def _prefix(scenario_id: str) -> str:
@@ -349,12 +388,108 @@ def _first_line(text: str) -> str:
     return line if len(line) <= _MAX_DETAIL_LENGTH else line[: _MAX_DETAIL_LENGTH - 1] + "…"
 
 
+# --- recorded runs --------------------------------------------------------------
+
+
+def load_records(directory: Path, root: Path, scenarios: Sequence[Scenario]) -> list[Record]:
+    """Read ``docs/runs/*.json``, oldest first. One bad record stops the report."""
+    recorded = {scenario.id: scenario.recorded for scenario in scenarios}
+    records = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            data = json.loads(path.read_text("utf-8"))
+            records.append(_record_from(path.stem, data, root, recorded))
+        except (ValueError, OSError) as error:  # ValueError: also broken JSON and bad UTF-8
+            raise ReportError(f"{path} is not a valid record: {error}") from error
+    return sorted(records, key=lambda record: record.recorded_at)
+
+
+def _record_from(name: str, data: object, root: Path, recorded: dict[str, bool]) -> Record:
+    if not isinstance(data, dict) or set(data) != set(_RECORD_FIELDS):
+        raise ValueError(f"it has to be an object with exactly {', '.join(_RECORD_FIELDS)}")
+    for field in ("title", "recorded_at", "commit", "command"):
+        if not isinstance(data[field], str) or not data[field].strip():
+            raise ValueError(f"{field} has to be a non-empty text")
+    recorded_at = datetime.fromisoformat(data["recorded_at"])
+    if recorded_at.tzinfo is None:
+        raise ValueError("recorded_at needs a time zone")
+
+    if not isinstance(data["inputs"], dict) or not data["inputs"]:
+        raise ValueError("inputs has to map the files the run depended on to SHA-256 digests")
+    changed = []
+    for file_name, digest in data["inputs"].items():
+        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            raise ValueError(f"the digest of {file_name} is not a SHA-256 digest")
+        path = Path(file_name)
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"{file_name} is not a path inside the project")
+        file = root / path
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            changed.append(file_name)
+
+    if not isinstance(data["scenarios"], dict) or not data["scenarios"]:
+        raise ValueError("it names no scenario")
+    results = {}
+    for scenario_id, result in data["scenarios"].items():
+        if scenario_id not in recorded:
+            raise ValueError(f"{scenario_id} is not in the catalog")
+        if not recorded[scenario_id]:
+            raise ValueError(f"{scenario_id} is checked by pytest, not by a recorded run")
+        if not isinstance(result, dict) or set(result) != {"status", "actual"}:
+            raise ValueError(f"{scenario_id} needs exactly status and actual")
+        status, actual = result["status"], result["actual"]
+        if status not in (PASSED, FAILED, NOT_RUN):
+            raise ValueError(f"{scenario_id} has the unknown status {status!r}")
+        if not isinstance(actual, str) or not actual.strip():
+            raise ValueError(f"{scenario_id} does not say what was observed")
+        results[scenario_id] = (status, actual)
+    return Record(
+        name=name,
+        title=data["title"],
+        recorded_at=recorded_at,
+        commit=data["commit"],
+        command=data["command"],
+        changed_inputs=tuple(changed),
+        scenarios=results,
+    )
+
+
+def judge_records(scenario: Scenario, records: Sequence[Record]) -> tuple[str, str]:
+    """Return (status, actual) for a scenario that only recorded runs can show."""
+    mine = [record for record in records if scenario.id in record.scenarios]
+    if not mine:
+        return NOT_RUN, "No recorded run"
+    statuses, parts = set(), []
+    for record in mine:
+        status, actual = record.scenarios[scenario.id]
+        origin = f"{_text(record.title)}, {record.recorded_at.date()}"
+        if record.changed_inputs:
+            status = NOT_RUN
+            files = ", ".join(map(_code, record.changed_inputs))
+            parts.append(f"{origin}: out of date, changed since: {files}")
+        else:
+            parts.append(f"{origin}: {status}, {_text(actual)}")
+        statuses.add(status)
+    for name in scenario.records:
+        if name not in {record.name for record in mine}:
+            statuses.add(NOT_RUN)
+            parts.append(f"no record {_text(name)}")
+    if FAILED in statuses:
+        together = FAILED
+    elif statuses == {PASSED}:
+        together = PASSED
+    else:
+        together = NOT_RUN
+    return together, "; ".join(parts)
+
+
 # --- linking and judging --------------------------------------------------------
 
 
 def link_outcomes(scenarios: Sequence[Scenario], outcomes: Sequence[Outcome]) -> Links:
     """Group test outcomes by the scenario their name refers to."""
     known = {scenario.id for scenario in scenarios}
+    recorded = {scenario.id for scenario in scenarios if scenario.recorded}
     prefixes = sorted({_prefix(sid).lower() for sid in known}, key=len, reverse=True)
     alternatives = "|".join(map(re.escape, prefixes))
     exact = re.compile(rf"test_({alternatives})(\d+)(?=_|\[|$)")
@@ -367,7 +502,12 @@ def link_outcomes(scenarios: Sequence[Scenario], outcomes: Sequence[Outcome]) ->
         match = exact.match(outcome.name)
         if match:
             scenario_id = f"{match[1].upper()}-{match[2]}"
-            if scenario_id in known:
+            if scenario_id in recorded:
+                problems.append(
+                    f"{outcome.name} is named after {scenario_id}, which only a recorded run "
+                    "can show"
+                )
+            elif scenario_id in known:
                 by_scenario[scenario_id].append(outcome)
             else:
                 problems.append(f"{outcome.name} points at {scenario_id}, not in the catalog")
@@ -421,9 +561,14 @@ def judge(linked: Sequence[Outcome]) -> tuple[str, str]:
 # --- rendering ------------------------------------------------------------------
 
 
-def render(catalog: Catalog, run: Run) -> str:
+def render(catalog: Catalog, run: Run, records: Sequence[Record] = ()) -> str:
     links = link_outcomes(catalog.scenarios, run.outcomes)
-    judged = {scenario.id: judge(links.by_scenario[scenario.id]) for scenario in catalog.scenarios}
+    judged = {
+        scenario.id: judge_records(scenario, records)
+        if scenario.recorded
+        else judge(links.by_scenario[scenario.id])
+        for scenario in catalog.scenarios
+    }
     counts = Counter(status for status, _ in judged.values())
     linked_count = sum(len(outcomes) for outcomes in links.by_scenario.values())
     outside = links.failures_outside_scenarios
@@ -445,6 +590,10 @@ def render(catalog: Catalog, run: Run) -> str:
         "- **FAIL**: a linked test failed or raised an error.",
         "- **NOT RUN**: no linked test ran, or a linked test was skipped or is an expected",
         "  failure. Nothing is assumed about a test that did not run.",
+        "",
+        "Scenarios that need a real model, an evaluation run or running containers cannot be",
+        "checked by pytest. They take their status only from the recorded runs in docs/runs/;",
+        "a record is NOT RUN once a file that its run depended on has changed.",
         "",
         "| Status | Scenarios |",
         "|---|---|",
@@ -476,6 +625,15 @@ def render(catalog: Catalog, run: Run) -> str:
             status, actual = judged[scenario.id]
             cells = (scenario.id, _text(scenario.title), _text(scenario.expected), actual, status)
             lines.append("| " + " | ".join(cells) + " |")
+
+    if records:
+        lines += ["", "## Recorded runs", "", "| Run | Recorded | Commit | Command |"]
+        lines += ["|---|---|---|---|"]
+        lines += [
+            f"| {_text(record.title)} | {record.recorded_at.isoformat()} "
+            f"| {_code(record.commit)} | {_code(record.command)} |"
+            for record in records
+        ]
 
     if outside:
         lines += ["", f"## {_UNLINKED_HEADING}", "", "| Test | Result |", "|---|---|"]
@@ -539,7 +697,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "suite or the current code."
             )
             run = read_junit(args.junit, source)
-        _replace_file(out_path, render(catalog, run))
+        records = load_records(args.root / "docs" / "runs", args.root, catalog.scenarios)
+        _replace_file(out_path, render(catalog, run, records))
     except (ReportError, OSError) as error:
         print(f"gen_test_results: {error}", file=sys.stderr)
         with contextlib.suppress(OSError):

@@ -1003,6 +1003,7 @@ dev = [
     { name = "httpx2" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml" },
     { name = "ruff" },
 ]
 
@@ -1020,6 +1021,7 @@ dev = [
     { name = "httpx2", specifier = ">=2.18,<3" },
     { name = "pytest", specifier = ">=9.2,<10" },
     { name = "pytest-asyncio", specifier = ">=1.5,<2" },
+    { name = "pyyaml", specifier = ">=6.0.5,<7" },
     { name = "ruff", specifier = ">=0.17.8,<0.18" },
 ]
 

@@ -1,7 +1,7 @@
 {
   "title": "docker compose up on one computer",
-  "recorded_at": "2026-12-23T23:20:41+03:00",
-  "commit": "3fe6169-dirty",
+  "recorded_at": "2026-12-23T23:23:15+03:00",
+  "commit": "dc865e3",
   "command": "docker compose up --build --detach; uv run python scripts/check_stack.py --record",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",

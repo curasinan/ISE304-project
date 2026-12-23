@@ -295,6 +295,10 @@ async def run(options: Options) -> int:
         f"cost cap {format_usd(options.cap_micro_usd)} US dollars",
         flush=True,
     )
+    if setup.tracing is not None:
+        # As the service does it, but before the first question: every call is linked.
+        prompt, text = setup.assistant_config.prompt, setup.assistant_config.system_prompt
+        await asyncio.to_thread(setup.tracing.link_prompt, prompt, text)
     details = {
         "split": options.split,
         "model": options.model,
@@ -335,10 +339,11 @@ async def run(options: Options) -> int:
         finally:
             server.close()
             await host.stop()
-            if setup.tracing is not None:
-                await asyncio.to_thread(setup.tracing.close)
             details["spent_micro_usd"] = host.client.spent_micro_usd
             _write_json(directory / "run.json", details)
+            # Last: it can take some seconds, and a signal may end the program meanwhile.
+            if setup.tracing is not None:
+                await asyncio.to_thread(setup.tracing.close)
     if ended is not None:
         raise CannotRun(f"{ended} Its output is in {directory / 'promptfoo.log'}.")
     return _finish(directory, record=options.record)

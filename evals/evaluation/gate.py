@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from evaluation.checks import Case, Grade, grade, outcome
+from evaluation.checks import CATEGORIES, Case, Grade, grade, outcome
 from evaluation.config import EvaluationConfig
 
 
@@ -96,7 +96,13 @@ def summarise(
     by_id = {case.id: case for case in cases}
     wanted = {(case.id, repeat) for case in cases for repeat in range(repeats)}
     arrived = Counter((attempt.question_id, attempt.repeat) for attempt in attempts)
+    asked = {case.category for case in cases}
     problems = [
+        f"the question set has no question of the category {category}"
+        for category in CATEGORIES
+        if category not in asked
+    ]
+    problems += [
         f"{name} (repetition {n + 1}): no result" for name, n in sorted(wanted - {*arrived})
     ]
     problems += [

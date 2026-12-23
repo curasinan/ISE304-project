@@ -4,9 +4,11 @@ The tests that end in ``_through_promptfoo`` start the real promptfoo with the s
 stand-in model; they are skipped where promptfoo is not installed (evals/README.md).
 """
 
+import asyncio
 import json
 import os
 import re
+import signal
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ from evaluation.config import load_evaluation_config
 from evaluation.dataset import load_questions, team_names
 from evaluation.gate import Attempt
 from evaluation.host import Host, build_host
+from evaluation.library import TEAM
 from evaluation.run import Options, main, promptfoo_command, subprocess_environment
 from evaluation.stand_in import StandInModel
 from tacticlens_ai.assistant.config import load_assistant_config
@@ -152,8 +155,15 @@ def test_ev11_a_fault_cannot_be_combined_with_live(
     assert started == []
 
 
-@pytest.mark.parametrize("arguments", [["--record"], ["--record", "--live", "--model", "cheap"]])
-def test_ev11_only_a_live_run_of_the_production_model_is_evidence(
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--record"],
+        ["--record", "--live", "--model", "cheap"],
+        ["--record", "--live", "--model", "primary", "--repeat", "1"],
+    ],
+)
+def test_ev11_only_a_whole_live_run_of_the_production_model_is_evidence(
     started: list[Any],
     arguments: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -162,6 +172,24 @@ def test_ev11_only_a_live_run_of_the_production_model_is_evidence(
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
     assert main(["--split", "dev", *arguments]) == 2
     assert "--record" in capsys.readouterr().err
+    assert started == []
+
+
+@pytest.mark.parametrize("name", ["TACTICLENS_GATEWAY_CONFIG", "TACTICLENS_ASSISTANT_CONFIG"])
+def test_ev11_a_run_with_other_settings_than_the_committed_ones_is_no_evidence(
+    started: list[Any],
+    name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Also when the other file is named in .env and not in the environment.
+    file = "models.toml" if "GATEWAY" in name else "assistant.toml"
+    (tmp_path / ".env").write_text(f"{name}={ROOT / 'config' / file}\n", "utf-8")
+    monkeypatch.setattr(run, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    assert main(["--split", "dev", "--model", "primary", "--live", "--record"]) == 2
+    assert name in capsys.readouterr().err
     assert started == []
 
 
@@ -182,6 +210,17 @@ def test_ev07_the_cap_of_the_configuration_cannot_be_raised(
 ) -> None:
     assert main(["--split", "dev", "--model", "cheap", "--max-cost-usd", "0.05"]) == 2
     assert "0.04" in capsys.readouterr().err
+    assert started == []
+
+
+@pytest.mark.parametrize("cap", ["0,02", "nan", "inf", "-1", ""])
+def test_ev07_a_cap_that_is_no_amount_is_a_mistake_and_not_a_failed_evaluation(
+    started: list[Any], cap: str
+) -> None:
+    # Python itself ends with 1 when a program breaks, so 1 never stands for a result.
+    with pytest.raises(SystemExit) as ended:
+        main(["--split", "dev", f"--max-cost-usd={cap}"])
+    assert ended.value.code == 2
     assert started == []
 
 
@@ -257,6 +296,131 @@ def test_the_two_configurations_of_promptfoo_differ_only_in_their_question_set()
     assert {check["metric"] for check in config["defaultTest"]["assert"]} == {"grounded", "correct"}
 
 
+# --- the whole chain, without promptfoo ---------------------------------------------------
+
+
+@pytest.fixture
+def short_cut(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """In place of promptfoo: asks every question over the socket and notes the answers."""
+    folders: list[Path] = []
+
+    async def ask(options: Options, _: Any, folder: Path, directory: Path) -> None:
+        folders.append(folder)
+        monkeypatch.setenv(promptfoo_hooks.SOCKET, str(folder / "host.sock"))
+        results = []
+        for question in QUESTIONS[options.split]:
+            for n in range(options.repeats):
+                values = {"vars": {"id": question.id}}
+                reply = await asyncio.to_thread(promptfoo_hooks.call_api, "", {}, values)
+                results.append({**values, "repeatIndex": n, "response": reply})
+        text = json.dumps({"results": {"results": results}})
+        (directory / "results.json").write_text(text, "utf-8")
+
+    monkeypatch.setattr(run, "start_promptfoo", ask)
+    monkeypatch.setattr(run, "promptfoo_command", lambda: ["promptfoo"])
+    return folders
+
+
+@pytest.fixture
+def real_client(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The client of the real provider, replaced by the stand-in; notes the keys it gets."""
+    keys: list[str] = []
+
+    def build(_: Any, anthropic_api_key: Any) -> StandInModel:
+        keys.append(anthropic_api_key.get_secret_value())
+        return StandInModel([*QUESTIONS["dev"], *QUESTIONS["test"]])
+
+    monkeypatch.setattr("tacticlens_ai.gateway.client.LiteLLMClient", build)
+    return keys
+
+
+def test_ev11_without_live_the_key_is_not_used_and_the_usage_database_not_touched(
+    short_cut: list[Path], real_client: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    assert main(["--split", "dev"]) == 0
+    assert short_cut
+    assert real_client == []
+    assert not (tmp_path / "usage.sqlite3").exists()
+
+
+def test_ev07_a_live_run_is_written_to_the_usage_database_with_its_monthly_budget(
+    short_cut: list[Path], real_client: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    assert main(["--split", "dev", "--live", "--repeat", "1"]) == 0
+    assert real_client == [KEY]
+
+    async def saved() -> tuple[set[tuple[str, str]], int | None]:
+        store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+        rows = await store.list_records()
+        return {(row.team_id, row.purpose) for row in rows}, await store.get_quota(TEAM)
+
+    rows, quota = asyncio.run(saved())
+    assert rows == {("evaluation", "evaluation")}
+    config = load_evaluation_config(ROOT / "config/evaluation.toml")
+    assert quota == int(config.monthly_budget_usd * 1_000_000)
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_ev10_a_run_that_is_stopped_is_incomplete_and_leaves_no_open_socket(
+    output: Path, name: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folders: list[Path] = []
+
+    async def stopped(_: Options, __: Any, folder: Path, ___: Path) -> None:
+        folders.append(folder)
+        os.kill(os.getpid(), getattr(signal, name))
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(run, "start_promptfoo", stopped)
+    monkeypatch.setattr(run, "promptfoo_command", lambda: ["promptfoo"])
+    assert main(["--split", "dev"]) == 2
+    assert "stopped" in capsys.readouterr().err
+    assert not folders[0].exists()
+    assert "spent_micro_usd" in json.loads((only_run(output) / "run.json").read_text("utf-8"))
+
+
+def test_a_folder_that_cannot_hold_the_socket_is_a_reason_and_not_a_failed_evaluation(
+    short_cut: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    long = tmp_path / ("x" * 120)  # a socket has a path of about 100 characters at most
+    long.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(long))
+    assert main(["--split", "dev"]) == 2
+    assert "did not run" in capsys.readouterr().err
+
+
+def test_a_run_with_a_fault_says_so_wherever_its_result_is_kept(
+    short_cut: list[Path], output: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--split", "test", "--repeat", "1", "--fault", "wrong-answer"]) == 3
+    directory = only_run(output)
+    assert "--fault wrong-answer" in capsys.readouterr().out
+    assert "--fault wrong-answer" in (directory / "report.md").read_text("utf-8")
+    details = json.loads((directory / "run.json").read_text("utf-8"))
+    assert details["fault"] == "wrong-answer"
+    assert details["command"].endswith("--fault wrong-answer")
+
+
+@pytest.mark.parametrize(
+    ("times", "text"),
+    [
+        ([4000], "half within 4.0 s, 90% within 4.0 s, slowest 4.0 s"),
+        (
+            [n * 1000 for n in range(10, 0, -1)],
+            "half within 5.0 s, 90% within 9.0 s, slowest 10.0 s",
+        ),
+    ],
+)
+def test_the_answer_times_are_summed_up(times: list[int], text: str) -> None:
+    attempts = [Attempt("a", n, {"latency_ms": time}, None) for n, time in enumerate(times)]
+    assert run._answer_times([*attempts, Attempt("a", 99, None, "failed")]) == text
+
+
 # --- the whole chain --------------------------------------------------------------------
 
 
@@ -290,8 +454,10 @@ def test_ev06_wrong_answers_fail_the_build_through_promptfoo(
     output: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     arguments = ["--split", "test", "--model", "cheap", "--repeat", "1", "--fault", "wrong-answer"]
-    assert main(arguments) == 1
-    assert "FAILED" in capsys.readouterr().out
+    assert main(arguments) == 3
+    printed = capsys.readouterr().out
+    assert "FAILED" in printed
+    assert "--fault wrong-answer" in printed  # it looks like a real failure otherwise
     results = json.loads((only_run(output) / "results.json").read_text("utf-8"))
     failed = {r["vars"]["id"] for r in results["results"]["results"] if not r["success"]}
     assert failed >= {f"test-0{n}" for n in range(1, 6)}
@@ -312,11 +478,17 @@ def test_ev07_a_run_that_reaches_its_cap_is_incomplete_through_promptfoo(
 # --- recording and grading again ----------------------------------------------------------
 
 
-def finished_run(output: Path, *, live: bool, model: str = "primary", split: str = "dev") -> Path:
+def finished_run(
+    output: Path,
+    *,
+    live: bool,
+    model: str = "primary",
+    split: str = "dev",
+    fault: str | None = None,
+    **changes: Any,
+) -> Path:
     """The files of a run, written without promptfoo."""
-    import asyncio
-
-    attempts = asyncio.run(stand_in_attempts(split))
+    attempts = asyncio.run(stand_in_attempts(split, fault))
     directory = output / "a-run"
     directory.mkdir(parents=True)
     results = [
@@ -337,6 +509,8 @@ def finished_run(output: Path, *, live: bool, model: str = "primary", split: str
         "spent_micro_usd": 400_000,
         "cap_micro_usd": 500_000,
         "asked_with": run.digests(run.ASKED_WITH),
+        "other_settings": [],
+        **changes,
     }
     (directory / "run.json").write_text(json.dumps(details), "utf-8")
     return directory
@@ -353,7 +527,7 @@ def test_a_finished_run_is_graded_again_without_asking_a_model(
     text = results.read_text("utf-8")
     assert "Your possession was 54.3" in text
     results.write_text(text.replace("Your possession was 54.3", "It was 54.4"), "utf-8")
-    assert main(["--regrade", str(directory)]) == 1
+    assert main(["--regrade", str(directory)]) == 3
 
 
 def test_a_live_run_becomes_a_record_that_the_test_report_reads(
@@ -372,9 +546,70 @@ def test_a_live_run_becomes_a_record_that_the_test_report_reads(
     assert read.changed_inputs == ()
 
 
-def test_ev11_a_dry_run_never_becomes_a_record(output: Path, tmp_path: Path) -> None:
-    assert main(["--regrade", str(finished_run(output, live=False)), "--record"]) == 2
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"live": False},
+        {"live": True, "model": "cheap"},
+        {"live": True, "repeats": 1},
+        {"live": True, "other_settings": ["TACTICLENS_ASSISTANT_CONFIG"]},
+    ],
+)
+def test_ev11_a_run_that_is_no_evidence_never_becomes_a_record(
+    output: Path, tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    assert main(["--regrade", str(finished_run(output, **changes)), "--record"]) == 2
     assert not (tmp_path / "runs").exists()
+
+
+def test_a_run_below_a_threshold_is_recorded_as_failed(output: Path, tmp_path: Path) -> None:
+    directory = finished_run(output, live=True, fault="wrong-answer")
+    assert main(["--regrade", str(directory), "--record"]) == 3
+    data = json.loads((tmp_path / "runs/evaluation-dev.json").read_text("utf-8"))
+    status = {name: scenario["status"] for name, scenario in data["scenarios"].items()}
+    assert (status["EV-01"], status["EV-05"], status["EV-08"]) == ("FAIL", "PASS", "FAIL")
+    assert "0 of 15" in data["scenarios"]["EV-01"]["actual"]
+
+
+def test_a_record_names_the_files_as_they_were_when_the_model_was_asked(
+    output: Path, tmp_path: Path
+) -> None:
+    prompt = "config/prompts/assistant_system.md"
+    asked_with = {**run.digests(run.ASKED_WITH), prompt: "0" * 64}
+    directory = finished_run(output, live=True, asked_with=asked_with)
+    assert main(["--regrade", str(directory), "--record"]) == 0
+    data = json.loads((tmp_path / "runs/evaluation-dev.json").read_text("utf-8"))
+    assert data["inputs"][prompt] == "0" * 64
+
+
+def test_a_record_depends_on_everything_that_decides_what_is_asked_and_how_it_is_graded() -> None:
+    source = "src/tacticlens_ai"
+    assert set(run.ASKED_WITH) >= {
+        "config/assistant.toml",
+        "config/models.toml",
+        "config/prompts/assistant_system.md",
+        "evals/evaluation/host.py",
+        "evals/evaluation/library.py",
+        f"{source}/assistant/grounding.py",
+        f"{source}/assistant/service.py",
+        f"{source}/gateway/client.py",
+        f"{source}/gateway/gateway.py",
+        f"{source}/gateway/llm.py",
+        f"{source}/tools/base.py",
+        f"{source}/tools/fake.py",
+        f"{source}/tools/fixtures/matches.json",
+        f"{source}/tools/registry.py",
+        f"{source}/tools/schemas.py",  # the descriptions of the parameters are prompt text
+    }
+    assert set(run.GRADED_WITH) >= {
+        "config/evaluation.toml",
+        "evals/evaluation/checks.py",
+        "evals/evaluation/dataset.py",
+        "evals/evaluation/gate.py",
+    }
+    # The assistant reads its prompt from the file that is listed.
+    text = (ROOT / "config/prompts/assistant_system.md").read_text("utf-8").strip()
+    assert load_assistant_config(ROOT / "config/assistant.toml").system_prompt.strip() == text
 
 
 def test_ev10_an_incomplete_run_is_recorded_as_not_run(output: Path, tmp_path: Path) -> None:

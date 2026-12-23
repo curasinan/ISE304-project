@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
-from evaluation.run import _parser
+from evaluation.run import BELOW_THRESHOLD, _parser
 
 ROOT = Path(__file__).parents[1]
 FILES = sorted((ROOT / ".github/workflows").glob("*.yml"))
@@ -81,3 +81,15 @@ def test_only_the_paid_steps_get_the_key_and_none_may_fail_in_silence(name: str)
 def test_every_pull_request_shows_that_wrong_answers_fail_the_build() -> None:
     (fault,) = [e for e in evaluations(PR) if e.fault]
     assert (fault.fault, fault.live) == ("wrong-answer", False)
+    (script,) = [step["run"] for step in steps(PR) if "--fault" in step.get("run", "")]
+    # Exactly "below the threshold": with 1, the code of a program that breaks, or with 2
+    # the step would prove nothing.
+    assert script.splitlines()[-1] == f'test "$code" -eq {BELOW_THRESHOLD}'
+
+
+@pytest.mark.parametrize("name", [PR, NIGHTLY])
+def test_an_evaluation_never_installs_other_versions_than_the_locked_ones(name: str) -> None:
+    lines = [line for step in steps(name) for line in step.get("run", "").splitlines()]
+    started = [line.strip() for line in lines if "uv run" in line]
+    assert started
+    assert all(line.startswith("uv run --locked ") for line in started)

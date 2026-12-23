@@ -37,22 +37,23 @@ jobs:
         working-directory: evals
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # 3 is "below the threshold". A program that breaks ends with 1 and proves nothing.
       - name: Wrong answers have to fail the gate (free, scripted answers)
         run: |
           code=0
-          uv run python evals/run_eval.py --split test --fault wrong-answer || code=$?
-          test "$code" -eq 1
+          uv run --locked python evals/run_eval.py --split test --fault wrong-answer || code=$?
+          test "$code" -eq 3
 
       - name: Development set
         if: ${{ !cancelled() }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run python evals/run_eval.py --split dev --model cheap --live
+        run: uv run --locked python evals/run_eval.py --split dev --model cheap --live
       - name: Test set
         if: ${{ !cancelled() }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run python evals/run_eval.py --split test --model cheap --live
+        run: uv run --locked python evals/run_eval.py --split test --model cheap --live
 
       - name: Keep the answers and the reports
         if: ${{ always() }}

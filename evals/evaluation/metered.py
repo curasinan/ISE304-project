@@ -17,6 +17,7 @@ final answer and the evaluation also needs the tool results the model has seen.
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -52,6 +53,7 @@ class CallLog:
 
     calls: list[tuple[ModelCall, RawResponse]] = field(default_factory=list)  # answered ones
     cost_micro_usd: int = 0  # of all calls, answered or not
+    waited_seconds: float = 0.0  # for room under the cap; no user would have waited for that
 
 
 class MeteredClient:
@@ -113,7 +115,12 @@ class MeteredClient:
                 # no longer be complete, so nothing more is spent on it.
                 self.cap_reached = True
                 break
-            await self._settled.wait()
+            started = time.monotonic()
+            try:
+                await self._settled.wait()
+            finally:
+                if (log := self._log.get()) is not None:
+                    log.waited_seconds += time.monotonic() - started
         if self.cap_reached and amount > 0:
             # A kind of error that the gateway does not try again.
             raise ProviderError("bad_request", "the cost cap of the evaluation run is reached")

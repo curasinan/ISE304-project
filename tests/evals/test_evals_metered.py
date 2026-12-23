@@ -178,3 +178,17 @@ async def test_the_calls_of_a_question_are_noted_for_that_question_only() -> Non
     )
     assert first == (2, 2 * ANSWER, ["a", "a"])
     assert second == (1, ANSWER, ["a"])
+
+
+async def test_the_time_a_question_waits_for_the_cap_is_noted() -> None:
+    client, _ = metered(Reply("one", delay=0.05), Reply("two"), cap=WORST + ANSWER)
+    waited: dict[str, float] = {}
+
+    async def ask(name: str) -> None:
+        with client.question() as log:
+            await outcomes(client, call())
+        waited[name] = log.waited_seconds
+
+    await asyncio.gather(ask("first"), ask("second"))
+    assert waited["first"] == 0
+    assert waited["second"] >= 0.04

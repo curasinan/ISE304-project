@@ -10,6 +10,7 @@ import pytest
 from evaluation.dataset import load_questions
 from evaluation.host import Host, build_host
 from evaluation.library import TEAM
+from evaluation.metered import worst_case_micro_usd
 from support.assistant_factory import asks_for, says, tool_call
 from support.fake_llm import CHEAP, PRIMARY, Fail, FakeLLMClient, Reply
 from tacticlens_ai.assistant.config import load_assistant_config
@@ -57,6 +58,21 @@ async def test_the_answer_comes_with_everything_the_checks_need() -> None:
     assert given["cost_micro_usd"] == 6000
     assert given["latency_ms"] >= 0
     assert given["held_back"] == []
+
+
+async def test_the_answer_time_is_the_time_a_user_would_have_waited() -> None:
+    slow = Reply("Your possession was 54.3.", **TOKENS, delay=0.2)
+    alone = await host(slow, slow)
+    await alone.answer("dev-01")
+    model = load_gateway_config(ROOT / "config/models.toml").models["primary"]
+    most = worst_case_micro_usd(model, alone.client._inner.calls[0])
+    # Two questions at once and a cap that has room for one call: the second one waits for
+    # the cap, which is a matter of the evaluation and not of the assistant.
+    asked = await host(*[slow] * 4, cap=int(most * 1.5))
+    replies = await asyncio.gather(asked.answer("dev-01"), asked.answer("dev-02"))
+    times = [reply["output"]["latency_ms"] / reply["output"]["model_calls"] for reply in replies]
+    assert min(times) >= 195
+    assert max(times) < 300
 
 
 async def test_a_question_counts_for_the_evaluation_team_and_its_purpose() -> None:

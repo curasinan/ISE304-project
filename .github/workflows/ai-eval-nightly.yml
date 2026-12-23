@@ -39,12 +39,12 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run python evals/run_eval.py --split dev --model primary --live
+        run: uv run --locked python evals/run_eval.py --split dev --model primary --live
       - name: Test set
         if: ${{ !cancelled() }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run python evals/run_eval.py --split test --model primary --live
+        run: uv run --locked python evals/run_eval.py --split test --model primary --live
 
       - name: Keep the answers and the reports
         if: ${{ always() }}

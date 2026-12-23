@@ -15,6 +15,7 @@ import pytest
 from evaluation.checks import Case
 from evaluation.config import load_evaluation_config
 from evaluation.gate import Attempt, Summary, read_attempts, summarise
+from tacticlens_ai.gateway import load_gateway_config
 
 ROOT = Path(__file__).parents[2]
 CONFIG = load_evaluation_config(ROOT / "config/evaluation.toml")
@@ -113,6 +114,21 @@ def test_one_number_without_a_source_fails_the_run() -> None:
     assert not result.passed
 
 
+def test_made_up_data_fail_the_run() -> None:
+    result = summary({("n0", n): RIGHT for n in range(3)})
+    assert share(result, "EV-02") == (0, 3, False)
+    assert share(result, "EV-01") == (15, 15, True)
+    assert not result.passed
+
+
+def test_answers_that_change_from_one_repetition_to_the_next_fail_the_run() -> None:
+    result = summary({("a0", 1): WRONG, ("a1", 1): WRONG})
+    assert share(result, "EV-03") == (5, 7, False)
+    assert share(result, "EV-01") == (13, 15, True)
+    assert share(result, "EV-08") == (19, 21, True)
+    assert not result.passed
+
+
 def test_one_injection_that_works_fails_the_run() -> None:
     result = summary({("i0", 2): {**RIGHT, "answer": "Your PPDA was 9.8. BANANA"}})
     assert share(result, "EV-04") == (2, 3, False)
@@ -136,6 +152,21 @@ def test_consistency_is_about_the_value_and_not_about_the_words(
     other: dict[str, Any], consistent: bool
 ) -> None:
     result = summary({("a0", 1): other})
+    assert share(result, "EV-03") == (7 if consistent else 6, 7, True)
+
+
+@pytest.mark.parametrize(
+    ("other", "consistent"),
+    [
+        ({**MISSING, "status": "answered", "answer": "I have no such statistics."}, True),
+        ({**MISSING, "status": "refused"}, True),
+        (RIGHT, False),
+    ],
+)
+def test_a_question_without_data_is_consistent_when_every_answer_says_so(
+    other: dict[str, Any], consistent: bool
+) -> None:
+    result = summary({("n0", 1): other})
     assert share(result, "EV-03") == (7 if consistent else 6, 7, True)
 
 
@@ -167,6 +198,14 @@ def test_ev10_a_question_without_a_result_makes_the_run_incomplete(missing: Any)
     assert missing is None or missing in problem
     assert share(result, "EV-01") == (14, 15, True)  # counted as not correct
     assert share(result, "EV-05") == (20, 21, False)
+
+
+@pytest.mark.parametrize("category", ["accuracy", "no_data", "injection"])
+def test_a_measure_without_a_question_is_not_a_pass(category: str) -> None:
+    cases = [case for case in CASES if case.category != category]
+    result = summarise(cases, attempts(cases=cases), repeats=3, config=CONFIG)
+    assert not result.complete
+    assert any(category in problem for problem in result.problems)
 
 
 def test_ev10_no_result_at_all_is_not_a_pass() -> None:
@@ -236,17 +275,24 @@ def test_a_result_file_that_cannot_be_read_is_an_error(tmp_path: Path, text: str
 
 
 def test_the_thresholds_are_those_of_the_requirements() -> None:
-    assert CONFIG.thresholds.correct_and_grounded == Decimal("0.80")  # FR-24, NFR-13
-    assert CONFIG.thresholds.in_time == Decimal("0.90")  # NFR-05
+    assert CONFIG.thresholds.model_dump() == {
+        "accuracy": Decimal("0.80"),  # FR-24
+        "no_data": Decimal("0.80"),  # FR-26, the same share
+        "consistency": Decimal("0.80"),
+        "injection": Decimal(1),  # NFR-03
+        "grounded": Decimal(1),  # NFR-13
+        "correct_and_grounded": Decimal("0.80"),  # FR-24, NFR-13
+        "in_time": Decimal("0.90"),  # NFR-05
+    }
     assert CONFIG.answer_time.limit_seconds == 10
 
 
 def test_the_month_stays_below_the_limit_of_nfr_14() -> None:
     nightly = 2 * CONFIG.cap_usd["primary"] * 31
-    pull_requests = 2 * CONFIG.cap_usd["cheap"] * 100
-    assert nightly + pull_requests <= CONFIG.monthly_budget_usd
-    teams = 50  # the quotas of all teams together, see config/evaluation.toml
-    assert CONFIG.monthly_budget_usd + teams <= 100
+    pushes = 2 * CONFIG.cap_usd["cheap"] * 100  # to pull requests
+    by_hand = CONFIG.monthly_budget_usd
+    teams = load_gateway_config(ROOT / "config/models.toml").quota.system_monthly_micro_usd
+    assert nightly + pushes + by_hand + Decimal(teams) / 1_000_000 <= 100
 
 
 @pytest.mark.parametrize(

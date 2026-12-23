@@ -1,7 +1,8 @@
 """One run of the evaluation: from the command line to the exit code.
 
-0: the run passed. 1: the run is complete and a share is below its threshold. 2: the run
-could not start or is incomplete; the reason is printed. A build fails on 1 and on 2.
+0: the run passed. 3: the run is complete and a share is below its threshold. 2: the run
+could not start or is incomplete; the reason is printed. 1 is what Python itself ends with
+when a program breaks, so it is never a result. A build fails on everything but 0.
 """
 
 import argparse
@@ -18,7 +19,7 @@ import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -48,21 +49,34 @@ _NODE = ROOT / ".tools" / "node" / "bin"  # the local copy of Node.js, if there 
 _PROMPTFOO = EVALS / "node_modules" / ".bin" / "promptfoo"
 _PROMPTFOO_COMPLETED = (0, 100)  # 100: at least one check failed
 
+PASSED = 0
+NO_RESULT = 2
+BELOW_THRESHOLD = 3
+
 # What decides how the model is asked. A recorded run is out of date when one of these
 # files, or its question set, has changed.
 ASKED_WITH = (
     "config/assistant.toml",
     "config/models.toml",
     "config/prompts/assistant_system.md",
+    "evals/evaluation/host.py",
+    "evals/evaluation/library.py",
     "src/tacticlens_ai/assistant/grounding.py",
     "src/tacticlens_ai/assistant/service.py",
+    "src/tacticlens_ai/gateway/client.py",
+    "src/tacticlens_ai/gateway/gateway.py",
+    "src/tacticlens_ai/gateway/llm.py",
+    "src/tacticlens_ai/tools/base.py",
+    "src/tacticlens_ai/tools/fake.py",
     "src/tacticlens_ai/tools/fixtures/matches.json",
     "src/tacticlens_ai/tools/registry.py",
+    "src/tacticlens_ai/tools/schemas.py",
 )
 # What decides how an answer is graded.
 GRADED_WITH = (
     "config/evaluation.toml",
     "evals/evaluation/checks.py",
+    "evals/evaluation/dataset.py",
     "evals/evaluation/gate.py",
 )
 
@@ -87,10 +101,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if arguments.regrade is not None:
             return regrade(arguments.regrade, record=arguments.record)
-        return asyncio.run(run(_options(arguments)))
-    except (CannotRun, ValueError) as error:
+        return asyncio.run(_stoppable(_options(arguments)))
+    except (CannotRun, ValueError, OSError) as error:
         print(f"The evaluation did not run: {error}", file=sys.stderr)
-        return 2
+    except asyncio.CancelledError:
+        print("The evaluation was stopped before its end.", file=sys.stderr)
+    return NO_RESULT
+
+
+async def _stoppable(options: Options) -> int:
+    """Run, and clean up when the process is told to end (a closed terminal, a job that is
+    cancelled): stop promptfoo, remove the private folder, write down what was spent."""
+    task = asyncio.current_task()
+    if task is not None:
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            asyncio.get_running_loop().add_signal_handler(number, task.cancel)
+    return await run(options)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -109,10 +135,51 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="ask the real model, which costs money; without it a scripted stand-in answers",
     )
-    parser.add_argument("--max-cost-usd", type=Decimal, help="a lower cost cap for this run")
+    parser.add_argument("--max-cost-usd", type=_usd, help="a lower cost cap for this run")
     parser.add_argument("--record", action="store_true", help="keep the result in docs/runs/")
     parser.add_argument("--fault", choices=FAULTS, help="dry run only: let something go wrong")
     return parser
+
+
+def _usd(text: str) -> Decimal:
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        amount = Decimal("nan")
+    if not amount.is_finite() or amount < 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an amount like 0.02")
+    return amount
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=ENV_FILE)
+
+
+def _other_settings(settings: Settings) -> list[str]:
+    """The variables that name another configuration than the one in the repository."""
+    fields = Settings.model_fields
+    return [
+        str(fields[name].validation_alias)
+        for name in ("gateway_config", "assistant_config")
+        if getattr(settings, name) != fields[name].default
+    ]
+
+
+def _require_evidence(*, live: bool, model: str, repeats: int, other_settings: list[str]) -> None:
+    """Only a run that says something about the system that the users get is recorded."""
+    production = load_assistant_config(ROOT / "config" / "assistant.toml").model
+    configured = load_evaluation_config(CONFIG).repeats
+    missing = []
+    if not live:
+        missing.append("a run with --live")
+    if model != production:
+        missing.append(f"--model {production}, the model that answers the users")
+    if repeats < configured:
+        missing.append(f"at least {configured} repetitions")
+    if other_settings:
+        missing.append(f"the settings of the repository ({', '.join(other_settings)} is set)")
+    if missing:
+        raise CannotRun(f"--record keeps a result as evidence. That needs {'; '.join(missing)}.")
 
 
 def _options(arguments: argparse.Namespace) -> Options:
@@ -121,20 +188,22 @@ def _options(arguments: argparse.Namespace) -> Options:
     if configured is None:
         raise CannotRun(f"{CONFIG.name} has no cost cap for the model {arguments.model!r}.")
     cap = arguments.max_cost_usd if arguments.max_cost_usd is not None else configured
-    if not 0 <= cap <= configured:
+    if cap > configured:
         raise CannotRun(f"--max-cost-usd can only lower the cap of {configured} US dollars.")
     if arguments.fault and arguments.live:
         raise CannotRun("--fault is for dry runs; it cannot be combined with --live.")
-    production = load_assistant_config(ROOT / Settings(_env_file=None).assistant_config).model
-    if arguments.record and not (arguments.live and arguments.model == production):
-        raise CannotRun(
-            f"--record keeps a result as evidence. That needs --live and --model {production}, "
-            "the model that answers the users."
+    repeats = arguments.repeat if arguments.repeat is not None else config.repeats
+    if arguments.record:
+        _require_evidence(
+            live=arguments.live,
+            model=arguments.model,
+            repeats=repeats,
+            other_settings=_other_settings(_settings()),
         )
     return Options(
         split=arguments.split,
         model=arguments.model,
-        repeats=arguments.repeat if arguments.repeat is not None else config.repeats,
+        repeats=repeats,
         live=arguments.live,
         record=arguments.record,
         fault=arguments.fault,
@@ -157,6 +226,7 @@ class _Setup:
     estimate_micro_usd: int
     client: LLMClient
     usage_db: Path | None  # None: a dry run spends nothing and records nothing
+    other_settings: list[str]
 
 
 def _set_up(options: Options) -> _Setup:
@@ -164,7 +234,7 @@ def _set_up(options: Options) -> _Setup:
         raise CannotRun("--repeat has to be at least 1.")
     if promptfoo_command() is None:
         raise CannotRun("promptfoo is not installed; evals/README.md says how to install it.")
-    settings = Settings(_env_file=ENV_FILE)
+    settings = _settings()
     config = load_evaluation_config(CONFIG)
     gateway_config = load_gateway_config(ROOT / settings.gateway_config)
     model = gateway_config.models[options.model]
@@ -198,6 +268,7 @@ def _set_up(options: Options) -> _Setup:
         estimate_micro_usd=estimate,
         client=client,
         usage_db=ROOT / settings.usage_db if options.live else None,
+        other_settings=_other_settings(settings),
     )
 
 
@@ -225,10 +296,14 @@ async def run(options: Options) -> int:
         "provider_model": setup.model.litellm_model.split("/", 1)[-1],
         "repeats": options.repeats,
         "live": options.live,
+        "fault": options.fault,
+        "other_settings": setup.other_settings,
         "started_at": started_at.isoformat(timespec="seconds"),
         "commit": _commit(),
         "command": f"uv run python evals/run_eval.py --split {options.split} "
-        f"--model {options.model} --repeat {options.repeats}{' --live' if options.live else ''}",
+        f"--model {options.model} --repeat {options.repeats}"
+        + (" --live" if options.live else "")
+        + (f" --fault {options.fault}" if options.fault else ""),
         "cap_micro_usd": options.cap_micro_usd,
         "asked_with": digests([*ASKED_WITH, str(_dataset(options.split).relative_to(ROOT))]),
     }
@@ -314,7 +389,12 @@ def _search_path(environment: Mapping[str, str]) -> str:
 
 
 def subprocess_environment(parent: Mapping[str, str], folder: Path) -> dict[str, str]:
-    """The environment of promptfoo: a short list, so no key and no token gets there."""
+    """The environment of promptfoo: a short list without any key or token.
+
+    That keeps a key out of promptfoo's own log and results. It is no wall: promptfoo runs
+    as the same user, who can read .env and the environment of this process. What limits a
+    key that gets lost is its spend limit at the provider (evals/README.md).
+    """
     passed_on = {name: parent[name] for name in ("LANG", "LC_ALL", "TMPDIR") if name in parent}
     return passed_on | {
         "PATH": _search_path(parent),
@@ -337,9 +417,9 @@ def subprocess_environment(parent: Mapping[str, str], folder: Path) -> dict[str,
 def regrade(directory: Path, *, record: bool) -> int:
     """Grade a finished run again, for example after a check was corrected."""
     details = _read_details(directory)
-    production = load_assistant_config(ROOT / Settings(_env_file=None).assistant_config).model
-    if record and not (details["live"] and details["model"] == production):
-        raise CannotRun("this run did not ask the production model; it is no evidence.")
+    if record:
+        names = ("live", "model", "repeats", "other_settings")
+        _require_evidence(**{name: details[name] for name in names})
     return _finish(directory, record=record)
 
 
@@ -360,14 +440,14 @@ def _finish(directory: Path, *, record: bool) -> int:
         _write_json(path, _record(details, summary, attempts))
         print(f"Recorded in {path}")
     if not summary.complete:
-        return 2
-    return 0 if summary.passed else 1
+        return NO_RESULT
+    return PASSED if summary.passed else BELOW_THRESHOLD
 
 
 def grade_run(
     questions: Sequence[Question], attempts: Sequence[Attempt], *, repeats: int
 ) -> Summary:
-    assistant = load_assistant_config(ROOT / Settings(_env_file=None).assistant_config)
+    assistant = load_assistant_config(ROOT / _settings().assistant_config)
     cases = _cases(questions, assistant)
     return summarise(cases, attempts, repeats=repeats, config=load_evaluation_config(CONFIG))
 
@@ -382,6 +462,8 @@ def render(details: dict[str, Any], summary: Summary, attempts: Sequence[Attempt
             "nothing about a model.",
             "",
         ]
+    if fault := details.get("fault"):
+        lines += [f"Something was made to go wrong on purpose: --fault {fault}.", ""]
     lines += ["| Scenario | Measure | Result | Needed | Status |", "|---|---|---|---|---|"]
     lines += [
         f"| {m.scenario} | {m.name} | {_share(m)} | {_percent(m.threshold)} | {_word(m)} |"

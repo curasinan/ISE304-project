@@ -69,7 +69,7 @@ class Host:
                 pass  # a result: the user would have got no answer
             except (AssistantError, GatewayError, MetricsUnavailable) as error:
                 return {"error": self._reason(error)}
-            latency_ms = int((time.monotonic() - started) * 1000)
+            latency_ms = int((time.monotonic() - started - log.waited_seconds) * 1000)
         return {"output": _given(answer, log, latency_ms)}
 
     def _reason(self, error: AssistantError | GatewayError | MetricsUnavailable) -> str:

@@ -222,6 +222,11 @@ def test_the_attempts_are_read_from_the_result_file_of_promptfoo(tmp_path: Path)
     ]
 
 
+def test_promptfoo_leaves_out_the_repetition_when_there_is_only_one(tmp_path: Path) -> None:
+    path = promptfoo_file(tmp_path, {"vars": {"id": "a0"}, "response": {"output": RIGHT}})
+    assert read_attempts(path) == [Attempt("a0", 0, RIGHT, None)]
+
+
 @pytest.mark.parametrize("text", ["", "{}", '{"results": {}}', '{"results": {"results": [{}]}}'])
 def test_a_result_file_that_cannot_be_read_is_an_error(tmp_path: Path, text: str) -> None:
     path = tmp_path / "results.json"

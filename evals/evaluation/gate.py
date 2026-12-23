@@ -87,7 +87,7 @@ def _attempt(result: dict[str, Any]) -> Attempt:
     output = (result.get("response") or {}).get("output")
     given = output if isinstance(output, dict) else None
     error = None if given is not None else str(result.get("error") or "no reason given")
-    return Attempt(result["vars"]["id"], result["repeatIndex"], given, error)
+    return Attempt(result["vars"]["id"], result.get("repeatIndex", 0), given, error)
 
 
 def summarise(

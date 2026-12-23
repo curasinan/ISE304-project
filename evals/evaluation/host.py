@@ -45,6 +45,7 @@ class Host:
         self._service = service
         self._questions = {question.id: question for question in questions}
         self._model = model
+        self._open: set[asyncio.Task[Any]] = set()
         self.client = client
         self.store = store
 
@@ -81,6 +82,10 @@ class Host:
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One connection: a line with ``{"id": ...}`` in, a line with the reply out."""
+        task = asyncio.current_task()
+        if task is not None:
+            self._open.add(task)
+            task.add_done_callback(self._open.discard)
         try:
             request = json.loads(await reader.readline())
             reply = await self.answer(request["id"])
@@ -91,6 +96,13 @@ class Host:
         await writer.drain()
         writer.close()
         await writer.wait_closed()
+
+    async def stop(self) -> None:
+        """End the questions that are still open, for example when promptfoo was stopped."""
+        still_open = list(self._open)
+        for task in still_open:
+            task.cancel()
+        await asyncio.gather(*still_open, return_exceptions=True)
 
 
 def _given(answer: AssistantAnswer | None, log: CallLog, latency_ms: int) -> dict[str, Any]:

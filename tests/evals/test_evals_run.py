@@ -15,9 +15,10 @@ import yaml
 
 import gen_test_results
 from evaluation import promptfoo_hooks, run
+from evaluation.config import load_evaluation_config
 from evaluation.dataset import load_questions, team_names
 from evaluation.gate import Attempt
-from evaluation.host import build_host
+from evaluation.host import Host, build_host
 from evaluation.run import Options, main, promptfoo_command, subprocess_environment
 from evaluation.stand_in import StandInModel
 from tacticlens_ai.assistant.config import load_assistant_config
@@ -46,24 +47,30 @@ def output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 # --- the stand-in model -----------------------------------------------------------------
 
 
-async def stand_in_attempts(split: str, fault: str | None = None) -> list[Attempt]:
+async def stand_in_host(
+    split: str, fault: str | None = None, model: str = "cheap", cap: int = 10**7
+) -> Host:
     questions = QUESTIONS[split]
 
     async def no_wait(_: float) -> None: ...
 
-    host = await build_host(
+    return await build_host(
         client=StandInModel(questions, fault=fault),
         store=SqliteUsageStore(":memory:"),
         gateway_config=load_gateway_config(ROOT / "config/models.toml"),
         assistant_config=load_assistant_config(ROOT / "config/assistant.toml"),
         questions=questions,
-        model="cheap",
-        cap_micro_usd=10**7,
+        model=model,
+        cap_micro_usd=cap,
         monthly_micro_usd=10**8,
         sleep=no_wait,
     )
+
+
+async def stand_in_attempts(split: str, fault: str | None = None) -> list[Attempt]:
+    host = await stand_in_host(split, fault)
     made = []
-    for question in questions:
+    for question in QUESTIONS[split]:
         reply = await host.answer(question.id)
         made.append(Attempt(question.id, 0, reply.get("output"), reply.get("error")))
     return made
@@ -94,6 +101,22 @@ async def test_ev10_an_unreachable_provider_gives_no_result_for_any_question() -
     summary = run.grade_run(QUESTIONS["dev"], attempts, repeats=1)
     assert not summary.complete
     assert "connection" in summary.problems[0]
+
+
+@pytest.mark.parametrize("split", ["dev", "test"])
+@pytest.mark.parametrize("model", ["primary", "cheap"])
+async def test_ev07_a_run_that_costs_what_is_expected_fits_under_its_cap(
+    model: str, split: str
+) -> None:
+    # The cap has to leave room for the most that the last call could cost, or a normal
+    # run ends incomplete although it is far from the cap.
+    config = load_evaluation_config(ROOT / "config/evaluation.toml")
+    host = await stand_in_host(split, model=model, cap=int(config.cap_usd[model] * 1_000_000))
+    for question in QUESTIONS[split] * config.repeats:
+        assert "output" in await host.answer(question.id)
+    models = load_gateway_config(ROOT / "config/models.toml").models
+    estimate = run.estimate_micro_usd(models[model], 30, config)
+    assert estimate <= host.client.spent_micro_usd * 1.01  # the stand-in uses what is expected
 
 
 # --- before the start -------------------------------------------------------------------
@@ -157,8 +180,8 @@ def test_ev07_a_run_whose_estimate_is_above_its_cap_is_not_started(
 def test_ev07_the_cap_of_the_configuration_cannot_be_raised(
     started: list[Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["--split", "dev", "--model", "cheap", "--max-cost-usd", "0.06"]) == 2
-    assert "0.05" in capsys.readouterr().err
+    assert main(["--split", "dev", "--model", "cheap", "--max-cost-usd", "0.05"]) == 2
+    assert "0.04" in capsys.readouterr().err
     assert started == []
 
 

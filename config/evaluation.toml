@@ -11,15 +11,20 @@ run_timeout_seconds = 1500
 # What the evaluation may spend in a calendar month, on top of the cap of each run. Only
 # runs that share a usage database are added up: on GitHub Actions every run starts with
 # an empty one, and there the cap of a run times the number of runs is the limit.
-monthly_budget_usd = "45.00"
+#
+# NFR-14 allows 100 US dollars a month for everything:
+#   nightly, both sets on the primary model          2 x 0.60 x 31  = 37.20
+#   100 pull requests, both sets on the cheap model  2 x 0.04 x 100 =  8.00
+#   runs by hand while the prompt is developed                         3.80
+#   the quotas of all teams together                                  50.00
+monthly_budget_usd = "49.00"
 
 # The most one run (one question set) may cost, by model alias. A model call that could
-# pass it is not made, and the run is incomplete. NFR-14 allows 100 US dollars a month
-# for everything: two sets a night on the primary model are at most 2 x 0.50 x 31 = 31,
-# 100 pull requests on the cheap model at most 2 x 0.05 x 100 = 10.
+# pass it is not made, and the run is incomplete. Before each call the most it can cost is
+# set aside (primary: about 0.06), so the cap has to be that much above the expected cost.
 [cap_usd]
-primary = "0.50"
-cheap = "0.05"
+primary = "0.60"
+cheap = "0.04"
 local = "0"
 
 # What one question is expected to use, all its model calls together. Measured once, on

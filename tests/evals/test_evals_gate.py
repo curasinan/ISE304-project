@@ -245,6 +245,8 @@ def test_the_month_stays_below_the_limit_of_nfr_14() -> None:
     nightly = 2 * CONFIG.cap_usd["primary"] * 31
     pull_requests = 2 * CONFIG.cap_usd["cheap"] * 100
     assert nightly + pull_requests <= CONFIG.monthly_budget_usd
+    teams = 50  # the quotas of all teams together, see config/evaluation.toml
+    assert CONFIG.monthly_budget_usd + teams <= 100
 
 
 @pytest.mark.parametrize(
@@ -253,7 +255,7 @@ def test_the_month_stays_below_the_limit_of_nfr_14() -> None:
         ("repeats = 3", "repeats = 0"),
         ('accuracy = "0.80"', 'accuracy = "1.80"'),
         ('accuracy = "0.80"', ""),
-        ('primary = "0.50"', 'primary = "-1"'),
+        ('primary = "0.60"', 'primary = "-1"'),
         ("concurrency = 4", "concurency = 4"),
     ],
 )

@@ -15,6 +15,8 @@ dependencies = [
     # ([tool.uv] exclude-newer = "7 days"); adding it now would reject this pin, which
     # was 3 days old when the lock was taken on 2026-12-22.
     "litellm==1.114.2",
+    "langfuse>=5.3,<6",
+    "prometheus-client>=0.27,<0.28",
 ]
 
 [dependency-groups]

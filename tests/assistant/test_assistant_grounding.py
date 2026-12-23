@@ -192,6 +192,7 @@ UNGROUNDED = [
     # The neighbour of a year has to be a word without a number, and it has to be written.
     ("He took 2019 1923 shots.", (54.3,), ["2019", "1923"], ("Kartal 2019 1923",)),
     ("\u2460 1923 had 54.3.", (54.3,), ["\u2460", "1923"], ("\u2460 1923",)),
+    ("A\u00b2 1923 had 54.3.", (54.3,), ["\u00b2", "1923"], ("A\u00b2 1923",)),
     ("In 1923 they had 54.3 %.", (54.3,), ["1923"], ("Kartal 1923",)),
     ("Kartal 1799 and 2100.", (54.3,), ["1799", "2100"], ("Kartal 1799 2100",)),
     ("Kartal 12345 had 54.3 %.", (54.3,), ["12345"], ("Kartal 12345",)),
@@ -316,6 +317,7 @@ def test_as04_text_fields_of_a_statistic_are_no_source() -> None:
     [
         ("unit", "per 90 min", "He played 90 minutes."),
         ("unit", "of 5", "Kartal SK had a PPDA of 5."),
+        ("unit", "U19", "The U19 had a PPDA of 9.8."),
         ("name", "xG per 90", "He played 90 minutes, xG per 90."),
         ("name", "PPDA of 1923", "A PPDA of 1923."),
         ("name", "Shots of the U19", "The U19 had 9.8."),

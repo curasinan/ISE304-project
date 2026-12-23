@@ -280,12 +280,17 @@ class StatWithNote(Stat):
     ids=lambda output: repr(output)[:60],
 )
 async def test_as17_a_result_that_does_not_fit_the_schema_is_a_failure(
-    unchecked: ToolOutput,
+    unchecked: ToolOutput, caplog: pytest.LogCaptureFixture
 ) -> None:
     provider = SpyProvider(shots_result=unchecked)
 
     with pytest.raises(MetricsUnavailable):
         await run(provider, call("shots", '{"team": "own"}'))
+
+    # The log says what kind of problem it was, without the data.
+    assert "does not fit the schema in shots" in caplog.text
+    assert "SYSTEM" not in caplog.text
+    assert "xxx" not in caplog.text
 
 
 async def test_as08_a_field_that_is_not_in_the_schema_does_not_reach_the_model() -> None:

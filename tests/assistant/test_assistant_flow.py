@@ -4,6 +4,7 @@ Scenarios AS-03 to AS-06, AS-09, AS-12 and AS-15.
 """
 
 import json
+import logging
 from itertools import pairwise
 
 import pytest
@@ -600,7 +601,10 @@ async def test_as15_a_last_call_that_cannot_end_in_an_answer_is_not_made() -> No
     assert len(rig.calls()) == 2
 
 
-async def test_as15_tool_results_that_fill_the_conversation_end_the_question() -> None:
+async def test_as15_tool_results_that_fill_the_conversation_end_the_question(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
     # The user cannot shorten anything: this is not the HTTP 413 of a question that is too long.
     long_result = data(*[stat(f"s{n}", n, name="x" * 200, team="y" * 80) for n in range(100)])
     calls = [tool_call("team_metrics", '{"team": "own"}', call_id=f"toolu_{n}") for n in range(3)]
@@ -616,6 +620,18 @@ async def test_as15_tool_results_that_fill_the_conversation_end_the_question() -
     assert answer.used_stats == []
     assert answer.used_tools == []
     assert len(rig.calls()) == 1
+    assert [r.model_calls for r in caplog.records if hasattr(r, "model_calls")] == [1]
+
+
+async def test_as04_the_request_to_write_again_names_at_most_twenty_numbers() -> None:
+    many = "Values: " + ", ".join(f"{n}.77" for n in range(101, 131)) + "."
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says(many), says(GROUNDED)]})
+
+    await ask(rig)
+
+    correction = rig.calls()[2].messages[-1]["content"]
+    assert "120.77" in correction
+    assert "121.77" not in correction
 
 
 async def test_as04_the_request_to_write_again_names_no_endless_number() -> None:

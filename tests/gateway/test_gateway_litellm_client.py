@@ -753,3 +753,25 @@ def test_gw14_registering_the_local_model_logs_no_warning(
     make_client()
 
     assert [record.getMessage() for record in caplog.records] == []
+
+
+async def test_ob08_the_library_writes_nothing_beside_the_log_of_the_service(
+    provider: Provider, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What the library does by itself: help texts in colour, and handlers of its own.
+    monkeypatch.setattr(litellm, "suppress_debug_info", False)
+    own = logging.getLogger("LiteLLM")
+    monkeypatch.setattr(own, "handlers", [logging.StreamHandler()])
+    provider.mock = {"mock_response": Exception("the provider is down")}
+
+    client = make_client()
+    with pytest.raises(ProviderError):
+        await client.complete(call())
+    own.warning("a warning of the library")
+
+    # One line for each warning, from the log of the service and in its format.
+    written = capfd.readouterr()
+    assert written.out == ""
+    assert "LiteLLM" not in written.err
+    assert own.handlers == []
+    assert own.propagate

@@ -64,6 +64,9 @@ OUTCOMES = (
     "cancelled",
     "internal_error",
 )
+# The one path that users ask, and every status that it documents.
+_ASK = ("/assistant/ask", "POST")
+_ASK_STATUSES = (200, 400, 401, 402, 403, 413, 415, 422, 500, 502, 503)
 
 # NFR-05 is about 10 seconds: both histograms of answers have a boundary there.
 _REQUEST_SECONDS = (0.01, 0.05, 0.1, 0.5, 1, 2, 3, 4, 5, 7.5, 10, 15, 30, 60, 120, 300)
@@ -163,13 +166,16 @@ class ServiceMetrics(Observer):
         )
         self._store_up = Gauge(
             "tacticlens_usage_store_up",
-            "1 when the usage records could be read for this page, else 0",
+            "1 when the usage records could be read and written for this page, else 0",
             registry=registry,
         )
         self._start_at_zero(tuple(models))
 
     def _start_at_zero(self, models: tuple[str, ...]) -> None:
         """Create the series that can appear, so that their first event is an increase."""
+        self._request_seconds.labels(*_ASK)
+        for http_status in _ASK_STATUSES:
+            self._requests.labels(*_ASK, str(http_status))
         for purpose in PURPOSES:
             self._fallbacks.labels(purpose)
             self._question_seconds.labels(purpose)
@@ -220,7 +226,7 @@ class ServiceMetrics(Observer):
     # --- the page -------------------------------------------------------------------
 
     def show_month(self, budget: "MonthBudget | None") -> None:
-        """Set the spend of the month; None when the usage records cannot be read."""
+        """Set the spend of the month; None when the usage store does not work."""
         self._store_up.set(0 if budget is None else 1)
         unknown = float("nan")  # not the last value: it would look like a fresh one
         self._month_cost.set(unknown if budget is None else budget.spent_micro_usd / 1_000_000)

@@ -47,7 +47,8 @@ async def test_ob08_the_log_of_a_question_holds_none_of_its_texts(
 
     page = "\n".join(JsonFormatter().format(record) for record in caplog.records)
     assert caplog.records
-    for text in (QUESTION, "9.8", rig.service.config.system_prompt):
+    # The whole answer: "9.8" alone is in the time of a line now and then (...:19.812).
+    for text in (QUESTION, "A PPDA of 9.8", rig.service.config.system_prompt):
         assert text not in page
 
 

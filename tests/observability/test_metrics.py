@@ -8,8 +8,9 @@ import pytest
 from support.assistant_factory import OWN_METRICS, asks_for, make_assistant, says
 from support.assistant_factory import ask as ask_assistant
 from support.fake_llm import CHEAP, LOCAL, PRIMARY, Fail, Reply
-from support.gateway_factory import ONE_REQUEST, ask, make_gateway
+from support.gateway_factory import ONE_REQUEST, ask, config_data, make_gateway
 from support.metrics import MATCH, PLAYER, TEAM
+from tacticlens_ai.api.assistant import router as assistant_router
 from tacticlens_ai.assistant import errors as assistant_errors
 from tacticlens_ai.assistant.errors import RoleNotAllowed
 from tacticlens_ai.assistant.schemas import AssistantAnswer
@@ -87,6 +88,22 @@ async def test_ob03_a_refusal_by_the_quota_is_counted() -> None:
 
     refusals = "tacticlens_llm_quota_refusals_total"
     assert value(metrics, refusals, purpose="assistant", scope="team") == 1
+    assert value(metrics, refusals, purpose="assistant", scope="system") == 0
+
+
+async def test_ob03_a_refusal_by_the_limit_of_all_teams_is_counted_as_such() -> None:
+    metrics = ServiceMetrics(MODELS)
+    config = config_data()
+    config["quota"]["system_monthly_usd"] = "0.0001"
+    config["quota"]["default_team_monthly_usd"] = "0.0001"
+    h = make_gateway(config=config, observers=[metrics])
+    await h.store.set_quota("t-01", 5_000_000, "admin")
+
+    with pytest.raises(QuotaExceeded):
+        await h.gateway.complete(ask())
+
+    refusals = "tacticlens_llm_quota_refusals_total"
+    assert value(metrics, refusals, purpose="assistant", scope="system") == 1
 
 
 def test_ob03_what_can_happen_is_zero_before_it_happens() -> None:
@@ -120,6 +137,34 @@ def test_ob03_every_way_to_fail_or_to_end_has_a_series_from_the_start() -> None:
         "cancelled",
         "internal_error",
     }
+
+
+def test_ob03_every_documented_answer_of_the_assistant_has_a_series_from_the_start() -> None:
+    metrics = ServiceMetrics(MODELS)
+    (route,) = [r for r in assistant_router.routes if r.path == "/assistant/ask"]
+    labels = {"route": route.path, "method": "POST"}
+
+    for status in ("200", *(str(status) for status in route.responses)):
+        requests = value(metrics, "tacticlens_http_requests_total", **labels, status=status)
+        assert requests == 0, status
+    assert value(metrics, "tacticlens_http_request_duration_seconds_count", **labels) == 0
+
+
+async def test_ob03_times_are_in_seconds_and_are_those_of_the_question_and_its_calls() -> None:
+    metrics = ServiceMetrics(MODELS)
+    slow = says("A PPDA of 9.8.", delay=0.05)
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), slow]}, observers=[metrics])
+
+    await ask_assistant(rig)
+
+    call = value(metrics, "tacticlens_llm_call_duration_seconds_sum", model=PRIMARY)
+    question = value(
+        metrics, "tacticlens_assistant_question_duration_seconds_sum", purpose="assistant"
+    )
+    assert 0.04 < call < 5
+    assert 0.04 < question < 5
+    # Claude answered, so nothing started again on the local model.
+    assert value(metrics, "tacticlens_assistant_fallbacks_total", purpose="assistant") == 0
 
 
 def test_ob03_requests_are_counted_by_route_and_status() -> None:

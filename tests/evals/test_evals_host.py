@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +14,10 @@ from evaluation.library import TEAM
 from evaluation.metered import worst_case_micro_usd
 from support.assistant_factory import asks_for, says, tool_call
 from support.fake_llm import CHEAP, PRIMARY, Fail, FakeLLMClient, Reply
+from support.observers import Recorder
 from tacticlens_ai.assistant.config import load_assistant_config
 from tacticlens_ai.gateway import load_gateway_config
+from tacticlens_ai.observability.events import Observer
 from tacticlens_ai.usage import SqliteUsageStore
 
 ROOT = Path(__file__).parents[2]
@@ -27,7 +30,13 @@ async def no_wait(_: float) -> None:
     return None
 
 
-async def host(*steps: Any, cap: int = 10**7, monthly: int = 10**8, model: str = "primary") -> Host:
+async def host(
+    *steps: Any,
+    cap: int = 10**7,
+    monthly: int = 10**8,
+    model: str = "primary",
+    observers: Sequence[Observer] = (),
+) -> Host:
     provider_model = {"primary": PRIMARY, "cheap": CHEAP}[model]
     built = await build_host(
         client=FakeLLMClient({provider_model: list(steps)}),
@@ -39,6 +48,7 @@ async def host(*steps: Any, cap: int = 10**7, monthly: int = 10**8, model: str =
         cap_micro_usd=cap,
         monthly_micro_usd=monthly,
         sleep=no_wait,
+        observers=observers,
     )
     return built
 
@@ -173,3 +183,14 @@ async def test_a_fault_of_the_evaluation_itself_is_an_error_and_not_silence(
 
     monkeypatch.setattr(asked, "answer", broken)
     assert "KeyError" in (await exchange(asked, b'{"id": "dev-01"}\n'))["error"]
+
+
+async def test_a_monitor_sees_the_calls_of_a_run() -> None:
+    # FR-38: the calls of an evaluation can be traced like any other.
+    seen = Recorder()
+    built = await host(asks_for(COMPARE), says("no numbers"), observers=[seen])
+
+    await built.answer("dev-01")
+
+    assert [event.purpose for event in seen.of("call_started")] == ["evaluation"] * 2
+    assert [event.purpose for event in seen.of("question_finished")] == ["evaluation"]

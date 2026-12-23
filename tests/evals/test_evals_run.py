@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import gen_test_results
 from evaluation import promptfoo_hooks, run
@@ -24,6 +25,7 @@ from evaluation.host import Host, build_host
 from evaluation.library import TEAM
 from evaluation.run import Options, main, promptfoo_command, subprocess_environment
 from evaluation.stand_in import StandInModel
+from support.langfuse_stand_in import SECRET, without_network
 from tacticlens_ai.assistant.config import load_assistant_config
 from tacticlens_ai.gateway import load_gateway_config
 from tacticlens_ai.usage import SqliteUsageStore
@@ -360,6 +362,24 @@ def test_ev07_a_live_run_is_written_to_the_usage_database_with_its_monthly_budge
     assert rows == {("evaluation", "evaluation")}
     config = load_evaluation_config(ROOT / "config/evaluation.toml")
     assert quota == int(config.monthly_budget_usd * 1_000_000)
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_only_a_live_run_is_traced(
+    live: bool, short_cut: list[Path], real_client: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", f"pk-lf-test-evaluation-{live}")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
+
+    assert main(["--split", "dev", "--repeat", "1", *(["--live"] if live else [])]) == 0
+
+    # The scripted answers of a dry run say nothing about the assistant.
+    questions = [s for s in exporter.get_finished_spans() if s.name == "assistant-question"]
+    assert len(questions) == (len(QUESTIONS["dev"]) if live else 0)
+    assert all(s.attributes["langfuse.trace.tags"] == ("evaluation",) for s in questions)
 
 
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])

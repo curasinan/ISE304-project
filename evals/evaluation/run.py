@@ -36,6 +36,7 @@ from tacticlens_ai.gateway import GatewayConfig, ModelConfig, load_gateway_confi
 from tacticlens_ai.gateway.cost import cost_micro_usd
 from tacticlens_ai.gateway.errors import format_usd
 from tacticlens_ai.gateway.llm import LLMClient
+from tacticlens_ai.observability.tracing import LangfuseTracing, build_tracing
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.usage import SqliteUsageStore
 
@@ -227,6 +228,7 @@ class _Setup:
     client: LLMClient
     usage_db: Path | None  # None: a dry run spends nothing and records nothing
     other_settings: list[str]
+    tracing: LangfuseTracing | None  # None too when the keys of Langfuse are not set
 
 
 def _set_up(options: Options) -> _Setup:
@@ -269,6 +271,7 @@ def _set_up(options: Options) -> _Setup:
         client=client,
         usage_db=ROOT / settings.usage_db if options.live else None,
         other_settings=_other_settings(settings),
+        tracing=build_tracing(settings) if options.live else None,
     )
 
 
@@ -321,6 +324,7 @@ async def run(options: Options) -> int:
             cap_micro_usd=options.cap_micro_usd,
             monthly_micro_usd=int(setup.config.monthly_budget_usd * 1_000_000),
             sleep=asyncio.sleep if options.live else _no_wait,
+            observers=[] if setup.tracing is None else [setup.tracing],
         )
         write_cases(_cases(setup.questions, setup.assistant_config), folder / "cases.json")
         server = await asyncio.start_unix_server(host.handle, path=folder / "host.sock")
@@ -329,6 +333,8 @@ async def run(options: Options) -> int:
         finally:
             server.close()
             await host.stop()
+            if setup.tracing is not None:
+                await asyncio.to_thread(setup.tracing.close)
             details["spent_micro_usd"] = host.client.spent_micro_usd
             _write_json(directory / "run.json", details)
     if ended is not None:

@@ -503,7 +503,18 @@ async def test_as15_more_tool_calls_in_one_step_than_allowed_are_not_run() -> No
 
 @pytest.mark.parametrize(
     "arguments",
-    ['{"team": "ow', "team=own", '["own"]', '"own"', "null", '{"team": "own"}{}', "", "  "],
+    [
+        '{"team": "ow',
+        "team=own",
+        '["own"]',
+        '"own"',
+        "null",
+        '{"team": "own"}{}',
+        "",
+        "  ",
+        "[" * 100_000,  # deeper than the JSON reader can go
+    ],
+    ids=lambda arguments: arguments[:16],
 )
 async def test_as15_a_tool_call_whose_arguments_are_not_a_json_object_ends_the_question(
     arguments: str,
@@ -536,6 +547,37 @@ async def test_as15_a_tool_call_with_an_empty_object_is_a_call_without_arguments
     assert answer.status == "no_data"  # the stand-in of the tests has no comparison
     assert answer.used_tools == ["compare_teams"]
     assert len(rig.calls()) == 2
+
+
+async def test_as15_tool_results_that_fill_the_conversation_end_the_question() -> None:
+    # The user cannot shorten anything: this is not the HTTP 413 of a question that is too long.
+    long_result = data(*[stat(f"s{n}", n, name="x" * 200, team="y" * 80) for n in range(100)])
+    calls = [tool_call("team_metrics", '{"team": "own"}', call_id=f"toolu_{n}") for n in range(3)]
+    rig = make_assistant(
+        {PRIMARY: [asks_for(*calls), says(GROUNDED)]},
+        provider=SpyProvider(team_metrics_result=long_result),
+    )
+
+    answer = await ask(rig)
+
+    assert answer.status == "refused"
+    assert answer.answer == CANNOT_ANSWER
+    assert answer.used_stats == []
+    assert answer.used_tools == []
+    assert len(rig.calls()) == 1
+
+
+async def test_as04_the_request_to_write_again_names_no_endless_number() -> None:
+    rig = make_assistant(
+        {PRIMARY: [asks_for(OWN_METRICS), says("The PPDA was " + "7" * 5000), says(GROUNDED)]}
+    )
+
+    answer = await ask(rig)
+
+    assert answer.status == "answered"
+    correction = rig.calls()[2].messages[-1]["content"]
+    assert "7" * 40 in correction
+    assert "7" * 41 not in correction
 
 
 async def test_as15_a_step_that_announces_tools_and_names_none_ends_the_question() -> None:

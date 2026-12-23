@@ -279,6 +279,9 @@ def test_as02_another_provider_is_loaded_from_its_module_path() -> None:
         ("tacticlens_ai.tools.fake:NoSuchClass", "has no"),
         ("support.metrics:HalfAProvider", "team_metrics"),
         ("tacticlens_ai.tools.schemas:Stat", "cannot be created"),
+        # These would start and then fail at every question.
+        ("support.metrics:PlainMethodsProvider", "check_access.*async"),
+        ("support.metrics:OtherArgumentsProvider", "shots.*arguments"),
     ],
 )
 def test_as02_a_provider_setting_that_cannot_work_is_refused_with_its_reason(

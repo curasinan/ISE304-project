@@ -116,3 +116,20 @@ class HalfAProvider:
 
     async def check_access(self, match_id: str, team_id: str, ctx: AuthContext) -> bool:
         return True
+
+
+class PlainMethodsProvider:
+    """Has the five methods, but none of them can be awaited."""
+
+    def check_access(self, match_id: str, team_id: str, ctx: AuthContext) -> bool:
+        return True
+
+    def team_metrics(self, args: Any, ctx: AuthContext) -> ToolOutput:
+        return TEAM_METRICS
+
+    shots = player_summary = compare_teams = team_metrics
+
+
+class OtherArgumentsProvider(SpyProvider):
+    async def shots(self, match_id: str, team: str, period: str) -> ToolOutput:  # type: ignore[override]
+        return SHOTS

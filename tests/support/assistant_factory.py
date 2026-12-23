@@ -8,11 +8,10 @@ is ``SpyProvider``. Nothing here talks to a network.
 from dataclasses import dataclass
 from typing import Any
 
-from tacticlens_ai.assistant import AssistantAnswer, AssistantConfig, AssistantService
-
 from support.fake_llm import PRIMARY, FakeLLMClient, Reply, Step
 from support.gateway_factory import Harness, config_data, make_gateway
 from support.metrics import COACH, MATCH, TEAM, SpyProvider
+from tacticlens_ai.assistant import AssistantAnswer, AssistantConfig, AssistantService
 from tacticlens_ai.gateway.llm import ModelCall, ToolCall
 
 SYSTEM_PROMPT = "You are the analyst assistant. Test prompt: answer from tool results only."

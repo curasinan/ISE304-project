@@ -136,6 +136,10 @@ async def test_as10_spaces_around_the_question_and_the_ids_are_dropped() -> None
         ({"match_id": MATCH, "question": QUESTION}, "body.team_id"),
         ({**BODY, "question": ""}, "body.question"),
         ({**BODY, "question": "   "}, "body.question"),
+        ({**BODY, "question": "\x1f"}, "body.question"),  # white space for Python only
+        ({**BODY, "question": " \x1c\n\x1e "}, "body.question"),
+        ({**BODY, "question": "\u200b"}, "body.question"),  # nothing that can be seen
+        ({**BODY, "question": "\ufeff \u2060\u00ad\x00"}, "body.question"),
         ({**BODY, "question": 7}, "body.question"),
         ({**BODY, "question": ["zq-secret-value"]}, "body.question"),
         ({**BODY, "match_id": ""}, "body.match_id"),
@@ -165,7 +169,9 @@ async def test_as10_a_body_that_does_not_fit_the_schema_is_refused(body: Any, wh
     assert rig.provider.calls == []
 
 
-@pytest.mark.parametrize("content", [b"", b"{", b'{"team_id": "t-01",', b"\xff\xfe{}", b"NaN"])
+@pytest.mark.parametrize(
+    "content", [b"", b"{", b'{"team_id": "t-01",', b"\xff\xfe{}", b"NaN", b"[" * 12_000]
+)
 async def test_as10_a_body_that_is_not_json_is_refused(content: bytes) -> None:
     rig = answering()
 
@@ -342,15 +348,63 @@ async def test_as14_without_a_valid_token_the_body_is_not_read() -> None:
 
 async def test_as14_a_body_that_declares_too_many_bytes_is_refused_unread() -> None:
     rig = answering(config=assistant_config(max_body_bytes=4096))
-    oversized = json.dumps({**BODY, "question": "x" * 5000}).encode()
+    sent = 0
 
-    response = await post(rig, content=oversized, headers={"Content-Type": "application/json"})
+    async def body() -> AsyncIterator[bytes]:
+        nonlocal sent
+        sent += 1
+        yield b" " * 4097
+
+    response = await post(
+        rig,
+        content=body(),
+        headers={"Content-Type": "application/json", "Content-Length": "4097"},
+    )
 
     assert response.status_code == 413
     assert error_of(response) == "request_too_large"
     assert "4096" in response.json()["error"]["message"]
+    assert sent == 0
     assert nothing_was_called(rig)
     assert rig.provider.calls == []
+
+
+async def test_as14_a_client_that_goes_away_while_sending_is_no_error_of_the_service(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rig = answering()
+    messages = [
+        {"type": "http.request", "body": b'{"team_id": ', "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/assistant/ask",
+        "raw_path": b"/assistant/ask",
+        "query_string": b"",
+        "root_path": "",
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "headers": [
+            (b"authorization", f"Bearer {COACH_TOKEN}".encode()),
+            (b"content-type", b"application/json"),
+        ],
+    }
+
+    async def receive() -> dict[str, Any]:
+        return messages.pop(0) if len(messages) > 1 else messages[0]
+
+    async def send(message: dict[str, Any]) -> None:
+        pass  # nobody is there to receive it
+
+    await make_app(rig)(scope, receive, send)
+
+    assert [record for record in caplog.records if record.levelname == "ERROR"] == []
+    assert nothing_was_called(rig)
 
 
 async def test_as14_a_body_without_a_declared_length_is_cut_off_at_the_limit() -> None:

@@ -6,6 +6,8 @@ below are the rule in examples; ``docs/contracts.md`` section 3 has it in words.
 Scenarios AS-03 (grounded) and AS-04 (not grounded).
 """
 
+import time
+
 import pytest
 
 from support.metrics import SHOTS, TEAM_METRICS, data, nothing, stat
@@ -68,7 +70,23 @@ GROUNDED = [
     ("Kartal\u00a01923 had 54.3 %.", (54.3,), ("Kartal 1923",)),  # a no-break space
     ("Ilıca 1987 Spor %54,3 ile oynadı.", (54.3,), ("ILICA 1987 SPOR",)),  # Turkish I
     ("The U19s had 54.3 %.", (54.3,), ("Kartal U19",)),
-    ("He won 14 of his 1v1 duels.", (14,), ("1v1 duels won",)),
+    ("Kartal U-17 had 54.3 %.", (54.3,), ("Kartal U-17",)),
+    ("Kartal 1923 U19 and the U19 of Kartal 1923.", (), ("Kartal 1923 U19",)),
+    ("Karşıyaka 1912 %54,3 ile oynadı.", (54.3,), ("Karşıyaka 1912 Gençlik ve Spor Kulübü",)),
+    ("_Kartal 1923_ and *Kartal 1923* had 54.3 %.", (54.3,), ("Kartal 1923",)),
+    # Turkish writes the percent sign in front of the value, so it can follow a name.
+    ("Kartal U19 %54,3 topa sahip oldu.", (54.3,), ("Kartal U19",)),
+    ("Kartal 1923 % 54,3 topa sahip oldu.", (54.3,), ("Kartal 1923",)),
+    # Clubs named after the number of their province.
+    ("24 Erzincanspor %54,3 topa sahip oldu.", (54.3,), ("24 Erzincanspor",)),
+    ("1461 Trabzon'un PPDA değeri 9,8'di.", (9.8,), ("1461 Trabzon FK",)),
+    ("24 Erzincanspor had 9.8.", (9.8,), ("24 ERZİNCANSPOR",)),
+    # Two numbers side by side are two values, however they are written.
+    ("They won 2\u20131.", (2, 1)),
+    ("9.8\u201313.4", (9.8, 13.4)),
+    ("They won 2-1 - 14 shots to 9.", (2, 1, 14, 9)),
+    ("Shots: 14 (6 on target), 14/6, 14(6), 14:6, 14|6.", (14, 6)),
+    ("- 14\n- 6\n- 2", (14, 6, 2)),  # a list, not a formation
 ]
 
 UNGROUNDED = [
@@ -100,6 +118,11 @@ UNGROUNDED = [
     # Three or more numbers joined by hyphens are a formation or a date, never a statistic.
     ("In a 4-4-2 the PPDA was 9.8.", (9.8, 4, 2), ["4-4-2"]),
     ("A 4-2-3-1 shape.", (4, 2, 3, 1), ["4-2-3-1"]),
+    ("A 3\u20135\u20132 shape.", (3, 5, 2), ["3\u20135\u20132"]),  # en dashes
+    ("A 3\u20115\u20112 shape.", (3, 5, 2), ["3\u20115\u20112"]),  # no-break hyphens
+    ("A 3\u22125\u22122 shape.", (3, 5, 2), ["3\u22125\u22122"]),  # minus signs
+    ("A 3 - 5 - 2 shape.", (3, 5, 2), ["3 - 5 - 2"]),
+    ("A 3 \u2013 5 \u2013 2 shape.", (3, 5, 2), ["3 \u2013 5 \u2013 2"]),
     # One separator between digits is a decimal point, in both languages.
     ("1,234 passes.", (1234,), ["1,234"]),
     ("1.250 pas.", (1250,), ["1.250"]),
@@ -117,6 +140,13 @@ UNGROUNDED = [
     ("12'000 metres.", (12, 0), ["12'000"]),
     ("12_000 metres.", (12, 0), ["12_000"]),
     ("A pass accuracy of 54\u00b73 %.", (54, 3), ["54\u00b73"]),  # a middle dot
+    ("A PPDA of 14\u20246.", (14, 6), ["14\u20246"]),  # a one dot leader
+    ("A PPDA of 14\uff0e6.", (14, 6), ["14\uff0e6"]),  # a full-width full stop
+    ("A PPDA of 14\uff0c6.", (14, 6), ["14\uff0c6"]),  # a full-width comma
+    ("A PPDA of 14\u20326.", (14, 6), ["14\u20326"]),  # a prime
+    ("A PPDA of 14\u22c56.", (14, 6), ["14\u22c56"]),  # a dot operator
+    ("14\x016 passes.", (14, 6), ["146"]),  # a control character is not shown
+    ("14\ue0006 passes.", (14, 6), ["146"]),  # neither is a private-use character
     ("Match m-001: PPDA 9.8.", (9.8, 1), ["001"]),
     ("Agent 007 had 9.8.", (9.8, 7), ["007"]),
     ("09.8", (9.8,), ["09.8"]),
@@ -128,6 +158,12 @@ UNGROUNDED = [
     ("\u2460 PPDA 9.8", (9.8, 1), ["\u2460"]),  # a circled one
     ("Possession \u277a\u277d %.", (54.3,), ["\u277a", "\u277d"]),  # dingbat digits
     ("\u2163 shots.", (4,), ["\u2163"]),  # a Roman numeral character
+    ("\U0001f51f goals.", (2,), ["\U0001f51f"]),  # a keycap ten
+    ("\U0001f4af passes.", (2,), ["\U0001f4af"]),  # hundred points
+    ("\u2684 shots.", (5,), ["\u2684"]),  # a die with five eyes
+    ("12\u24da people.", (12,), ["12"]),  # a circled k
+    ("12\uff4b people.", (12,), ["12"]),  # a full-width k
+    ("9\u03268 passes.", (9, 8), ["98"]),  # a comma below the first digit is not shown
     ("9\u200b.\u200b9", (9.8,), ["9.9"]),
     ("9\u00ad9 shots", (9,), ["99"]),  # a soft hyphen between two digits
     ("4\u200b1 passes.", (4, 1), ["41"]),
@@ -137,7 +173,17 @@ UNGROUNDED = [
     ("Kartal 1923% possession.", (54.3,), ["1923"], ("Kartal 1923",)),
     ("Kartal 1923.5 xG.", (54.3,), ["1923.5"], ("Kartal 1923",)),
     ("He took 1Kartal 19232 shots.", (12,), ["1", "19232"], ("Kartal 1923",)),
+    ("Kartal 1923 %5 topa sahip oldu.", (54.3,), ["5"], ("Kartal 1923",)),
     ("Number 10 took 10 shots.", (14,), ["10"], ("10",)),  # a name without a letter
+    # Any other number of a name reads like a count, so it needs a source like a count.
+    ("The PPDA of Kartal SK was 5.", (9.8,), ["5"], ("PPDA of Kartal SK was 5",)),
+    ("Kartal SK scored 7 goals.", (2,), ["7"], ("Kartal SK scored 7 goals",)),
+    ("Emre Demir 10 şut çekti.", (4,), ["10"], ("Emre Demir 10",)),  # a shirt number
+    ("Kartal 2 had 54.3 %.", (54.3,), ["2"], ("Kartal 2",)),
+    ("He won 14 of his 1v1 duels.", (14,), ["1"], ("1v1 duels",)),
+    ("They scored 5 goals.", (2,), ["5"], ("5 goals for Kartal",)),  # not written as a name
+    ("They had 5 of them.", (2,), ["5"], ("5 of them",)),
+    ("xG-5", (2,), ["5"], ("xG-5",)),
     # A text that is not shaped like a name is not a name to repeat.
     ("xG 9.99 FC had 54.3 %.", (54.3,), ["9.99"], ("xG 9.99 FC",)),
     (
@@ -231,6 +277,30 @@ def test_as04_text_fields_of_a_statistic_are_no_source() -> None:
     assert list(check.ungrounded) == ["5.55", "6.66", "7.77", "8.88", "001"]
 
 
+@pytest.mark.parametrize(
+    ("field", "text", "answer"),
+    [
+        ("unit", "per 90 min", "He played 90 minutes."),
+        ("unit", "of 5", "Kartal SK had a PPDA of 5."),
+        ("name", "xG per 90", "He played 90 minutes, xG per 90."),
+        ("name", "PPDA of 1923", "A PPDA of 1923."),
+        ("name", "Shots of the U19", "The U19 had 9.8."),
+    ],
+)
+def test_as04_only_team_and_player_names_may_be_repeated_with_their_digits(
+    field: str, text: str, answer: str
+) -> None:
+    output = data(stat("ppda", 9.8, **{field: text}))
+
+    assert not check_grounding(answer, [output]).grounded
+
+
+def test_as03_a_player_name_may_be_repeated_with_its_digits() -> None:
+    output = data(stat("minutes", 67, player="Emre U19"))
+
+    assert check_grounding("Emre U19 played 67 minutes.", [output]).grounded
+
+
 def test_as03_the_statistics_whose_values_the_answer_states_are_reported() -> None:
     check = check_grounding("A PPDA of 9.8 and 14 shots.", [TEAM_METRICS, SHOTS])
 
@@ -271,12 +341,30 @@ def test_as04_a_number_that_was_refused_for_its_form_cites_nothing() -> None:
     assert check.cited == ()
 
 
-def test_as04_a_very_long_answer_is_checked_without_delay() -> None:
-    answer = " ".join(f"{n}.{n}" for n in range(20_000))
+@pytest.mark.parametrize(
+    "answer",
+    [
+        " ".join(f"{n}.{n}" for n in range(4_000)),
+        "7" * 20_000,
+        "7\u200b" * 20_000,
+        "7-" * 10_000,
+        "7 - " * 5_000,
+        "7'" * 10_000,
+        "1-1-" + "7" * 20_000 + ".5",
+        "," * 20_000,
+        "Kartal " * 3_000 + "1923",
+        " " * 20_000 + "%",
+    ],
+    ids=lambda answer: ascii(answer[:12]),
+)
+def test_as04_a_very_long_answer_is_checked_without_delay(answer: str) -> None:
+    # The check runs between two requests of other users: nobody is served meanwhile.
+    outputs = results(9.8, names=("Kartal 1923",))
+    started = time.process_time()
 
-    check = check_grounding(answer, [TEAM_METRICS])
+    check_grounding(answer, outputs)
 
-    assert len(check.ungrounded) == 20_000
+    assert time.process_time() - started < 0.5  # about 0.02 s; a quadratic check needs seconds
 
 
 @pytest.mark.parametrize(
@@ -288,6 +376,13 @@ def test_as04_a_very_long_answer_is_checked_without_delay() -> None:
         ("soft\u00adhyphen", "softhyphen"),
         ("Yıldız FK'nın şutu", "Yıldız FK'nın şutu"),  # Turkish letters stay as they are
         ("s\u0327ut", "\u015fut"),  # a letter and its mark become one character
+        ("s\u200b\u0327ut", "\u015fut"),
+        ("First line.\r\n\tSecond line.", "First line.\n\tSecond line."),
+        ("A PPDA of 9.8\x00\x1b[31m", "A PPDA of 9.8[31m"),  # control characters
+        ("A PPDA of 9.8 \ud83d", "A PPDA of 9.8"),  # half of a character: not valid text
+        ("1\ufe0f\u20e34 shots", "14 shots"),  # a mark on a digit
+        ("9.8\u0488 passes", "9.8 passes"),
+        ("\U0001ccf5 shots", "shots"),  # not a character of this Unicode version
     ],
 )
 def test_as03_the_answer_is_shown_without_invisible_characters(text: str, shown: str) -> None:

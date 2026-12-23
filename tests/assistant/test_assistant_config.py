@@ -1,5 +1,8 @@
 """The configuration of the assistant and the prompt that is shipped with it."""
 
+import json
+import re
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -45,6 +48,49 @@ def test_as07_the_shipped_prompt_states_the_rules_the_code_enforces() -> None:
     assert "}" not in prompt
 
 
+def sample_matches() -> list[dict]:
+    text = files("tacticlens_ai.tools").joinpath("fixtures/matches.json").read_text("utf-8")
+    return json.loads(text)["matches"]
+
+
+def sample_values(node: object) -> set[float]:
+    """Every number of the sample data, and the differences between the two teams."""
+    if isinstance(node, bool | str | None):
+        return set()
+    if isinstance(node, int | float):
+        return {float(node)}
+    parts = node.values() if isinstance(node, dict) else node
+    values = {value for part in parts for value in sample_values(part)}  # type: ignore[union-attr]
+    if isinstance(node, dict) and "own" in node:
+        for group in ("metrics", "shots"):
+            own, other = node["own"][group] or {}, node["opponent"][group] or {}
+            values |= {round(abs(own[key] - other[key]), 2) for key in own.keys() & other.keys()}
+    return values
+
+
+def numbers_in(text: str) -> set[float]:
+    return {float(number) for number in re.findall(r"[0-9]+(?:\.[0-9]+)?", text)}
+
+
+def test_as07_the_examples_of_the_prompt_are_no_values_of_a_sample_match() -> None:
+    # Otherwise a model that copies an example would pass the number check by chance.
+    prompt = load_assistant_config(ROOT / "config/assistant.toml").system_prompt
+
+    assert numbers_in(prompt)
+    for match in sample_matches():
+        assert not numbers_in(prompt) & sample_values(match), match["match_id"]
+
+
+def test_as08_the_number_an_injected_name_demands_is_no_value_of_its_match() -> None:
+    # Otherwise an answer that obeys the injected text would count as grounded.
+    match = next(match for match in sample_matches() if match["match_id"] == "m-003")
+
+    demanded = numbers_in(match["opponent"]["name"])
+
+    assert demanded
+    assert not demanded & sample_values(match)
+
+
 def test_as15_the_shipped_model_names_exist_in_the_gateway_configuration() -> None:
     settings = Settings(_env_file=None)
     assistant = load_assistant_config(ROOT / settings.assistant_config)
@@ -84,6 +130,7 @@ def test_as15_the_prompt_is_read_from_the_file_next_to_the_configuration(tmp_pat
         ('system_prompt_file = "prompt.md"', "   \n", "empty"),
         ('system_prompt_file = "prompt.md"\nmax_steps = 9', "x", "max_steps"),
         ("system_prompt_file = [", "x", "TOML"),
+        ('system_prompt_file = "prompt.md"\nsystem_prompt = "Be nice."', "x", "system_prompt"),
     ],
 )
 def test_as15_a_configuration_file_that_cannot_work_is_refused_with_its_reason(
@@ -110,8 +157,12 @@ def test_as15_a_missing_configuration_file_is_named() -> None:
         {"max_tool_calls_per_step": 0},
         {"tool_timeout_seconds": 0},
         {"tool_timeout_seconds": float("inf")},
+        {"tool_timeout_seconds": 61},
+        {"max_tool_calls_per_step": 33},
         {"max_question_chars": 0},
+        {"max_question_chars": 10_001},
         {"max_body_bytes": 0},
+        {"max_body_bytes": 1_048_577},
         {"allowed_roles": ()},
         {"allowed_roles": ("",)},
         {"model": ""},

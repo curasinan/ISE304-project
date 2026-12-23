@@ -185,6 +185,19 @@ def test_as08_a_text_field_of_a_statistic_is_one_short_line(changes: dict) -> No
         Stat(**{**values, **changes})
 
 
+@pytest.mark.parametrize("value", [10**12 + 1, -(10**12) - 1, 10**40, 1e13, -1e300])
+def test_as02_a_value_no_match_can_have_is_refused(value: int | float) -> None:
+    with pytest.raises(ValidationError):
+        make_stat(value)
+
+
+def test_as08_a_result_has_a_limited_number_of_statistics() -> None:
+    # Every statistic is sent to the model and paid for; both teams with all differences are 24.
+    assert len(ToolOutput(found=True, stats=[make_stat(1)] * 100).stats) == 100
+    with pytest.raises(ValidationError):
+        ToolOutput(found=True, stats=[make_stat(1)] * 101)
+
+
 def test_as08_ordinary_names_fit_the_limits() -> None:
     stat = Stat(
         id="ppda_diff",

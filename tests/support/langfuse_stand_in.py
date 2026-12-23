@@ -7,6 +7,7 @@ client.
 
 import itertools
 import json
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
@@ -41,9 +42,12 @@ class PromptServer:
         self.versions: list[dict[str, Any]] = []
         self.requests: list[httpx.Request] = []
         self.down = False
+        self.answers = threading.Event()  # cleared: the service takes the question and waits
+        self.answers.set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        self.answers.wait(timeout=10)
         if self.down:
             return httpx.Response(403, json={"message": "no access"})
         if request.method == "POST":
@@ -63,6 +67,13 @@ class PromptServer:
                 }
             )
             return httpx.Response(201, json=self.versions[-1])
+        if request.method == "PATCH":  # .../prompts/<name>/versions/<version>
+            changed = self.versions[int(request.url.path.rsplit("/", 1)[-1]) - 1]
+            for label in json.loads(request.content)["newLabels"]:
+                for version in self.versions:
+                    version["labels"] = [x for x in version["labels"] if x != label]
+                changed["labels"].append(label)
+            return httpx.Response(200, json=changed)
         name = request.url.path.rsplit("/", 1)[-1]
         label = request.url.params.get("label", "production")
         for version in self.versions:

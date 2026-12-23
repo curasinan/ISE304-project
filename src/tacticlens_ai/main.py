@@ -6,8 +6,8 @@ work stops the start instead of failing at the first request.
 """
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -16,13 +16,30 @@ from tacticlens_ai.api.assistant import router as assistant_router
 from tacticlens_ai.api.errors import install_error_handlers
 from tacticlens_ai.api.ops import CountRequests
 from tacticlens_ai.api.ops import router as ops_router
-from tacticlens_ai.assistant import AssistantService, load_assistant_config
+from tacticlens_ai.assistant import AssistantConfig, AssistantService, load_assistant_config
 from tacticlens_ai.auth import AuthProvider, build_auth_provider
 from tacticlens_ai.gateway import Gateway, build_gateway, load_gateway_config
 from tacticlens_ai.observability import Monitoring, build_monitoring
 from tacticlens_ai.observability.events import Observers
+from tacticlens_ai.observability.tracing import LangfuseTracing
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools import load_metrics_provider
+
+LINK_AGAIN_SECONDS = 60.0
+
+
+async def _link_prompt(
+    tracing: LangfuseTracing, config: AssistantConfig, stopping: asyncio.Event
+) -> None:
+    """Look for the copy of the prompt in Langfuse until it is there or the service stops.
+
+    It may be published while the service runs, and Langfuse may be away for a while.
+    """
+    while not await asyncio.to_thread(tracing.link_prompt, config.prompt, config.system_prompt):
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), LINK_AGAIN_SECONDS)
+        if stopping.is_set():
+            return
 
 
 def build_app(
@@ -35,17 +52,17 @@ def build_app(
     """The routes, error handlers and monitoring around parts that already exist."""
     observers = Observers(monitoring.observers)
 
-    @asynccontextmanager
+    @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        stopping = asyncio.Event()
         linking = None
         if monitoring.tracing is not None:
             # Beside the start and not before it: the service does not wait for Langfuse.
-            config = assistant.config
-            link = monitoring.tracing.link_prompt
             linking = asyncio.create_task(
-                asyncio.to_thread(link, config.prompt, config.system_prompt)
+                _link_prompt(monitoring.tracing, assistant.config, stopping)
             )
         yield
+        stopping.set()
         if linking is not None:
             await linking
         await asyncio.to_thread(observers.close)

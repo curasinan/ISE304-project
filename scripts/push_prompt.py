@@ -4,8 +4,8 @@
 
 The file in this repository stays the prompt that is used; the copy lets a trace name the
 version it was made with and show its text. Run it after a change of the prompt has been
-merged. When the text is there already, nothing is changed. It needs LANGFUSE_PUBLIC_KEY
-and LANGFUSE_SECRET_KEY in .env.
+merged, or taken back. A running service finds the copy within a minute. It needs
+LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in .env.
 
 Exit codes: 0 the text is in Langfuse, 2 it could not be copied.
 """
@@ -26,14 +26,14 @@ def main() -> int:
         print("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY have to be set.", file=sys.stderr)
         return 2
     try:
-        version, new = publish_prompt(tracing.client, config.prompt, config.system_prompt)
+        version, done = publish_prompt(tracing.client, config.prompt, config.system_prompt)
     except Exception as error:
         print(f"The prompt could not be copied ({type(error).__name__}).", file=sys.stderr)
         return 2
     finally:
         tracing.close()
     name = f"{config.prompt.name} version {version} (text version {config.prompt.version})"
-    print(f"{name}: copied." if new else f"{name}: nothing to do.")
+    print(f"{name}: {done}.")
     return 0
 
 

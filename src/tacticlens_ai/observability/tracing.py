@@ -58,31 +58,48 @@ class LangfuseTracing(Observer):
         self._questions: dict[str, LangfuseSpan] = {}  # by request ID, while they are open
         self._calls: dict[str, LangfuseGeneration] = {}  # by attempt ID, while they are open
         self._linked: dict[PromptRef, TextPromptClient] = {}
+        self._not_linked_because = ""
 
-    def link_prompt(self, prompt: PromptRef, text: str) -> None:
+    def link_prompt(self, prompt: PromptRef, text: str) -> bool:
         """Look up the copy of a prompt in Langfuse, to link its calls to it. It may block.
 
-        Without a copy the traces still name the version that is computed from the text.
+        Returns whether it is linked now. Without a copy the traces still name the version
+        that is computed from the text.
         """
         try:
             found = find_prompt(self.client, prompt, text)
         except Exception as error:
-            logger.warning("the prompts in Langfuse cannot be read (%s)", type(error).__name__)
-            return
-        if found is None:
-            logger.warning(
-                "prompt %s (text version %s) is not in Langfuse: traces are not linked to it. "
-                "scripts/push_prompt.py copies it there.",
-                prompt.name,
-                prompt.version,
+            reason = f"the prompts in Langfuse cannot be read ({type(error).__name__})"
+        else:
+            if found is not None:
+                self._linked[prompt] = found
+                logger.info("traces are linked to %s version %d", prompt.name, found.version)
+                return True
+            reason = (
+                f"prompt {prompt.name} (text version {prompt.version}) is not in Langfuse: "
+                "traces are not linked to it. scripts/push_prompt.py copies it there."
             )
-            return
-        self._linked[prompt] = found
+        if reason != self._not_linked_because:  # the service asks again and again
+            self._not_linked_because = reason
+            logger.warning("%s", reason)
+        return False
 
     def flush(self) -> None:
         self.client.flush()
 
     def close(self) -> None:
+        """Send what is waiting. It may block for some seconds.
+
+        A web server that stops cancels the requests it has waited for long enough, and does
+        not wait until they have reported their end. They are ended here, or their traces
+        would be lost with everything that explains them.
+        """
+        for spans in (self._calls, self._questions):
+            for key in list(spans):
+                span = spans.pop(key, None)
+                if span is not None:
+                    span.update(level="ERROR", status_message="cancelled")
+                    span.end()
         self.client.shutdown()
 
     # --- events -------------------------------------------------------------------

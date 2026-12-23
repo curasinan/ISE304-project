@@ -10,7 +10,6 @@ version is ``AssistantConfig.prompt_version``. So a service finds the copy of ex
 own prompt, whichever version is the newest.
 """
 
-import logging
 from typing import TYPE_CHECKING
 
 from tacticlens_ai.observability.events import PromptRef
@@ -19,7 +18,7 @@ if TYPE_CHECKING:
     from langfuse import Langfuse
     from langfuse.model import TextPromptClient
 
-logger = logging.getLogger("tacticlens_ai.observability")
+_PRODUCTION = "production"
 
 
 def label_of(prompt: PromptRef) -> str:
@@ -27,42 +26,41 @@ def label_of(prompt: PromptRef) -> str:
 
 
 def find_prompt(client: "Langfuse", prompt: PromptRef, text: str) -> "TextPromptClient | None":
-    """The copy of this text in Langfuse, or None when there is none.
+    """The copy of this text in Langfuse, or None when there is none (or it was edited there).
 
     Raises what the SDK raises when Langfuse does not answer or refuses the keys.
     """
     from langfuse.api import NotFoundError
+    from langfuse.model import TextPromptClient
 
+    # Not ``client.get_prompt``: it logs a warning of its own for every prompt that is not
+    # there, and the service looks again every minute.
     try:
-        found = client.get_prompt(
-            prompt.name, label=label_of(prompt), type="text", cache_ttl_seconds=0, max_retries=0
+        found = client.api.prompts.get(
+            prompt.name, label=label_of(prompt), request_options={"max_retries": 0}
         )
     except NotFoundError:
         return None
-    if found.prompt != text:
-        logger.warning(
-            "prompt %s version %d has the label %s in Langfuse, but another text",
-            prompt.name,
-            found.version,
-            label_of(prompt),
-        )
-        return None
-    return found
+    return TextPromptClient(found) if found.type == "text" and found.prompt == text else None
 
 
-def publish_prompt(client: "Langfuse", prompt: PromptRef, text: str) -> tuple[int, bool]:
-    """Copy a prompt to Langfuse unless this text is there. Returns its version, and if it is new.
+def publish_prompt(client: "Langfuse", prompt: PromptRef, text: str) -> tuple[int, str]:
+    """Copy a prompt to Langfuse unless this text is there. Returns its version and what was done.
 
-    The new version gets the label "production": it is the one in the repository.
+    Afterwards this version has the label "production": it is the one in the repository. A
+    text that was there before gets the label back.
     """
     found = find_prompt(client, prompt, text)
     if found is not None:
-        return found.version, False
+        if _PRODUCTION in found.labels:
+            return found.version, "nothing to do"
+        client.update_prompt(name=prompt.name, version=found.version, new_labels=[_PRODUCTION])
+        return found.version, "in production again"
     created = client.create_prompt(
         name=prompt.name,
         prompt=text,
         type="text",
-        labels=[label_of(prompt), "production"],
+        labels=[label_of(prompt), _PRODUCTION],
         commit_message=f"text version {prompt.version} of the repository",
     )
-    return created.version, True
+    return created.version, "copied"

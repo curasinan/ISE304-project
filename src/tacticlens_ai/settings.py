@@ -61,11 +61,23 @@ class Settings(BaseSettings):
         pattern=r"^https?://",
         validation_alias="LANGFUSE_BASE_URL",
     )
+    # The rule of Langfuse for these names. The SDK does not enforce it here.
     langfuse_environment: str = Field(
-        default="development", validation_alias="LANGFUSE_TRACING_ENVIRONMENT"
+        default="development",
+        pattern=r"^[a-z0-9_-]+$",
+        max_length=40,
+        validation_alias="LANGFUSE_TRACING_ENVIRONMENT",
     )
+
     # False: traces without questions, answers, prompts and tool results.
     trace_content: bool = Field(default=True, validation_alias="TACTICLENS_TRACE_CONTENT")
+
+    @field_validator("langfuse_environment")
+    @classmethod
+    def _not_reserved(cls, value: str) -> str:
+        if value.startswith("langfuse"):
+            raise ValueError('a name that starts with "langfuse" is reserved')
+        return value
 
     @field_validator(
         "anthropic_api_key",

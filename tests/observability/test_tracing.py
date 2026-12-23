@@ -3,6 +3,7 @@
 That the traces arrive at the real service is scenario OB-04 and needs a real run.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic import ValidationError
 
 from support.assistant_factory import (
     OWN_METRICS,
@@ -20,7 +22,7 @@ from support.assistant_factory import (
     says,
 )
 from support.assistant_factory import ask as ask_assistant
-from support.fake_llm import LOCAL, PRIMARY, Fail
+from support.fake_llm import LOCAL, PRIMARY, Fail, Hang
 from support.gateway_factory import ask, config_data, make_gateway
 from support.langfuse_stand_in import (
     SECRET,
@@ -32,6 +34,7 @@ from support.langfuse_stand_in import (
     tracing,
 )
 from support.metrics import COACH, MATCH, TEAM
+from support.waiting import until
 from tacticlens_ai.assistant.errors import UngroundedAnswer
 from tacticlens_ai.observability.prompts import publish_prompt
 from tacticlens_ai.observability.tracing import build_tracing, trace_id
@@ -112,6 +115,57 @@ async def test_a_call_that_failed_shows_why() -> None:
     assert [shown(call, "observation.model.name") for call in local] == [LOCAL, LOCAL]
     # The local model is free, and Langfuse must not guess a price for it.
     assert [shown(call, "observation.cost_details") for call in local] == [{"total": 0}] * 2
+
+
+async def test_a_trace_has_what_is_needed_to_explain_an_answer() -> None:  # US-28
+    exporter = InMemorySpanExporter()
+    config = config_data()
+    config["models"]["primary"]["max_retries"] = 1
+    script = [Fail("rate_limited"), asks_for(OWN_METRICS), says("A PPDA of 7.7."), says(GROUNDED)]
+    with tracing(exporter=exporter) as traces:
+        rig = make_assistant({PRIMARY: script}, gateway_config=config, observers=[traces])
+        answer = await ask_assistant(rig)
+        question, *calls = sent(traces, exporter)
+        # Nothing of a finished question stays in memory.
+        assert (traces._questions, traces._calls) == ({}, {})
+
+    about = {
+        name: shown(question, f"observation.metadata.{name}")
+        for name in ("model", "model_calls", "fallback_used", "tools", "ungrounded_numbers")
+    }
+    assert about == {
+        "model": "claude-sonnet-5-6",
+        "model_calls": 3,  # the repeated one is an attempt of the first
+        "fallback_used": False,
+        "tools": ["team_metrics"],
+        "ungrounded_numbers": 1,
+    }
+    assert [shown(call, "observation.metadata.attempt") for call in calls] == [1, 2, 3, 4]
+    for call in calls:
+        assert shown(call, "observation.metadata.request_id") == answer.request_id
+        assert shown(call, "observation.metadata.cost_estimated") is False
+
+
+async def test_what_is_open_when_the_service_stops_is_sent_as_cancelled() -> None:
+    # The web server stops the monitoring without waiting for a request that it cancelled.
+    exporter = InMemorySpanExporter()
+    with tracing(exporter=exporter) as traces:
+        rig = make_assistant({PRIMARY: Hang()}, observers=[traces])
+        asking = asyncio.create_task(ask_assistant(rig))
+        await until(lambda: rig.client.calls)
+
+        await asyncio.to_thread(traces.close)
+
+        spans = {span.name: span for span in exporter.get_finished_spans()}
+        asking.cancel()  # what it still reports comes too late, and does no harm
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+
+    assert set(spans) == {"assistant-question", "model-call"}
+    for span in spans.values():
+        assert shown(span, "observation.level") == "ERROR"
+        assert shown(span, "observation.status_message") == "cancelled"
+    assert shown(spans["assistant-question"], "observation.input") == QUESTION
 
 
 async def test_an_answer_that_was_held_back_is_marked() -> None:
@@ -203,15 +257,15 @@ async def linked_prompt(prompts: PromptServer, text: str) -> tuple[Any, Any]:
     return shown(call, "observation.prompt.name"), shown(call, "observation.prompt.version")
 
 
-def publish(prompts: PromptServer, text: str) -> tuple[int, bool]:
+def publish(prompts: PromptServer, text: str) -> tuple[int, str]:
     with tracing(prompts=prompts) as traces:
         return publish_prompt(traces.client, assistant_config(system_prompt=text).prompt, text)
 
 
 async def test_ob09_a_published_prompt_is_linked_to_the_calls_that_use_it() -> None:
     prompts = PromptServer()
-    assert publish(prompts, "First prompt.") == (1, True)
-    assert publish(prompts, "Second prompt.") == (2, True)
+    assert publish(prompts, "First prompt.") == (1, "copied")
+    assert publish(prompts, "Second prompt.") == (2, "copied")
 
     # Each text finds its own version, whichever of them is in production.
     assert await linked_prompt(prompts, "First prompt.") == ("assistant-system", 1)
@@ -248,12 +302,45 @@ async def test_ob07_without_the_prompt_service_the_calls_are_traced_all_the_same
 def test_ob09_publishing_the_same_text_again_makes_no_new_version() -> None:
     prompts = PromptServer()
 
-    assert publish(prompts, "First prompt.") == (1, True)
-    assert publish(prompts, "First prompt.") == (1, False)
+    assert publish(prompts, "First prompt.") == (1, "copied")
+    assert publish(prompts, "First prompt.") == (1, "nothing to do")
 
     (version,) = prompts.versions
     text_version = assistant_config(system_prompt="First prompt.").prompt_version
     assert version["labels"] == [f"text-{text_version}", "production"]
+
+
+def test_ob09_a_prompt_that_comes_back_is_the_one_in_production_again() -> None:
+    # The second prompt did worse in the evaluation, and its change was taken back.
+    prompts = PromptServer()
+    publish(prompts, "First prompt.")
+    publish(prompts, "Second prompt.")
+
+    assert publish(prompts, "First prompt.") == (1, "in production again")
+
+    first, second = prompts.versions
+    assert "production" in first["labels"]
+    assert "production" not in second["labels"]
+    # Both keep the label that links their traces.
+    assert [len(version["labels"]) for version in prompts.versions] == [2, 1]
+
+
+def test_ob09_a_look_up_that_is_repeated_does_not_repeat_its_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    prompts = PromptServer()
+    config = assistant_config(system_prompt="First prompt.")
+    with tracing(prompts=prompts) as traces, caplog.at_level(logging.INFO, "tacticlens_ai"):
+        for _ in range(3):
+            assert traces.link_prompt(config.prompt, config.system_prompt) is False
+        assert len(caplog.records) == 1
+        prompts.down = True  # another reason is worth another line
+        assert traces.link_prompt(config.prompt, config.system_prompt) is False
+        assert len(caplog.records) == 2
+
+        prompts.down = False
+        publish(prompts, "First prompt.")
+        assert traces.link_prompt(config.prompt, config.system_prompt) is True
 
 
 def test_ob09_a_failure_while_publishing_is_not_taken_for_a_missing_prompt() -> None:
@@ -289,6 +376,30 @@ def test_ob01_one_key_alone_is_a_mistake_that_is_named(
 
     assert missing in caplog.text
     assert SECRET not in caplog.text
+
+
+async def test_ob01_region_and_environment_are_the_ones_of_the_settings() -> None:
+    exporter, prompts = InMemorySpanExporter(), PromptServer()
+    changes = {
+        "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+        "LANGFUSE_TRACING_ENVIRONMENT": "production",
+    }
+    with tracing(exporter=exporter, prompts=prompts, **changes) as traces:
+        rig = make_assistant({PRIMARY: list(SCRIPT)}, observers=[traces])
+        traces.link_prompt(rig.service.config.prompt, rig.service.config.system_prompt)
+        await ask_assistant(rig)
+        spans = sent(traces, exporter)
+
+    assert [request.url.host for request in prompts.requests] == ["us.cloud.langfuse.com"]
+    assert {span.attributes["langfuse.environment"] for span in spans} == {"production"}
+
+
+@pytest.mark.parametrize(
+    "name", ["Production", "TacticLens demo", "langfuse-test", "a.b", "a" * 41]
+)
+def test_an_environment_that_langfuse_does_not_accept_stops_the_start(name: str) -> None:
+    with pytest.raises(ValidationError, match="LANGFUSE_TRACING_ENVIRONMENT"):
+        keys(LANGFUSE_TRACING_ENVIRONMENT=name)
 
 
 def test_the_client_does_not_become_the_tracer_of_the_whole_process() -> None:

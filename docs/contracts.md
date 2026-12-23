@@ -11,7 +11,8 @@ interfaces of sections 1 to 5 exist in `src/tacticlens_ai/` (`auth`, `usage`,
 covered by unit tests that run without a network and without an API key. One
 real question has been answered by Claude (`docs/runs/e2e-01.json`; the gateway
 has changed since, so scenario E2E-01 counts as not run until it is repeated).
-The evaluation (section C) exists and has only run with scripted answers.
+The evaluation (section C) exists; both Claude models have answered its
+development set once (`evals/README.md`), the test set has not been asked yet.
 Everything about monitoring and deployment is still a plan; see the status table
 in `README.md`. Version 0.7 adds the reserved IDs of the evaluation and the
 division of the monthly budget (section 2), and what a pull request from a fork
@@ -512,9 +513,9 @@ calculated itself, "90min" without a space, and a count of 1000 or more written
 with a separator. The system prompt tells the model to avoid each of them. It
 cannot avoid one more: a name with a digit that rule 2 does not let through. An
 answer that names the team "Kartal 2" or a player "Emre 10" fails, and so does
-"xG per 90", because the 90 is no value. How often a real model still fails is
-not measured yet: the evaluation counts such answers (status `rejected`), but it
-has not run with a real model.
+"xG per 90", because the 90 is no value. In the first evaluation (60 answers from
+two Claude models, 2026-12-23) no answer was lost this way. Two drafts repeated a
+number of the question; they were held back, and the second attempt was accepted.
 
 ### Configuration and stand-in
 
@@ -798,10 +799,10 @@ Response, HTTP 200:
   of Claude, at most three on the local model. The gateway repeats a call up to
   twice after a rate limit, a server error or a lost connection, so up to nine
   requests can reach Claude for one question.
-- How long an answer takes with the real models is not measured yet; the one
-  real question took 4.9 seconds. The
-  configured limits allow almost 14 minutes in the worst case: 7 for Claude
-  (three calls of three attempts of 45 seconds, and the waits between them), 6
+- In the first evaluation (60 answers from two Claude models, 2026-12-23) half of
+  the answers took at most 2.0 seconds and the slowest took 4.9. The local model
+  is not measured. The configured limits allow almost 14 minutes in the worst
+  case: 7 for Claude (three calls of three attempts of 45 seconds, and the waits between them), 6
   for the local model (three calls of 120 seconds) and 50 seconds for the
   metrics provider. A client should wait at least two minutes, show that the
   assistant is working, and treat its own timeout like a 503 *(proposal)*. A

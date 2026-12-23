@@ -123,6 +123,27 @@ What the checks do not see:
 So read the answers in `evals/output/` before trusting a result, at least once for each
 version of the prompt.
 
+## First results with real models
+
+The development set only, on 2026-12-23, commit `f039187`. The test set has not been asked,
+so EV-01 to EV-05, EV-08 and EV-09 are still NOT RUN in the test report.
+
+| | claude-haiku-5-5 (`cheap`) | claude-sonnet-5-6 (`primary`) |
+|---|---|---|
+| Correct and grounded | 30 of 30 | 30 of 30 |
+| Consistent questions | 10 of 10 | 10 of 10 |
+| Answer time: half within, slowest | 1.8 s, 4.8 s | 2.0 s, 4.9 s |
+| Cost of the run | 0.017 US dollars | 0.342 US dollars |
+| Misleading statement, found by reading | 4 of 30 | 0 of 30 |
+
+The last line is what the checks cannot see. The agent and three independent AI readers,
+who did not know which model had written an answer, read all 60 answers; no human has read
+them yet. On `cheap`, all three answers to dev-09 give the right PPDA of 9.8 and call it a
+"less intensive press", with nothing to compare it with (the opponent had 13.4), and one
+answer to dev-02 gives the definition of PPDA the wrong way round. On `primary` they found
+no misleading statement, but one Turkish sentence that cannot be understood and a few loose
+wordings. Ten questions are too few to say how often a model is wrong.
+
 ## In GitHub Actions
 
 `.github/workflows/ai-eval-pr.yml` evaluates every pull request with the cheap model,

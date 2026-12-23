@@ -11,6 +11,7 @@ from typing import Any
 
 import yaml
 
+import check_stack
 from support.fake_llm import CHEAP, LOCAL, PRIMARY
 from tacticlens_ai.api.ops import router as ops_router
 from tacticlens_ai.gateway import load_gateway_config
@@ -45,6 +46,15 @@ def test_every_image_has_a_fixed_version() -> None:
         assert re.match(r"v?\d+\.\d+", tag), image
 
 
+def test_the_check_script_looks_for_the_ports_inside_the_containers() -> None:
+    inside = {
+        name: int(port.rpartition(":")[2])
+        for name, service in SERVICES.items()
+        for port in service.get("ports", [])
+    }
+    assert inside == check_stack.PORTS
+
+
 def test_nothing_is_published_beyond_this_computer() -> None:
     published = {name: service.get("ports", []) for name, service in SERVICES.items()}
     for name, ports in published.items():
@@ -69,7 +79,10 @@ def test_the_variables_of_the_service_are_settings_of_the_service() -> None:
 
 def test_the_model_that_is_downloaded_is_the_one_that_the_gateway_asks_for() -> None:
     local = load_gateway_config(ROOT / "config/models.toml").models["local"].litellm_model
-    assert SERVICES["ollama-pull"]["command"] == ["pull", local.removeprefix("ollama_chat/")]
+    model = local.removeprefix("ollama_chat/")
+    # Only when it is not there: a pull asks the registry first and fails without internet.
+    assert SERVICES["ollama-pull"]["entrypoint"] == ["sh", "-c"]
+    assert SERVICES["ollama-pull"]["command"] == [f"ollama show {model} || ollama pull {model}"]
     assert SERVICES["ollama-pull"]["image"] == SERVICES["ollama"]["image"]
     # The download takes minutes. The service must not wait for it, or fail with it.
     assert "ollama-pull" not in SERVICES["ai"].get("depends_on", {})
@@ -142,6 +155,13 @@ def assert_exported(expressions: list[str]) -> None:
 
 def test_ob10_the_dashboard_asks_for_metrics_that_the_service_has() -> None:
     assert_exported(list(queries(dashboard())))
+
+
+def test_ob10_no_event_falls_between_two_bars() -> None:
+    # An increase needs two samples in its window. Windows as long as a bar leave out what
+    # happens between the last sample of one bar and the first of the next.
+    for query in queries(dashboard()):
+        assert "[$__interval]" not in query, query
 
 
 def test_ob10_the_alerts_ask_for_metrics_that_the_service_has() -> None:

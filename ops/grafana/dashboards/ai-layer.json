@@ -472,7 +472,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "A",
-          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"answered\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"answered\"}[$__rate_interval]))",
           "legendFormat": "Answered",
           "instant": false,
           "range": true
@@ -483,7 +483,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "B",
-          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"no_data|refused\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"no_data|refused\"}[$__rate_interval]))",
           "legendFormat": "No data, or not about the match",
           "instant": false,
           "range": true
@@ -494,7 +494,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "C",
-          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"forbidden|input_too_large|quota_exceeded\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"forbidden|input_too_large|quota_exceeded\"}[$__rate_interval]))",
           "legendFormat": "Turned away",
           "instant": false,
           "range": true
@@ -505,7 +505,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "D",
-          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"ungrounded_answer|provider_rejected|all_models_failed|metrics_unavailable|internal_error|cancelled\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_assistant_questions_total{purpose=\"assistant\", status=~\"ungrounded_answer|provider_rejected|all_models_failed|metrics_unavailable|internal_error|cancelled\"}[$__rate_interval]))",
           "legendFormat": "Failed",
           "instant": false,
           "range": true
@@ -762,7 +762,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "A",
-          "expr": "sum by (model) (increase(tacticlens_llm_calls_total[$__interval]))",
+          "expr": "sum by (model) (increase(tacticlens_llm_calls_total[$__rate_interval]))",
           "legendFormat": "{{model}}",
           "instant": false,
           "range": true
@@ -1123,7 +1123,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "A",
-          "expr": "sum by (model) (increase(tacticlens_llm_cost_usd_total[$__interval]))",
+          "expr": "sum by (model) (increase(tacticlens_llm_cost_usd_total[$__rate_interval]))",
           "legendFormat": "{{model}}",
           "instant": false,
           "range": true
@@ -1252,7 +1252,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "A",
-          "expr": "sum(increase(tacticlens_llm_tokens_total{direction=\"input\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_llm_tokens_total{direction=\"input\"}[$__rate_interval]))",
           "legendFormat": "Input",
           "instant": false,
           "range": true
@@ -1263,7 +1263,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "B",
-          "expr": "sum(increase(tacticlens_llm_tokens_total{direction=\"output\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_llm_tokens_total{direction=\"output\"}[$__rate_interval]))",
           "legendFormat": "Output",
           "instant": false,
           "range": true
@@ -1454,7 +1454,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "A",
-          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"[23]..\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"[23]..\"}[$__rate_interval]))",
           "legendFormat": "Answered (2xx)",
           "instant": false,
           "range": true
@@ -1465,7 +1465,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "B",
-          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"4..\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"4..\"}[$__rate_interval]))",
           "legendFormat": "Refused (4xx)",
           "instant": false,
           "range": true
@@ -1476,7 +1476,7 @@
             "uid": "tacticlens-prometheus"
           },
           "refId": "C",
-          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"5..\"}[$__interval]))",
+          "expr": "sum(increase(tacticlens_http_requests_total{route!~\"/health|/metrics\", status=~\"5..\"}[$__rate_interval]))",
           "legendFormat": "Failed (5xx)",
           "instant": false,
           "range": true

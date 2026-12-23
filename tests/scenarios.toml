@@ -471,7 +471,7 @@ expected = "The service starts and answers requests; tracing is switched off."
 id = "OB-02"
 section = "D"
 title = "Health endpoint"
-expected = "GET /health needs no token, calls no model and says HTTP 200 when the usage store can be read, else HTTP 503."
+expected = "GET /health needs no token, calls no model and says HTTP 200 when the usage store can be read and written, else HTTP 503."
 
 [[scenario]]
 id = "OB-03"

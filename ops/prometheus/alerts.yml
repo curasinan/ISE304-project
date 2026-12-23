@@ -19,8 +19,8 @@ groups:
         for: 1m
         labels: {severity: critical}
         annotations:
-          summary: The usage records cannot be read, so every question is refused.
-          description: No quota can be checked. Look at the volume with the usage database (full, read-only, locked).
+          summary: The usage records cannot be read or written, so every question fails.
+          description: No part of a quota can be held. Look at the volume with the usage database (full, read-only, locked).
 
       - alert: UsageRecordsLost
         expr: increase(tacticlens_usage_records_lost_total[1h]) > 0
@@ -34,7 +34,7 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.model }} refuses the key, or does not know the model."
-          description: This does not get better by itself. For Claude look at the key and its spend limit, for Ollama at whether the model was downloaded.
+          description: This does not get better by itself. For Claude look at the key in .env, for Ollama at whether the model was downloaded.
 
       - alert: QuestionsFail
         expr: |
@@ -45,7 +45,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: More than a fifth of the questions end without an answer.
-          description: The panel "Questions by outcome" shows how they end.
+          description: The panel "Questions by outcome" shows how they end. When Claude rejects every request (bad_request in "Failed calls to a model"), the credit or the spend limit of the key may be used up.
 
       - alert: AnswersSlow
         expr: |

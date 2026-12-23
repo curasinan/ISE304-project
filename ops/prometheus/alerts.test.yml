@@ -32,8 +32,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical}
             exp_annotations:
-              summary: The usage records cannot be read, so every question is refused.
-              description: No quota can be checked. Look at the volume with the usage database (full, read-only, locked).
+              summary: The usage records cannot be read or written, so every question fails.
+              description: No part of a quota can be held. Look at the volume with the usage database (full, read-only, locked).
       - {eval_time: 4m, alertname: MonthBudgetNearlyUsed, exp_alerts: []}
 
   - name: one usage record is lost
@@ -63,7 +63,7 @@ tests:
           - exp_labels: {severity: critical, model: anthropic/claude-sonnet-5-6}
             exp_annotations:
               summary: "anthropic/claude-sonnet-5-6 refuses the key, or does not know the model."
-              description: This does not get better by itself. For Claude look at the key and its spend limit, for Ollama at whether the model was downloaded.
+              description: This does not get better by itself. For Claude look at the key in .env, for Ollama at whether the model was downloaded.
 
   - name: every second question fails
     interval: 1m
@@ -77,7 +77,7 @@ tests:
           - exp_labels: {severity: warning}
             exp_annotations:
               summary: More than a fifth of the questions end without an answer.
-              description: The panel "Questions by outcome" shows how they end.
+              description: The panel "Questions by outcome" shows how they end. When Claude rejects every request (bad_request in "Failed calls to a model"), the credit or the spend limit of the key may be used up.
 
   - name: questions that are refused on purpose, or a single failure, are no alert
     interval: 1m

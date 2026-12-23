@@ -1,10 +1,11 @@
 """Check a running ``docker compose up`` from outside, without a model call.
 
-    docker compose up --build --detach --wait
+    docker compose up --build --detach
     uv run python scripts/check_stack.py
 
 It looks at the containers, asks the service, Prometheus and Grafana on the ports that
-docker-compose.yml publishes, and prints one line for each check. ``--without-ollama`` is
+Docker has published, and prints one line for each check. It gives the containers some
+time to start; the download of the local model takes longer. ``--without-ollama`` is
 for a machine that has not started Ollama (the build on GitHub); ``--record`` keeps the
 result as evidence for scenario OB-05 in docs/runs/.
 
@@ -14,7 +15,6 @@ Exit codes: 0 all checks passed, 1 a check failed, 2 the command cannot be run l
 import argparse
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import time
@@ -27,12 +27,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDS = ROOT / "docs" / "runs"
-PATIENCE_SECONDS = 45  # Prometheus reads the service for the first time after 15 seconds
-PORTS = {
-    "ai": ("TACTICLENS_AI_PORT", 8100),
-    "prometheus": ("TACTICLENS_PROMETHEUS_PORT", 9190),
-    "grafana": ("TACTICLENS_GRAFANA_PORT", 3100),
-}
+PATIENCE_SECONDS = 90  # to start, and until Prometheus has read the service once
+PORTS = {"ai": 8000, "prometheus": 9090, "grafana": 3000}  # inside the containers
 INPUTS = (
     ".dockerignore",
     "Dockerfile",
@@ -64,11 +60,23 @@ def containers() -> list[dict[str, Any]]:
     return [json.loads(line) for line in done.stdout.splitlines()]
 
 
+def _published_port(service: str) -> int | None:
+    """Where Docker has published it: the port can be changed in the shell and in .env."""
+    for container in containers():
+        if container["Service"] == service:
+            for port in container["Publishers"] or []:
+                if port["TargetPort"] == PORTS[service] and port["PublishedPort"]:
+                    return port["PublishedPort"]
+    return None
+
+
 def ask(service: str, path: str, *, body: dict[str, Any] | None = None) -> tuple[int, str]:
     """The status and the text of an answer; status 0 when there is none."""
-    variable, port = PORTS[service]
+    port = _published_port(service)
+    if port is None:
+        return 0, f"{service} is not running"
     request = urllib.request.Request(
-        f"http://127.0.0.1:{os.environ.get(variable) or port}{path}",
+        f"http://127.0.0.1:{port}{path}",
         data=None if body is None else json.dumps(body).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -161,7 +169,7 @@ def _record(failed: Sequence[str], passed: int) -> None:
         "title": "docker compose up on one computer",
         "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "commit": commit.stdout.strip() or "unknown",
-        "command": "docker compose up --build --detach --wait; "
+        "command": "docker compose up --build --detach; "
         "uv run python scripts/check_stack.py --record",
         "inputs": {n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest() for n in INPUTS},
         "scenarios": {

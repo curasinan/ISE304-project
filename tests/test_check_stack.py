@@ -3,8 +3,13 @@
 Docker and the containers are stood in for; that they really start is scenario OB-05.
 """
 
+import io
 import json
+import subprocess
+import urllib.error
+import urllib.request
 from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +20,12 @@ import gen_test_results
 
 ROOT = Path(__file__).parents[1]
 Change = Callable[[dict[Any, Any]], Any]
+RULES = '{"data": {"groups": [{"rules": [{"health": "ok"}, {"health": "ok"}]}]}}'
+SOURCE = "/api/datasources/uid/tacticlens-prometheus/health"
 
 
 def container(name: str, state: str = "running", health: str = "healthy", code: int = 0) -> Any:
-    return {"Service": name, "State": state, "Health": health, "ExitCode": code}
+    return {"Service": name, "State": state, "Health": health, "ExitCode": code, "Publishers": []}
 
 
 def healthy_stack() -> dict[Any, Any]:
@@ -38,12 +45,9 @@ def healthy_stack() -> dict[Any, Any]:
             200,
             '{"data": {"activeTargets": [{"labels": {"job": "tacticlens-ai"}, "health": "up"}]}}',
         ),
-        ("prometheus", "/api/v1/rules"): (
-            200,
-            '{"data": {"groups": [{"rules": [{"name": "A", "health": "ok"}]}]}}',
-        ),
+        ("prometheus", "/api/v1/rules"): (200, RULES),
         ("grafana", "/api/dashboards/uid/tacticlens-ai"): (200, "{}"),
-        ("grafana", "/api/datasources/uid/tacticlens-prometheus/health"): (200, '{"status": "OK"}'),
+        ("grafana", SOURCE): (200, '{"status": "OK"}'),
         ("grafana", "/api/admin/settings"): (403, "{}"),
     }
 
@@ -69,6 +73,7 @@ def test_a_stack_that_works_passes(
     [
         (lambda s: s["containers"].pop(3), "prometheus"),
         (lambda s: s["containers"][1].update(Health="unhealthy"), "ollama"),
+        (lambda s: s["containers"][0].update(State="restarting"), "container ai"),
         (lambda s: s["containers"][2].update(ExitCode=1), "ollama-pull"),
         (lambda s: s.update({("ai", "/health"): (503, "{}")}), "/health"),
         (lambda s: s.update({("ai", "/assistant/ask"): (200, "{}")}), "without a token"),
@@ -80,6 +85,16 @@ def test_a_stack_that_works_passes(
         (
             lambda s: s.update({("prometheus", "/api/v1/rules"): (200, '{"data": {}}')}),
             "alerts",
+        ),
+        (
+            lambda s: s.update(
+                {("prometheus", "/api/v1/rules"): (200, RULES.replace('"ok"', '"err"', 1))}
+            ),
+            "alerts",
+        ),
+        (
+            lambda s: s.update({("grafana", SOURCE): (500, '{"status": "ERROR"}')}),
+            "Grafana reaches Prometheus",
         ),
         (
             lambda s: s.update({("grafana", "/api/dashboards/uid/tacticlens-ai"): (404, "{}")}),
@@ -99,6 +114,21 @@ def test_a_part_that_does_not_work_is_named(
     assert check_stack.main([]) == 1
     (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("FAILED")]
     assert named in line
+
+
+def test_a_part_may_need_some_time(stack: dict[Any, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_stack, "PATIENCE_SECONDS", 60)
+    stack["prometheus", "/api/v1/targets"] = (200, '{"data": {}}')
+    waited: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waited.append(seconds)
+        stack.update({k: v for k, v in healthy_stack().items() if k != "containers"})
+
+    monkeypatch.setattr(check_stack.time, "sleep", sleep)
+
+    assert check_stack.main([]) == 0
+    assert waited == [1]
 
 
 def test_a_model_that_is_still_downloading_is_not_ready(stack: dict[Any, Any]) -> None:
@@ -142,3 +172,61 @@ def test_a_stack_that_does_not_work_is_recorded_as_failed(
     result = json.loads((tmp_path / "ob-05.json").read_text("utf-8"))["scenarios"]["OB-05"]
     assert result["status"] == "FAIL"
     assert "/health" in result["actual"]
+
+
+# --- Docker and the ports -----------------------------------------------------------------
+
+
+def test_the_containers_are_the_ones_that_docker_names_ended_ones_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[list[str]] = []
+
+    def docker(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        lines = [json.dumps(container("ai")), json.dumps(container("ollama-pull", "exited"))]
+        return subprocess.CompletedProcess(command, 0, stdout="\n".join(lines) + "\n")
+
+    monkeypatch.setattr(check_stack.subprocess, "run", docker)
+
+    assert [c["Service"] for c in check_stack.containers()] == ["ai", "ollama-pull"]
+    assert commands == [["docker", "compose", "ps", "--all", "--format", "json"]]
+
+
+def published(monkeypatch: pytest.MonkeyPatch, answer: Exception) -> list[str]:
+    """The service on a port that was changed in .env; notes the addresses that are asked."""
+    ai = container("ai")
+    ai["Publishers"] = [
+        {"TargetPort": 9999, "PublishedPort": 1},
+        {"TargetPort": 8000, "PublishedPort": 18100},
+    ]
+    monkeypatch.setattr(check_stack, "containers", lambda: [container("ollama"), ai])
+    asked: list[str] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> None:
+        asked.append(f"{request.get_method()} {request.full_url}")
+        raise answer
+
+    monkeypatch.setattr(check_stack.urllib.request, "urlopen", urlopen)
+    return asked
+
+
+def test_the_port_is_the_one_that_docker_has_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only Docker Compose reads .env, and a variable of this shell says nothing about the
+    # containers that run.
+    monkeypatch.setenv("TACTICLENS_AI_PORT", "1")
+    refusal = urllib.error.HTTPError("http://x", 401, "", Message(), io.BytesIO(b"no token"))
+    asked = published(monkeypatch, refusal)
+
+    # An answer that says no is an answer.
+    assert check_stack.ask("ai", "/assistant/ask", body={"question": "?"}) == (401, "no token")
+    assert asked == ["POST http://127.0.0.1:18100/assistant/ask"]
+
+
+def test_a_service_that_cannot_be_reached_has_no_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = published(monkeypatch, ConnectionRefusedError("refused"))
+
+    assert check_stack.ask("ai", "/health")[0] == 0
+    # Its container is not there: no other program is asked in its place.
+    assert check_stack.ask("grafana", "/api/health")[0] == 0
+    assert asked == ["GET http://127.0.0.1:18100/health"]

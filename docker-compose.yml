@@ -44,6 +44,9 @@ services:
       # The instructions, the tools and their results need several thousand tokens. The default
       # on a computer without a large GPU would cut them off without a word.
       OLLAMA_CONTEXT_LENGTH: "16384"
+      # By default one thread for each core. They wait for each other, so on a computer that
+      # does anything else at the same time every answer would time out.
+      LLAMA_ARG_THREADS: "${TACTICLENS_OLLAMA_THREADS:-4}"
     volumes: ["ollama:/root/.ollama"]
     healthcheck:
       test: [CMD, ollama, list]

@@ -88,6 +88,13 @@ def test_the_model_that_is_downloaded_is_the_one_that_the_gateway_asks_for() -> 
     assert "ollama-pull" not in SERVICES["ai"].get("depends_on", {})
 
 
+def test_the_local_model_does_not_take_every_processor_core() -> None:
+    # With one thread for each core, the threads wait for each other as soon as anything else
+    # runs on the computer: 0.3 instead of 20 tokens per second, and every answer times out.
+    threads = SERVICES["ollama"]["environment"]["LLAMA_ARG_THREADS"]
+    assert threads == "${TACTICLENS_OLLAMA_THREADS:-4}"  # docs/deploy.md asks for at least 4 cores
+
+
 def test_the_health_check_asks_an_address_that_exists() -> None:
     (path,) = re.findall(r"http://127\.0\.0\.1:8000(/\w+)", DOCKERFILE)
     assert path in {route.path for route in ops_router.routes}

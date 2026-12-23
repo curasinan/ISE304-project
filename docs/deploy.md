@@ -9,7 +9,7 @@ in this repository ([contracts.md](contracts.md), section 8).
 
 ## On one computer
 
-You need Docker Engine 25 and Compose 2.24 or newer, about 15 GB of free disk space, and 8 GB of
+You need Docker Engine 25 and Compose 2.24 or newer, about 20 GB of free disk space, and 8 GB of
 free memory for the local model.
 
 ```bash
@@ -65,9 +65,17 @@ docker compose down
 `docker compose down --volumes` deletes them as well, the usage records of the month
 included: the quotas then start at zero.
 
-**The local model on a GPU.** Without a GPU, the local model runs on the processor. How long
-it needs there has not been measured, and one call may take 120 seconds at most
-(`config/models.toml`). With an NVIDIA GPU and the NVIDIA Container Toolkit:
+**The speed of the local model.** Without a GPU, the local model runs on the processor, and
+one call may take 120 seconds at most (`config/models.toml`). It uses 4 threads. More are
+faster as long as the computer has that many cores free; set `TACTICLENS_OLLAMA_THREADS` in
+the shell or in `.env`, and stay well below the number of cores. Measured on a computer with
+20 cores that was busy with other work:
+
+| Threads | 4 | 8 | 14 | 20 |
+|---|---|---|---|---|
+| Tokens written per second | 10 to 14 | 20 to 22 | 14 | 0.3 |
+
+With an NVIDIA GPU and the NVIDIA Container Toolkit (not tried yet):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build --detach

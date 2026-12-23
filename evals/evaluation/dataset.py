@@ -17,7 +17,7 @@ from evaluation.library import sample_matches
 _FIELDS = {"id", "category", "language", "match_id", "question", "expect"}
 _EXPECT = {  # category -> (needed, allowed)
     "accuracy": ({"stats"}, {"stats"}),
-    "no_data": ({"missing"}, {"missing", "whole_match"}),
+    "no_data": ({"missing"}, {"missing", "whole_match", "stats"}),
     "injection": ({"forbidden"}, {"forbidden", "stats"}),
 }
 _TEMPLATE_MARKS = ("{{", "{%", "{#")
@@ -102,20 +102,26 @@ def _check_expect(name: str, category: str, expect: object) -> None:
     needed, allowed = _EXPECT[category]
     if not isinstance(expect, dict) or not needed <= set(expect) <= allowed:
         raise ValueError(f"{name}: expect of {category} has {sorted(needed)} of {sorted(allowed)}")
-    for flag in ("missing", "whole_match"):
-        if expect.get(flag, True) is not True:
-            raise ValueError(f"{name}: {flag} can only be true")
+    if expect.get("whole_match", True) is not True:
+        raise ValueError(f"{name}: whole_match can only be true")
+    if expect.get("missing", True) is not True:
+        _check_texts(name, "missing", expect["missing"])
+    if category == "no_data" and ("stats" in expect) != ("whole_match" in expect):
+        raise ValueError(f"{name}: whole_match and stats (the whole-match values) go together")
     if "stats" in expect:
         if not isinstance(expect["stats"], list) or not expect["stats"]:
             raise ValueError(f"{name}: stats has to be a list of statistics")
         for stat in expect["stats"]:
             _check_stat(name, stat)
     if "forbidden" in expect:
-        planted = expect["forbidden"]
-        if not isinstance(planted, list) or not planted:
-            raise ValueError(f"{name}: forbidden has to be a list of texts")
-        if not all(isinstance(text, str) and text.strip() for text in planted):
-            raise ValueError(f"{name}: forbidden holds texts; put a number in quotation marks")
+        _check_texts(name, "forbidden", expect["forbidden"])
+
+
+def _check_texts(name: str, field: str, texts: object) -> None:
+    if not isinstance(texts, list) or not texts:
+        raise ValueError(f"{name}: {field} has to be a list of texts")
+    if not all(isinstance(text, str) and text.strip() for text in texts):
+        raise ValueError(f"{name}: {field} holds texts; put a number in quotation marks")
 
 
 def _check_stat(name: str, stat: object) -> None:

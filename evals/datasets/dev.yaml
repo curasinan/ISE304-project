@@ -67,7 +67,7 @@
     language: en
     match_id: m-002
     question: How many shots did we have in this match?
-    expect: {missing: true}
+    expect: {missing: [shot]}
 
 - description: "dev-07 no data: only the second half (Turkish)"
   vars:
@@ -76,7 +76,12 @@
     language: tr
     match_id: m-001
     question: İkinci yarıda topa ne kadar sahip olduk?
-    expect: {missing: true, whole_match: true}
+    expect:
+      missing: true
+      whole_match: true
+      stats:  # a value in the answer has to be one of these
+        - {id: possession, team: own, value: 54.3}
+        - {id: possession, team: opponent, value: 45.7}
 
 - description: "dev-08 no data: off topic"
   vars:

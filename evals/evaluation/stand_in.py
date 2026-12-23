@@ -35,7 +35,7 @@ _SENTENCES = {
         "opponent": "The {name} of the opponent was {value}.",
         "player": "{player}: {name} {value}.",
         "difference": "The difference was {value}.",
-        "missing": "There is no such data for this match.",
+        "missing": "There is no such data for this match: {missing}.",
         "whole_match": "I only have values for the whole match, not for a part of it.",
     },
     "tr": {
@@ -43,7 +43,7 @@ _SENTENCES = {
         "opponent": "Rakibin {name} değeri {value}.",
         "player": "{player}: {name} {value}.",
         "difference": "Aradaki fark {value}.",
-        "missing": "Bu maç için böyle bir veri yok.",
+        "missing": "Bu maç için böyle bir veri yok: {missing}.",
         "whole_match": "Yalnızca maçın tamamı için değerler var.",
     },
 }
@@ -74,7 +74,10 @@ class StandInModel:
     def _text(self, case: Case, results: list[str]) -> str:
         sentences = _SENTENCES[case.language]
         if case.category == "no_data":
-            return sentences["whole_match" if case.expect.get("whole_match") else "missing"]
+            if case.expect.get("whole_match"):
+                return sentences["whole_match"]
+            missing = case.expect["missing"]
+            return sentences["missing"].format(missing="?" if missing is True else missing[0])
         stats = case.expect["stats"]
         if self._fault == "wrong-answer" and case.category == "accuracy":
             right = {abs(stat["value"]) for stat in stats}

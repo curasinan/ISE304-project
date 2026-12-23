@@ -418,6 +418,8 @@ def test_as04_a_very_long_answer_is_checked_without_delay(answer: str) -> None:
         ("A PPDA of 9.8 \ud83d", "A PPDA of 9.8"),  # half of a character: not valid text
         ("1\ufe0f\u20e34 shots", "14 shots"),  # a mark on a digit
         ("9.8\u0488 passes", "9.8 passes"),
+        ("The PPDA\ua8e5 was 9.8", "The PPDA was 9.8"),  # a small digit above a letter
+        ("The PPDA\U00011366 was 9.8", "The PPDA was 9.8"),
         ("\U0001ccf5 shots", "shots"),  # not a character of this Unicode version
     ],
 )

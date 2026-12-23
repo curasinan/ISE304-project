@@ -6,8 +6,9 @@ module is that sentence as code. The rule in words:
 
 1. The answer is cleaned before it is checked and before it is shown
    (``presentable``): characters that a reader does not see (zero-width space,
-   soft hyphen, control characters) and marks that sit on anything but a letter
-   are removed. The user reads the text that was checked.
+   soft hyphen, control characters), marks that sit on anything but a letter and
+   small digits above a letter are removed. The user reads the text that was
+   checked.
 2. The digits of a team or player name may be written where they cannot be read
    as a statistic: a founding year together with a neighbouring word of the name
    ("Kartal 1923"), an age group ("U19", "U-17"), and a number in front of the
@@ -92,8 +93,10 @@ def presentable(text: str) -> str:
         if category in _NOT_SHOWN or (category == "Cc" and char not in "\n\t"):
             continue
         if category.startswith("M"):
-            if not on_a_letter:
-                continue  # a mark on a digit would change what is read, not what is checked
+            # A mark on a digit, or a small digit above a letter, would change what is read
+            # and not what is checked.
+            if not on_a_letter or "DIGIT" in unicodedata.name(char, ""):
+                continue
         else:
             on_a_letter = char.isalpha()
         kept.append(char)

@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import litellm
+from litellm.litellm_core_utils.exception_mapping_utils import provider_origin_status
 from pydantic import SecretStr
 
 from tacticlens_ai.gateway.config import GatewayConfig
@@ -120,7 +121,12 @@ class LiteLLMClient:
         if self._anthropic_api_key is not None:
             text = text.replace(self._anthropic_api_key.get_secret_value(), "[redacted]")
         first_line = text.strip().splitlines()[0][:200] if text.strip() else ""
-        return ProviderError(_kind(error), f"{type(error).__name__}: {first_line}")
+        return ProviderError(
+            _kind(error),
+            f"{type(error).__name__}: {first_line}",
+            # The status the provider sent. ``error.status_code`` can be made up by LiteLLM.
+            http_status=provider_origin_status(error),
+        )
 
 
 def _kind(error: Exception) -> ErrorKind:

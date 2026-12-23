@@ -583,6 +583,40 @@ async def test_gw14_http_answers_of_the_providers_as_litellm_reports_them(
     assert caught.value.kind == kind
 
 
+@pytest.mark.parametrize("status", [429, 500, 503, 529])
+async def test_gw14_an_error_answer_keeps_the_status_the_provider_sent(
+    provider: Provider, status: int
+) -> None:
+    # LiteLLM turns 529 into 500; the original decides whether a call is charged.
+    body = anthropic_error("api_error", "x")
+    provider.mock = {"mock_response": as_litellm_maps_it("anthropic", status, body)}
+
+    with pytest.raises(ProviderError) as caught:
+        await make_client().complete(call())
+
+    assert caught.value.http_status == status
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # LiteLLM gives these a status 500 of its own. No answer of the provider arrived.
+        litellm.APIConnectionError("down", llm_provider="anthropic", model="m"),
+        litellm.InternalServerError("made up", llm_provider="anthropic", model="m"),
+    ],
+    ids=["connection", "made up"],
+)
+async def test_gw14_without_an_error_answer_there_is_no_status(
+    provider: Provider, error: Exception
+) -> None:
+    provider.mock = {"mock_response": error}
+
+    with pytest.raises(ProviderError) as caught:
+        await make_client().complete(call())
+
+    assert caught.value.http_status is None
+
+
 async def test_gw14_an_error_before_a_stream_starts_keeps_its_kind(provider: Provider) -> None:
     provider.mock = {"mock_response": "litellm.RateLimitError"}
 

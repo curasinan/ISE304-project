@@ -405,3 +405,43 @@ async def test_gw15_a_quota_change_records_who_made_it(tmp_path: Path) -> None:
 def test_gw15_a_usage_row_cannot_have_a_negative_cost() -> None:
     with pytest.raises(ValidationError):
         record(cost_micro_usd=-1)
+
+
+# --- the check behind GET /health ---------------------------------------------------------
+
+
+async def test_ob02_the_check_passes_and_leaves_the_records_alone(tmp_path: Path) -> None:
+    store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+    await store.record(record())
+
+    await store.check()
+    await store.check()
+
+    assert len(await store.list_records()) == 1
+    assert await store.reserved("t-01", MONTH, now=NOW) == 0
+
+
+async def test_ob02_the_check_fails_when_nothing_can_be_written(tmp_path: Path) -> None:
+    # As on a full disk: reading works, and every question needs to hold an amount.
+    store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+    store._db.execute("PRAGMA query_only = ON")
+
+    assert await store.total_month_spend(MONTH) == 0
+    with pytest.raises(sqlite3.OperationalError):
+        await store.check()
+
+
+async def test_ob02_the_check_does_not_wait_long_for_another_writer(tmp_path: Path) -> None:
+    store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+    with closing(sqlite3.connect(tmp_path / "usage.sqlite3", isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        started = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            await store.check()
+        # The service answers nothing else while SQLite waits.
+        assert time.monotonic() - started < 1
+        other.execute("ROLLBACK")
+
+    await store.check()
+    # A question still waits for its turn as long as before.
+    assert store._db.execute("PRAGMA busy_timeout").fetchone() == (5000,)

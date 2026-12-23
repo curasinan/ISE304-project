@@ -34,13 +34,13 @@ class HealthReport(BaseModel):
 
 
 async def _month_budget(request: Request) -> MonthBudget | None:
-    """The spend of the month, or None when the usage store does not answer."""
+    """The spend of the month, or None when the usage store cannot be read and written."""
     gateway: Gateway = request.app.state.gateway
     try:
         async with asyncio.timeout(CHECK_SECONDS):
             return await gateway.month_budget()
     except Exception as error:
-        logger.error("the usage store cannot be read (%s)", type(error).__name__)
+        logger.error("the usage store does not work (%s)", type(error).__name__)
         return None
 
 
@@ -51,19 +51,20 @@ async def _month_budget(request: Request) -> MonthBudget | None:
     summary="Whether the service can work",
 )
 async def health(request: Request, response: Response) -> HealthReport:
-    """HTTP 200 when the usage store can be read, else HTTP 503.
+    """HTTP 200 when the usage store can be read and written, else HTTP 503.
 
-    Without the usage store no quota can be checked, so every question would fail. The
+    Every question holds a part of the quota before it asks a model. Without the usage
+    store, or with one on a full disk, every question would fail. The
     model providers are not asked: a check must not cost money, and when Claude does not
     answer, the local model does. Failures of a provider are in the metrics.
     """
     monitoring: Monitoring = request.app.state.monitoring
-    readable = await _month_budget(request) is not None
-    response.status_code = 200 if readable else 503
+    works = await _month_budget(request) is not None
+    response.status_code = 200 if works else 503
     return HealthReport(
-        status="ok" if readable else "unavailable",
+        status="ok" if works else "unavailable",
         version=__version__,
-        checks={"usage_store": "ok" if readable else "failed"},
+        checks={"usage_store": "ok" if works else "failed"},
         tracing="off" if monitoring.tracing is None else "on",
     )
 

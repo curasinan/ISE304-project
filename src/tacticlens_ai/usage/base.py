@@ -75,6 +75,13 @@ class QuotaDecision:
 
 
 class UsageStore(Protocol):
+    async def check(self) -> None:
+        """Raise unless the store can be written now: every request has to hold an amount.
+
+        It is asked every few seconds, so it is quick, also when the answer is no. It
+        changes nothing that another method returns.
+        """
+
     async def record(self, row: UsageRecord) -> None:
         """Store one attempt."""
 

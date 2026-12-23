@@ -84,6 +84,18 @@ async def test_ob02_without_the_usage_store_no_question_can_be_answered(
     assert "tacticlens_llm_month_cost_usd NaN" in page.text
 
 
+async def test_ob02_a_store_that_can_only_be_read_is_not_healthy() -> None:
+    # A full disk. Every question has to write first, so every question fails.
+    service = Service()
+    service.rig.h.store._db.execute("PRAGMA query_only = ON")
+
+    response = await service.request("GET", "/health")
+    page = await service.request("GET", "/metrics")
+
+    assert response.status_code == 503
+    assert "tacticlens_usage_store_up 0.0" in page.text
+
+
 async def test_ob03_the_metrics_page_shows_a_question_that_was_answered() -> None:
     service = Service({PRIMARY: [asks_for(OWN_METRICS), says("A PPDA of 9.8.")]})
     await service.request(
@@ -119,6 +131,20 @@ async def test_ob03_every_request_is_counted_under_the_path_of_its_route() -> No
     # What a stranger types into the address line makes no new series.
     assert service.requests("unmatched", "GET", "404") == 2
     assert service.requests("/health", "other", "405") == 1
+
+
+async def test_ob03_the_time_of_a_request_is_measured() -> None:
+    service = Service({PRIMARY: [asks_for(OWN_METRICS), says("A PPDA of 9.8.", delay=0.05)]})
+
+    await service.request(
+        "POST", "/assistant/ask", json=BODY, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+
+    seconds = service.metrics.registry.get_sample_value(
+        "tacticlens_http_request_duration_seconds_sum",
+        {"route": "/assistant/ask", "method": "POST"},
+    )
+    assert 0.04 < seconds < 5
 
 
 async def test_ob03_a_request_that_breaks_is_counted_as_500(

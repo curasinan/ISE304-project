@@ -212,8 +212,10 @@ class Gateway:
     async def month_budget(self) -> MonthBudget:
         """The recorded spend of all teams in this month and the limit it is checked against.
 
-        Raises what the usage store raises: no request can be admitted then either.
+        Raises what the usage store raises when it cannot be read or written: no request can
+        be admitted then either.
         """
+        await self._store.check()
         month = month_of(self._clock())
         return MonthBudget(
             month=month,

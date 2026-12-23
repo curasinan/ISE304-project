@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS reservation (
     expires_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS reservation_month ON reservation (month, team_id);
+CREATE TABLE IF NOT EXISTS store_check (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    checked_at REAL NOT NULL
+);
 """
 
 _COLUMNS = (
@@ -63,6 +67,8 @@ _COLUMNS = (
 
 
 _OPEN_TIMEOUT_SECONDS = 5.0
+_WAIT_MS = 5000  # for the write lock of another process
+_CHECK_WAIT_MS = 100
 _LARGEST_INTEGER = 2**63 - 1  # what an SQLite INTEGER column can hold
 
 
@@ -73,7 +79,7 @@ class SqliteUsageStore:
         # The connection is used from one event loop only; an HTTP test client may run
         # that loop in a thread other than the one that built the store.
         self._db = sqlite3.connect(
-            str(path), isolation_level=None, check_same_thread=False, timeout=5.0
+            str(path), isolation_level=None, check_same_thread=False, timeout=_WAIT_MS / 1000
         )
         self._switch_to_wal()
         self._db.execute("PRAGMA synchronous = NORMAL")
@@ -112,6 +118,20 @@ class SqliteUsageStore:
     def _sum(self, sql: str, *parameters: object) -> int:
         (value,) = self._db.execute(sql, parameters).fetchone()
         return int(value or 0)
+
+    async def check(self) -> None:
+        # A real write: on a full disk everything can still be read. The event loop stands
+        # still while SQLite waits for a lock, so the wait is short here.
+        self._db.execute(f"PRAGMA busy_timeout = {_CHECK_WAIT_MS}")
+        try:
+            with self._transaction() as db:
+                db.execute(
+                    "INSERT INTO store_check (id, checked_at) VALUES (1, ?) "
+                    "ON CONFLICT (id) DO UPDATE SET checked_at = excluded.checked_at",
+                    (time.time(),),
+                )
+        finally:
+            self._db.execute(f"PRAGMA busy_timeout = {_WAIT_MS}")
 
     async def record(self, row: UsageRecord) -> None:
         with self._transaction() as db:

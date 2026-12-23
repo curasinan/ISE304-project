@@ -13,7 +13,9 @@ import litellm
 import pytest
 from fastapi import FastAPI
 from litellm import ModelResponse
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from support.langfuse_stand_in import SECRET, PromptServer, without_network
 from tacticlens_ai.main import create_app
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools.fake import FakeMetricsProvider
@@ -191,3 +193,49 @@ def test_as15_an_assistant_configuration_that_cannot_work_stops_the_start(tmp_pa
 
     with pytest.raises(ValueError, match=r"missing\.md"):
         create_app(settings(tmp_path, TACTICLENS_ASSISTANT_CONFIG=broken))
+
+
+# --- monitoring -------------------------------------------------------------------------
+
+
+async def test_ob01_without_langfuse_keys_the_service_answers_and_traces_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    app = create_app(settings(tmp_path))
+
+    async with app.router.lifespan_context(app):
+        response = await post(app, BODY)
+
+    assert response.status_code == 200, response.text
+    assert app.state.monitoring.tracing is None
+
+
+async def test_ob01_with_langfuse_keys_the_service_traces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exporter = InMemorySpanExporter()
+    prompts = PromptServer()
+    monkeypatch.setattr("langfuse.Langfuse", without_network(exporter, prompts))
+    model_answers(
+        monkeypatch,
+        tool_step("team_metrics", '{"team": "own"}'),
+        {"mock_response": "Kartal SK pressed intensively: a PPDA of 9.8."},
+    )
+    keys = {"LANGFUSE_PUBLIC_KEY": "pk-lf-test-main", "LANGFUSE_SECRET_KEY": SECRET}
+    app = create_app(settings(tmp_path, **keys))
+
+    async with app.router.lifespan_context(app):
+        response = await post(app, BODY)
+
+    assert response.status_code == 200, response.text
+    # Stopping the service has sent what was still waiting.
+    names = [span.name for span in exporter.get_finished_spans()]
+    assert sorted(names) == ["assistant-question", "model-call", "model-call"]
+    # The version in Langfuse was looked up when the service started.
+    label = f"text-{app.state.assistant.config.prompt_version}"
+    assert [r.url.params["label"] for r in prompts.requests] == [label]

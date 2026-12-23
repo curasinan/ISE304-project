@@ -29,6 +29,7 @@ def test_secrets_do_not_appear_in_the_text_form_of_the_settings() -> None:
     s = settings(ANTHROPIC_API_KEY="sk-ant-unit-test-1234", DEV_AUTH_TOKENS='{"zq-token-1": {}}')
 
     assert "sk-ant-unit-test-1234" not in repr(s)
+    assert "sk-lf-zq" not in repr(settings(LANGFUSE_SECRET_KEY="sk-lf-zq"))  # noqa: S106
     assert "zq-token-1" not in repr(s)
     assert "zq-token-1" not in s.model_dump_json()
     assert "sk-ant-unit-test-1234" not in s.model_dump_json()
@@ -49,10 +50,20 @@ NAMES = (
     "TACTICLENS_USAGE_DB",
     "TACTICLENS_ASSISTANT_CONFIG",
     "TACTICLENS_METRICS_PROVIDER",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_TRACING_ENVIRONMENT",
+    "TACTICLENS_TRACE_CONTENT",
 )
 
 
 def assert_defaults(s: Settings) -> None:
+    assert s.langfuse_public_key is None
+    assert s.langfuse_secret_key is None
+    assert s.langfuse_base_url == "https://cloud.langfuse.com"  # the region in the EU
+    assert s.langfuse_environment == "development"
+    assert s.trace_content is True
     assert s.anthropic_api_key is None
     assert s.dev_auth_tokens is None
     assert s.gateway_config == Path("config/models.toml")

@@ -42,7 +42,32 @@ class Settings(BaseSettings):
         validation_alias="TACTICLENS_METRICS_PROVIDER",
     )
 
-    @field_validator("anthropic_api_key", "dev_auth_tokens", mode="before")
+    # Tracing with Langfuse. It is off unless both keys are set.
+    langfuse_public_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY"
+    )
+    # Keys belong to one region; the default is the region in the EU.
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com",
+        pattern=r"^https?://",
+        validation_alias="LANGFUSE_BASE_URL",
+    )
+    langfuse_environment: str = Field(
+        default="development", validation_alias="LANGFUSE_TRACING_ENVIRONMENT"
+    )
+    # False: traces without questions, answers, prompts and tool results.
+    trace_content: bool = Field(default=True, validation_alias="TACTICLENS_TRACE_CONTENT")
+
+    @field_validator(
+        "anthropic_api_key",
+        "dev_auth_tokens",
+        "langfuse_public_key",
+        "langfuse_secret_key",
+        mode="before",
+    )
     @classmethod
     def _empty_means_not_set(cls, value: object) -> object:
         # A secret that is only white space is not a secret.

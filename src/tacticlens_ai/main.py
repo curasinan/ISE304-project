@@ -37,7 +37,17 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        linking = None
+        if monitoring.tracing is not None:
+            # Beside the start and not before it: the service does not wait for Langfuse.
+            config = assistant.config
+            link = monitoring.tracing.link_prompt
+            linking = asyncio.create_task(
+                asyncio.to_thread(link, config.prompt, config.system_prompt)
+            )
         yield
+        if linking is not None:
+            await linking
         await asyncio.to_thread(observers.close)
 
     app = FastAPI(
@@ -62,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     metrics_provider = load_metrics_provider(settings.metrics_provider)
     models = load_gateway_config(settings.gateway_config).models.values()
-    monitoring = build_monitoring(model.litellm_model for model in models)
+    monitoring = build_monitoring(settings, models=(model.litellm_model for model in models))
     gateway = build_gateway(settings, observers=monitoring.observers)
     assistant = AssistantService(
         gateway=gateway,

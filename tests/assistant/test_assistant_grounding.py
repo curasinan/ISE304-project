@@ -148,6 +148,7 @@ UNGROUNDED = [
     ("An xG of 1\u066b87.", (1, 87), ["1\u066b87"]),  # the Arabic decimal separator
     ("He ran 12\u066c500 metres.", (12, 500), ["12\u066c500"]),  # and the thousands one
     ("3\u20444 of the shots.", (3, 4), ["3\u20444"]),  # a fraction slash
+    ("He ran 12\u02bc500 metres.", (12, 500), ["12", "500"]),  # an apostrophe that is a letter
     ("A PPDA of 14\u20246.", (14, 6), ["14\u20246"]),  # a one dot leader
     ("A PPDA of 14\uff0e6.", (14, 6), ["14\uff0e6"]),  # a full-width full stop
     ("A PPDA of 14\uff0c6.", (14, 6), ["14\uff0c6"]),  # a full-width comma

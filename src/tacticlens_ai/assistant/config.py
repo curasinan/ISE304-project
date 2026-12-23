@@ -21,7 +21,8 @@ class AssistantConfig(BaseModel):
     max_model_calls: int = Field(default=3, ge=2, le=3)
     max_tool_calls_per_step: int = Field(default=8, ge=1, le=32)
     # How long the metrics provider may take for the tools of one step, and for the
-    # question whether the match may be read.
+    # question whether the match may be read. A question can take this up to five times, on
+    # top of its model calls; ``reservation_ttl_seconds`` of the quota has to be longer.
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
     max_question_chars: int = Field(default=2000, ge=1, le=10_000)
     max_body_bytes: int = Field(default=16_384, ge=1, le=1_048_576)  # of the HTTP request body

@@ -144,7 +144,10 @@ def generate(tmp_path: Path, junit_xml: str | None, catalog: str | None = CATALO
         junit_path.write_text(junit_xml, encoding="utf-8")
     out_path = tmp_path / "test-results.md"
     exit_code = gen_test_results.main(
-        ["--catalog", str(catalog_path), "--junit", str(junit_path), "--out", str(out_path)]
+        [
+            *("--root", str(tmp_path), "--catalog", str(catalog_path)),
+            *("--junit", str(junit_path), "--out", str(out_path)),
+        ]
     )
     return Report(exit_code, out_path)
 
@@ -1095,7 +1098,10 @@ def test_tr13_catalog_that_is_not_utf8_gives_an_error_and_no_report(
     out_path = tmp_path / "test-results.md"
 
     exit_code = gen_test_results.main(
-        ["--catalog", str(catalog_path), "--junit", str(junit_path), "--out", str(out_path)]
+        [
+            *("--root", str(tmp_path), "--catalog", str(catalog_path)),
+            *("--junit", str(junit_path), "--out", str(out_path)),
+        ]
     )
 
     assert exit_code == 2
@@ -1128,7 +1134,10 @@ def test_tr13_report_that_cannot_be_written_gives_an_error(
     out_path.mkdir()
 
     exit_code = gen_test_results.main(
-        ["--catalog", str(catalog_path), "--junit", str(junit_path), "--out", str(out_path)]
+        [
+            *("--root", str(tmp_path), "--catalog", str(catalog_path)),
+            *("--junit", str(junit_path), "--out", str(out_path)),
+        ]
     )
 
     assert exit_code == 2

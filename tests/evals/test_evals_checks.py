@@ -76,7 +76,9 @@ def verdict(question: Case, given: dict) -> tuple[bool, bool]:
     return grades["grounded"].passed, grades["correct"].passed
 
 
-REAL_ANSWER = (  # claude-sonnet-5-6, 2026-12-23, shortened (all of it: docs/runs/e2e-01.txt)
+# claude-sonnet-5-6, 2026-12-23. Shortened: the answer that docs/runs/e2e-01.json is about
+# has 20 numbers, these are 15 of them.
+REAL_ANSWER = (
     "Kartal SK had more of the ball, with 54.3 % possession against 45.7 % for Yıldız FK, a "
     "difference of 8.6 percentage points. Your passing accuracy was also higher, 81.2 % against "
     "74.6 %.\n\nYou pressed more intensively: your PPDA was 9.8 and theirs was 13.4, where lower "

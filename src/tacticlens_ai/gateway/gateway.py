@@ -61,13 +61,19 @@ def input_chars(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | No
     """Characters the model has to read: every field of every message, and the tool definitions.
 
     Every field, because a model's own answer goes back with more than its text: tool
-    calls, and for Claude the thinking blocks with their signatures.
+    calls, and for Claude the thinking blocks with their signatures. LiteLLM repeats
+    the thinking in two more fields, which are not sent again next to the blocks.
     """
     total = 0
     for message in messages:
+        has_blocks = bool(message.get("thinking_blocks"))
         for name, value in message.items():
             if name == "role" or value is None:
                 continue
+            if has_blocks and name == "reasoning_content":
+                continue
+            if has_blocks and name == "provider_specific_fields" and isinstance(value, dict):
+                value = {key: part for key, part in value.items() if key != "thinking_blocks"}
             total += (
                 len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
             )
@@ -272,6 +278,10 @@ class Gateway:
         if fallback is None or purpose in self._config.fallback.disabled_for_purposes:
             return None
         return fallback
+
+    def provider_model(self, alias: str) -> str:
+        """The name a provider uses for the model, e.g. "anthropic/claude-sonnet-5-6"."""
+        return self._model(alias).litellm_model
 
     def _route(self, request: LLMRequest) -> list[tuple[str, ModelConfig]]:
         """The requested model and, where allowed, the model that answers when it cannot."""

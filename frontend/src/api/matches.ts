@@ -1,0 +1,41 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from './client'
+import type { HeatmapData, HeatmapFilter, MatchDetail, MatchSummary, Shot } from './types'
+
+const XG_RETRY_MS = 10_000
+
+async function get<T>(path: string, params?: object) {
+  const { data } = await api.get<T>(path, { params })
+  return data
+}
+
+export function useMatches(seasonId: string | undefined) {
+  return useQuery({
+    queryKey: ['matches', seasonId],
+    queryFn: () => get<MatchSummary[]>('/matches', { season_id: seasonId }),
+    enabled: seasonId !== undefined,
+  })
+}
+
+export function useMatch(matchId: string) {
+  return useQuery({
+    queryKey: ['match', matchId],
+    queryFn: () => get<MatchDetail>(`/matches/${matchId}`),
+  })
+}
+
+export function useShots(matchId: string) {
+  return useQuery({
+    queryKey: ['match', matchId, 'shots'],
+    queryFn: () => get<Shot[]>(`/matches/${matchId}/shots`),
+    // Asks again while the xG values are being computed (UC-08 E1).
+    refetchInterval: ({ state }) => (state.data?.some((shot) => shot.xg === null) ? XG_RETRY_MS : false),
+  })
+}
+
+export function useHeatmap(matchId: string, filter: HeatmapFilter) {
+  return useQuery({
+    queryKey: ['match', matchId, 'heatmap', filter],
+    queryFn: () => get<HeatmapData>(`/matches/${matchId}/heatmap`, filter),
+  })
+}

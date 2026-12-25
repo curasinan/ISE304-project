@@ -1,7 +1,8 @@
 import { http, HttpResponse } from 'msw'
-import type { CreateTeamRequest, Membership, RegisterRequest } from '../api/types'
+import type { CreateTeamRequest, Membership, RegisterRequest, Role, Side } from '../api/types'
 import { validateEmail, validatePassword } from '../auth/validation'
 import { db, membershipFor, saveDb } from './db'
+import { createHeatmap, MATCHES } from './matches'
 
 const TOKEN_PREFIX = 'mock-token-'
 
@@ -19,6 +20,19 @@ function currentUser(request: Request) {
 
 function findByEmail(email: string) {
   return db.users.find((user) => user.email.toLowerCase() === email.toLowerCase())
+}
+
+/** The match, or the error for a user who may not see it. */
+function findMatch(request: Request, matchId: unknown, roles: Role[]) {
+  const user = currentUser(request)
+  if (!user) return { error: unauthorized() }
+  const match = MATCHES.find((m) => m.detail.match_id === matchId)
+  const membership = user.memberships.find((m) => m.team_id === match?.team_id)
+  if (!match || !membership) return { error: fail(404, 'match_not_found', 'This match does not exist.') }
+  if (!roles.includes(membership.role)) {
+    return { error: fail(403, 'forbidden', 'Your role does not include this view.') }
+  }
+  return { match }
 }
 
 export const handlers = [
@@ -126,5 +140,37 @@ export const handlers = [
     user.memberships.push(membership)
     saveDb()
     return HttpResponse.json(membership, { status: 201 })
+  }),
+
+  http.get('*/api/matches', ({ request }) => {
+    const user = currentUser(request)
+    if (!user) return unauthorized()
+    const seasonId = new URL(request.url).searchParams.get('season_id')
+    const teamIds = user.memberships.map((m) => m.team_id)
+    const matches = MATCHES.filter((m) => m.season_id === seasonId && teamIds.includes(m.team_id))
+    return HttpResponse.json(matches.map(({ detail: { players: _players, periods: _periods, season_label: _season, ...summary } }) => summary))
+  }),
+
+  http.get('*/api/matches/:matchId', ({ request, params }) => {
+    const { match, error } = findMatch(request, params.matchId, ['coach', 'analyst', 'player'])
+    return error ?? HttpResponse.json(match.detail)
+  }),
+
+  http.get('*/api/matches/:matchId/shots', ({ request, params }) => {
+    const { match, error } = findMatch(request, params.matchId, ['coach', 'analyst'])
+    return error ?? HttpResponse.json(match.shots)
+  }),
+
+  http.get('*/api/matches/:matchId/heatmap', ({ request, params }) => {
+    const { match, error } = findMatch(request, params.matchId, ['coach', 'analyst'])
+    if (error) return error
+    const query = new URL(request.url).searchParams
+    return HttpResponse.json(
+      createHeatmap(match, {
+        side: query.get('side') as Side,
+        player_id: query.get('player_id') ?? undefined,
+        period: Number(query.get('period')) || undefined,
+      }),
+    )
   }),
 ]

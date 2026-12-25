@@ -24,6 +24,8 @@ accounts are kept in the local storage of the browser; clear it to start again. 
 are printed in the browser console.
 
 To use the real backend at http://localhost:8000, set `VITE_ENABLE_MOCKS=false` in `.env.development.local`.
+The sample matches are in `src/mocks/matches.ts`. They are invented and are marked "Sample data" on the screen.
+
 The production build never uses the mock API unless this variable is set for the build.
 
 ## API contract
@@ -40,6 +42,15 @@ The client expects these endpoints. The types are in `src/api/types.ts`.
 | `GET /api/invitations/{token}` | | `email`, `team_name`, `role` |
 | `POST /api/invitations/{token}/accept` | | 204 |
 | `POST /api/teams` | `name`, `season_label` | the new membership |
+| `GET /api/matches?season_id=` | | the matches of the season, for members of the team |
+| `GET /api/matches/{id}` | | match with `periods` and `players` in line-up order |
+| `GET /api/matches/{id}/shots` | | all shots without penalty shoot-outs; `xg` is null until it is computed |
+| `GET /api/matches/{id}/heatmap?side=&player_id=&period=` | | `events` and `counts[row][column]`; `player_id` and `period` are optional |
+
+Shots and heatmaps are for coaches and analysts; a player gets 403.
+
+Coordinates are metres on a 105 x 68 pitch. Every team attacks towards x = 105 in both periods, and y = 0 is the
+touchline on its left. The heatmap uses the same axes; the client accepts any grid size (the mock API sends 21 x 14).
 
 Errors are JSON with `code`, `message` and, when one input is wrong, `field`.
 

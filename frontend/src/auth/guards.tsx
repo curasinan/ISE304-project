@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { FullPageMessage } from '../components/ui/FullPageMessage'
 import { ForbiddenPage } from '../pages/ForbiddenPage'
@@ -31,10 +31,12 @@ export function RequireAuth() {
 export function RequireAccess({ allow }: { allow: Access[] }) {
   const { user } = useAuth()
   const { membership } = useTeam()
+  // The guard can stand between a layout and its pages, so it hands the context of the layout on.
+  const context = useOutletContext()
 
   if (user && !user.is_admin && !membership) return <Navigate to="/teams/new" replace />
   const access: Access | undefined = user?.is_admin ? 'admin' : membership?.role
-  return access && allow.includes(access) ? <Outlet /> : <ForbiddenPage />
+  return access && allow.includes(access) ? <Outlet context={context} /> : <ForbiddenPage />
 }
 
 export function StartPageRedirect() {

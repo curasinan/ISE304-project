@@ -1,4 +1,7 @@
-"""One error envelope for every HTTP error: ``{"error": {"code": ..., "message": ...}}``."""
+"""One format for every HTTP error: ``{"code": ..., "message": ...}``.
+
+The web client reads the same two fields from every service (frontend/src/api/client.ts).
+"""
 
 import logging
 
@@ -40,23 +43,18 @@ _HTTP_CODES = {
 }
 
 
-class ErrorDetail(BaseModel):
-    code: str  # stable; clients decide by this
-    message: str  # for people; may change
-
-
 class ErrorBody(BaseModel):
     """The body of every error reply of this service."""
 
-    error: ErrorDetail
+    code: str  # stable; clients decide by this
+    message: str  # for people; may change
 
 
 def error_response(
     status: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
-    return JSONResponse(
-        status_code=status, content={"error": {"code": code, "message": message}}, headers=headers
-    )
+    content = {"code": code, "message": message}
+    return JSONResponse(status_code=status, content=content, headers=headers)
 
 
 def install_error_handlers(app: FastAPI) -> None:

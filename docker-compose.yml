@@ -1,9 +1,12 @@
-# The AI layer of TacticLens with everything it needs, for one computer:
+# TacticLens on one computer, started with one command:
 #
 #   docker compose up --build
 #
-# The backend, the frontend and the database are not here (docs/contracts.md, section 8).
-# The first start downloads the local model, about 4.9 GB. The service does not wait for
+# Then open http://localhost:8180. The backend is not in the repository yet: until it is, the
+# web client shows sample data, and PostgreSQL and Redis wait for it (docs/contracts.md,
+# section 8).
+#
+# The first start downloads the local model, about 4.9 GB. The AI service does not wait for
 # it; until it is there, only the fallback to the local model fails.
 #
 # "docker compose config" prints the values of .env, keys included. Use it with --quiet.
@@ -15,6 +18,76 @@ x-logging: &logging
   options: {max-size: 10m, max-file: "3"}
 
 services:
+  frontend:  # the pages and the way to the services: the only address the browser needs
+    build:
+      context: .
+      dockerfile: ops/frontend/Dockerfile
+      args:
+        # Sample accounts and matches inside the browser. Set it to false with a backend.
+        VITE_ENABLE_MOCKS: "${TACTICLENS_SAMPLE_API:-true}"
+        # Prepared answers on the page "AI analyst". With false, and a development token for the
+        # sample coach, the page asks the AI service (docs/deploy.md).
+        VITE_MOCK_ASSISTANT: "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+    image: tacticlens-frontend:local
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_WEB_PORT:-8180}:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  backend:
+    # Remove this line as soon as backend/Dockerfile is in main; docs/contracts.md, section 8,
+    # names what else changes then. Until then the service is left out, because a folder that
+    # is missing would stop the start of everything.
+    profiles: [backend]
+    build: ./backend
+    image: tacticlens-backend:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgresql://tacticlens:${TACTICLENS_DB_PASSWORD:-tacticlens-local}@db:5432/tacticlens"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    logging: *logging
+
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_DB_PORT:-15432}:5432"]
+    environment:
+      POSTGRES_DB: tacticlens
+      POSTGRES_USER: tacticlens
+      # Good enough for a database that only this computer can reach. A server gets its own
+      # in .env, before the first start: PostgreSQL reads it only for a new volume. Letters
+      # and digits only, because it is a part of DATABASE_URL.
+      POSTGRES_PASSWORD: "${TACTICLENS_DB_PASSWORD:-tacticlens-local}"
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, tacticlens, -d, tacticlens]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  redis:  # the queue of the background jobs
+    image: redis:8.12.2-alpine
+    restart: unless-stopped
+    # Every job is written to the disk: an import that waits survives a new start.
+    command: [redis-server, --appendonly, "yes"]
+    ports: ["127.0.0.1:${TACTICLENS_REDIS_PORT:-16379}:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging: *logging
+
   ai:
     build: .
     image: tacticlens-ai:local
@@ -117,6 +190,8 @@ services:
     logging: *logging
 
 volumes:
+  db:
+  redis:
   usage:
   ollama:
   prometheus:

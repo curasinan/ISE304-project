@@ -1,4 +1,4 @@
-"""HTTP layer: bearer token check and the error envelope (GW-02; HTTP side of GW-06, 09, 10, 11)."""
+"""HTTP layer: bearer token check and the error format (GW-02; HTTP side of GW-06, 09, 10, 11)."""
 
 import json
 import logging
@@ -115,8 +115,8 @@ async def test_gw02_invalid_credentials_get_401_and_no_model_is_called(
 
     assert response.status_code == 401
     body = response.json()
-    assert body["error"]["code"] == "invalid_credentials"
-    assert body["error"]["message"]
+    assert body["code"] == "invalid_credentials"
+    assert body["message"]
     assert response.headers["WWW-Authenticate"] == "Bearer"
     assert h.client.calls == []
     assert await h.store.list_records() == []
@@ -202,7 +202,7 @@ async def test_gw09_a_used_up_quota_is_http_402_with_the_gateways_message() -> N
     response = await post(make_app(h), bearer(GOOD_TOKEN))
 
     assert response.status_code == 402
-    error = response.json()["error"]
+    error = response.json()
     assert error["code"] == "quota_exceeded"
     assert "monthly AI cost quota" in error["message"]
     assert "administrator" in error["message"]
@@ -214,8 +214,8 @@ async def test_gw06_input_that_is_too_long_is_http_413() -> None:
     response = await post(make_app(h), bearer(GOOD_TOKEN), chars=2001)
 
     assert response.status_code == 413
-    assert response.json()["error"]["code"] == "input_too_large"
-    assert "2000" in response.json()["error"]["message"]
+    assert response.json()["code"] == "input_too_large"
+    assert "2000" in response.json()["message"]
 
 
 async def test_gw10_when_all_models_fail_the_client_gets_http_503_and_no_answer() -> None:
@@ -225,7 +225,7 @@ async def test_gw10_when_all_models_fail_the_client_gets_http_503_and_no_answer(
 
     assert response.status_code == 503
     body = response.json()
-    assert body["error"]["code"] == "all_models_failed"
+    assert body["code"] == "all_models_failed"
     assert "text" not in body
     # Which provider failed and how is for the log, not for the client.
     assert "anthropic" not in response.text
@@ -238,16 +238,16 @@ async def test_gw11_a_request_the_provider_rejects_is_http_502() -> None:
     response = await post(make_app(h), bearer(GOOD_TOKEN))
 
     assert response.status_code == 502
-    assert response.json()["error"]["code"] == "provider_rejected"
+    assert response.json()["code"] == "provider_rejected"
 
 
-async def test_gw02_a_request_that_fails_validation_uses_the_same_error_envelope() -> None:
+async def test_gw02_a_request_that_fails_validation_uses_the_same_error_format() -> None:
     async with client_for(make_app(make_gateway())) as client:
         response = await client.post("/probe", headers=bearer(GOOD_TOKEN), params={"chars": "many"})
 
     assert response.status_code == 422
-    assert response.json()["error"]["code"] == "invalid_request"
-    assert "chars" in response.json()["error"]["message"]
+    assert response.json()["code"] == "invalid_request"
+    assert "chars" in response.json()["message"]
     assert "many" not in response.text  # where the problem is, never the value that was sent
 
 
@@ -256,18 +256,20 @@ async def test_gw02_an_unexpected_failure_is_http_500_without_internal_details()
         response = await client.get("/broken")
 
     assert response.status_code == 500
+    # The two fields are at the top, as the web client reads them (frontend/src/api/client.ts).
     assert response.json() == {
-        "error": {"code": "internal_error", "message": "The request could not be processed."}
+        "code": "internal_error",
+        "message": "The request could not be processed.",
     }
     assert "hunter2" not in response.text
 
 
-async def test_gw02_an_unknown_path_uses_the_error_envelope_too() -> None:
+async def test_gw02_an_unknown_path_uses_the_error_format_too() -> None:
     async with client_for(make_app(make_gateway())) as client:
         response = await client.get("/nowhere")
 
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "not_found"
+    assert response.json()["code"] == "not_found"
 
 
 async def test_gw01_an_unknown_model_alias_is_http_422() -> None:
@@ -276,7 +278,7 @@ async def test_gw01_an_unknown_model_alias_is_http_422() -> None:
     response = await post(make_app(h), bearer(GOOD_TOKEN), model="claude-opus")
 
     assert response.status_code == 422
-    assert response.json()["error"]["code"] == "invalid_request"
+    assert response.json()["code"] == "invalid_request"
     assert h.client.calls == []
 
 
@@ -334,11 +336,11 @@ async def test_gw02_an_identity_cannot_be_changed_by_the_code_that_receives_it()
     ("method", "path", "status", "code"),
     [("GET", "/members-only", 403, "forbidden"), ("GET", "/probe", 405, "not_allowed")],
 )
-async def test_gw02_refusals_of_the_web_framework_use_the_error_envelope_with_their_own_code(
+async def test_gw02_refusals_of_the_web_framework_use_the_error_format_with_their_own_code(
     method: str, path: str, status: int, code: str
 ) -> None:
     async with client_for(make_app(make_gateway())) as client:
         response = await client.request(method, path)
 
     assert response.status_code == status
-    assert response.json()["error"]["code"] == code
+    assert response.json()["code"] == code

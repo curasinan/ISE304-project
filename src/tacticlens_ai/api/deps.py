@@ -8,7 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from tacticlens_ai.auth import AuthContext, AuthProvider, InvalidCredentials
 
 # auto_error=False: a missing or malformed header is answered by this project's own
-# error envelope, not by FastAPI's default body.
+# error format, not by FastAPI's default body.
 _bearer = HTTPBearer(auto_error=False)
 
 

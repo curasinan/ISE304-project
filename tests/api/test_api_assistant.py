@@ -70,9 +70,8 @@ async def post(
 
 def error_of(response: httpx.Response) -> str:
     body = response.json()
-    assert set(body) == {"error"}
-    assert set(body["error"]) == {"code", "message"}
-    return body["error"]["code"]
+    assert set(body) == {"code", "message"}
+    return body["code"]
 
 
 def nothing_was_called(rig: Rig) -> bool:
@@ -171,7 +170,7 @@ async def test_as10_a_body_that_does_not_fit_the_schema_is_refused(body: Any, wh
 
     assert response.status_code == 422
     assert error_of(response) == "invalid_request"
-    message = response.json()["error"]["message"]
+    message = response.json()["message"]
     assert message.startswith(where)
     assert "zq-secret-value" not in message  # where and what kind, never the value
     assert nothing_was_called(rig)
@@ -386,7 +385,7 @@ async def test_as14_a_body_that_declares_too_many_bytes_is_refused_unread() -> N
 
     assert response.status_code == 413
     assert error_of(response) == "request_too_large"
-    assert "4096" in response.json()["error"]["message"]
+    assert "4096" in response.json()["message"]
     assert sent == 0
     assert nothing_was_called(rig)
     assert rig.provider.calls == []

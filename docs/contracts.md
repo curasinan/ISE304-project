@@ -1,6 +1,7 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.12 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
+**Status: proposal v0.13 (2026-12-26). Section 6 is agreed with Mehmet. Mert has built the
+chat page from section 5 and answered its questions. The rest is not agreed.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -14,7 +15,10 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.12 records in section 6 that
+yet is in the status table in `README.md`. Version 0.13 changes the format of the errors
+(section 5) to the one that the web client reads, records Mert's answers to the questions of
+that section, adds the sample matches of the web client (section 3), and describes the containers of the whole system and what the backend has
+to bring for them (section 8). Version 0.12 records in section 6 that
 the coverage is measured. Version 0.11 records there
 the team IDs of the scenarios, the settings on GitHub and the start of the review.
 Version 0.10 records there that the branches are joined and that the proposal for the
@@ -29,9 +33,10 @@ team in a tool call, the number check is written out with its limits, the
 setting of the metrics provider is called `TACTICLENS_METRICS_PROVIDER`, and the
 error table has four more rows.
 
-This repository contains only the AI platform layer (LLM gateway, analyst
-assistant, evaluation, observability). Authentication, the database schema, the
-metrics engine and the frontend belong to other team members. This document
+This document is written by the owner of the AI platform layer (LLM gateway, analyst
+assistant, evaluation, observability), who also makes the containers of the whole system
+(section 8). Authentication, the database schema, the metrics engine and the frontend
+belong to other team members. This document
 states what the AI layer needs from them and what it offers them. The AI layer
 does not implement the other side; where it needs something to run on its own,
 it ships a clearly named stand-in.
@@ -517,6 +522,13 @@ prompt and the evaluation set (section C) exist:
   word after the number that changes it ("3 times as many").
 - It does not check statements without numbers ("you dominated the match").
 
+The evaluation is stricter (`evals/evaluation/checks.py`): it also fails an answer that
+gives a value to the wrong team. It can do that because it knows the two teams and the
+expected value of each of its 20 questions. The service does not know them for a free
+question, so a swapped value can reach a user. What a user has against it is `used_stats`:
+each statistic is listed with its team and its value, and the chat page has to show them
+beside the answer (FR-25).
+
 Its strictness has a price: a correct answer can fail. Known cases are a number
 in the question that the answer repeats, an ordinal or a minute written in
 digits ("2. yarı", "after minute 60"), a rounded value, a value the model
@@ -546,8 +558,10 @@ default. It reads fixed sample data from
 `src/tacticlens_ai/tools/fixtures/matches.json`: match `m-001` with all
 statistics and five players, `m-002` without shot data and without players,
 `m-003` whose team and player names carry instructions (for the injection
-tests), all three in the library of team `t-01`, and `m-900` in the library of
-team `t-02`. A player is found by the full name, or by the first name or the
+tests), all three in the library of team `t-01`, `m-900` in the library of
+team `t-02`, and the three sample matches of the web client in the library of `team-itu`
+(section 5). The xG of `match-moda` is not computed yet: a single value that is missing is
+left out, and the others are returned. A player is found by the full name, or by the first name or the
 surname alone when exactly one player has it; the comparison ignores case and
 the marks of Turkish letters.
 
@@ -735,6 +749,10 @@ Open questions for Zeynep:
 Implemented in `tacticlens_ai.api.assistant`; the running service describes it
 at `/docs` and `/openapi.json`.
 
+The browser calls it at the same path on the address of the web client: the proxy in front of
+both (`ops/frontend/nginx.conf`) passes `/assistant/` on to the service. So there is one
+origin and no CORS. Nothing else of the service can be reached that way.
+
 ```http
 POST /assistant/ask
 Authorization: Bearer <token>
@@ -820,13 +838,17 @@ Response, HTTP 200:
   client that stops waiting does not stop the question: it is finished and
   charged.
 
-Errors use one envelope:
+Errors have the format that `toApiError` of the web client reads
+(`frontend/src/api/client.ts`). Until version 0.12 of this document the two fields were
+inside an object `error`; the client of pull request 8 reads both:
 
 ```json
-{"error": {"code": "quota_exceeded", "message": "…"}}
+{"code": "quota_exceeded", "message": "…"}
 ```
 
-`code` is stable; `message` is for people and may change.
+`code` is stable; `message` is for people and may change. The optional `field` of the web
+client is never sent. When the service is not running, the proxy answers in the same format
+with HTTP 503 and the code `service_unavailable`.
 
 | HTTP | `code` | When |
 |---|---|---|
@@ -850,7 +872,7 @@ Errors use one envelope:
   No model and no tool is called before all of them have passed.
 - The token is checked before the body is read: a request without a valid token
   gets 401 whatever its body is.
-- Malformed HTTP is the one exception to the envelope and to that order. The web
+- Malformed HTTP is the one exception to this format and to that order. The web
   server (uvicorn) answers it itself with HTTP 400 in plain text, before the
   service sees the request; a `Content-Length` that is not a number is such a
   case. The row for 400 above describes what the service does behind a server
@@ -871,6 +893,26 @@ assistant. No text of the model can be an event before it has passed the number
 check, so such a stream shows progress and then the whole answer, not the answer
 word by word. If the endpoint is added, the event names are written here first.
 
+### The chat page (WBS-6.3)
+
+Mert's chat page (pull request 8) was built from version 0.12 of this section. It was tried
+in a browser against the service of this repository and the proxy, with the local model: the
+answer, the table of the statistics and the mark of the local model were on the page.
+
+The sample coach and the sample matches of the web client can be used before there is a
+backend. The three matches of the team `team-itu` (`match-kadikoy`, `match-moda`,
+`match-galata`) are in the sample data of the service, with the numbers that the other pages
+of the web client show; when Mert changes these numbers, they have to be copied again. The
+token of the sample coach goes into `.env`:
+
+```text
+DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}
+```
+
+Anybody can guess that token, so it is for one computer only. [deploy.md](deploy.md) says how
+the containers are started so that the page asks the service. For `npm run dev`,
+`frontend/README.md` of pull request 8 has the steps.
+
 ### Health and metrics *(implemented)*
 
 Two endpoints for the operation of the service. They ask for no token, call no
@@ -883,20 +925,19 @@ model and are not for the browser.
   `status` is `ok` or `unavailable`. It does not ask Claude or Ollama: a check
   must not cost money, and a provider that fails is in the metrics.
 - `GET /metrics`: numbers for Prometheus. They tell the traffic and the cost of all
-  teams together, so a reverse proxy must not publish this path. No label names a
+  teams together, so a reverse proxy must not publish this path; the one of the web
+  client does not. No label names a
   user, a team or a match.
 
-Open questions for Mert:
+Mert answered the open questions of this section in pull request 8:
 
-1. Is `match_id` always known to the chat page, as FR-27 implies?
-2. How should `no_data`, `refused`, `ungrounded_answer` and fallback answers
-   look in the UI? Should the fixed text for `refused` come from the UI, in
-   the language of the user?
-3. Does the UI need a separate 404 for a match that does not exist?
-4. Does the browser call the AI layer directly (then it needs CORS settings and
-   its own public address), or through the backend or a reverse proxy?
-5. Is progress while the assistant works needed (then the SSE endpoint is
-   added), or is one answer after some seconds enough?
+1. `match_id` is always known; the page sends no question without a match.
+2. For `refused` the page has a text of its own, `no_data` shows the answer of the service,
+   `ungrounded_answer` is an error with "Ask again", and an answer of the local model is marked.
+3. A separate 404 for a match that does not exist is not needed.
+4. The page calls `/assistant/ask` on its own origin, through a reverse proxy.
+5. One answer is enough, so there is no SSE endpoint. The page shows that the assistant works
+   and waits three minutes.
 
 ## 6. Tests and CI (shared with: Mehmet)
 
@@ -909,7 +950,7 @@ stays there like this is the owner's decision together with the team; the points
 below hold in any case:
 
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
-  image build and a start of the containers), `ai-eval-pr.yml` and
+  image build and a start of the containers of the whole system), `ai-eval-pr.yml` and
   `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, before it measured the
   coverage (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
@@ -940,7 +981,7 @@ below hold in any case:
 - Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
-  `docs/ai-usage.md`). So far Mehmet has reviewed one change of its code, the corrections
+  `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
   of the evaluation in pull request 3; for the rest see decision 5.
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
@@ -969,8 +1010,14 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    gateway (cost and quota), the number check of the assistant and `auth`. The time
    goes into the column "Review effort" of `docs/ai-usage.md`. The pull request of the
    join did not show this code, because it was on `main` already; the review needs a
-   pull request of its own. *That is pull request 5, a draft that is never merged. It is
-   open and has no comments yet.*
+   pull request of its own. *That is pull request 5, a draft that is never merged. Mehmet
+   reviewed it on 2026-12-26 with the help of an AI assistant and says so in the review: the
+   assistant read the main files and scanned the code and the 87 locked packages, and Mehmet
+   went through its findings and did not read the code line by line. No defect was found.
+   Three open points were raised, on the held amount of a question (section 2), on what the
+   number check compares (section 3) and on `used_stats` of an answer without a number
+   (section 5). So no teammate has read the whole code of this layer; whether this is enough
+   for R-10 is for the team to decide.*
 6. **Join.** The branch `chore/join-frontend` joined `fix/workflow-test-scope` with
    `feature/wbs-5.2-pitch-maps`, which contains the other two `feature/` branches.
    Mehmet merged it on 2026-12-26 with a merge commit (pull request 2), and `main` is the
@@ -995,17 +1042,61 @@ The Project Plan assigns three work items for the whole system to Sinan:
 containers start with one command), "Cloud deployment and CD" (WBS-12.2:
 deployed to a cloud environment, a CD pipeline deploys from main) and "App
 monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
-demo data loaded). The owner of this repository asked for this repository to
-contain only the AI layer and not to be deployed to a cloud. These do not fit
-together yet, and this document does not resolve it:
+demo data loaded). The first is done except for the backend, which is not in the repository
+yet; the other two are open.
 
-- This repository's `docker-compose.yml` starts only the AI layer and the
-  tools it needs (the service, Ollama, Prometheus, Grafana). A compose file for the
-  whole system can take the service over: it needs the image, port 8000 inside the
-  network, a volume at `/app/data`, and the variables of `.env.example`.
-- FR-46 asks that backend, frontend, database and job queue start with a single
-  command. That needs a compose file for the whole system. Open: who writes it,
-  in which repository, and how the AI layer is added to it.
+### The containers of the whole system *(implemented, without the backend)*
+
+`docker compose up --build` in the root of the repository starts everything (FR-46,
+NFR-16). The browser needs one address, `http://localhost:8180`:
+
+| Path | Goes to |
+|---|---|
+| `/assistant/` | The AI layer (section 5), with the path unchanged |
+| `/api/` | The backend, with the path unchanged |
+| everything else | The web client |
+
+PostgreSQL 18 and Redis 8 run already, so the backend can be developed against them: from the
+computer at `localhost:15432` (database, user `tacticlens`, password `tacticlens-local`) and
+`localhost:16379`. The production build of the web client is made with its sample data
+(`TACTICLENS_SAMPLE_API`), because nobody could log in without a backend.
+
+### What the backend has to bring (needed from: Zeynep) *(proposal)*
+
+1. A folder `backend/` with a `Dockerfile`. If there is none, the owner of this document
+   writes it from `backend/requirements.txt` (that is where `ci.yml` looks for the backend),
+   and needs to know the command that starts the service.
+2. Inside its container the service listens on `0.0.0.0:8000`, and its paths begin with
+   `/api`, as in the table of `frontend/README.md`.
+3. It reads the addresses from `DATABASE_URL`
+   (`postgresql://user:password@db:5432/tacticlens`) and `REDIS_URL` (`redis://redis:6379/0`).
+   It starts after both can answer. Other settings, such as the key that signs the tokens, are
+   named here first; a secret goes into `.env`.
+4. Errors are `{"code": ..., "message": ..., "field"?: ...}` (`frontend/README.md`). FastAPI
+   sends `{"detail": ...}` by default, and the web client does not read that.
+5. Migrations run when the container starts, or by a command that is named here.
+6. An answer comes within 60 seconds. After that the proxy sends 503, although the backend
+   goes on, and a user who tries again would import a match twice. Longer work is a job in the
+   queue. An upload may have up to 60 MB, so that the backend itself can refuse a file of more
+   than 50 MB (FR-07).
+7. The Celery worker is a second container of the same image. It needs the name of the Celery
+   application.
+
+Then the owner of this document changes, in one pull request:
+
+- `docker-compose.yml`: the line `profiles: [backend]` goes away, `TACTICLENS_SAMPLE_API`
+  becomes `false` by default, and the worker is added;
+- `scripts/check_stack.py`: the container `backend` has to be healthy, and 503 is no longer a
+  good answer of `/api/auth/me`;
+- `.github/workflows/ai-ci.yml`: `backend` joins the list of the containers that are started;
+- the tests that hold on to today's state: two in `tests/test_containers.py`, one in
+  `tests/test_check_stack.py` and one in `tests/test_workflows.py`.
+
+The way through the proxy, `DATABASE_URL` and `REDIS_URL` were tried with a small stand-in
+for the backend.
+
+### Open
+
 - FR-49 and NFR-12 ask for pre-loaded demo data. The fake metrics provider
   reads a fixture file with sample matches. Open: who loads the demo data
   of the whole system, and should the fixture contain the same matches?
@@ -1014,8 +1105,8 @@ together yet, and this document does not resolve it:
   service can be added to the same Prometheus with one entry in
   `ops/prometheus/prometheus.yml`. Open: who builds the application dashboards.
 - WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
-  the steps in `docs/deploy.md` and deploys nothing. Open: who deploys the whole
-  system, and where.
+  the steps in `docs/deploy.md` and deploys nothing, on the decision of its owner. Open: when,
+  and where.
 - With Langfuse keys, questions, answers and tool results leave the system for
   Langfuse (EU region by default). They can contain names of players; no user, team
   or match ID is sent. `TACTICLENS_TRACE_CONTENT=false` keeps the texts here. Open

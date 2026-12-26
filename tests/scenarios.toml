@@ -489,8 +489,8 @@ evidence = "run"
 [[scenario]]
 id = "OB-05"
 section = "D"
-title = "docker compose up with the AI layer's compose file"
-expected = "One command starts the AI service, Ollama, Prometheus and Grafana. The compose file of the whole system is not part of this scenario."
+title = "docker compose up"
+expected = "One command starts the web client, PostgreSQL, Redis, the AI service, Ollama, Prometheus and Grafana, and the web client reaches the AI service. The backend is not there yet and not part of this scenario."
 evidence = "run"
 
 [[scenario]]

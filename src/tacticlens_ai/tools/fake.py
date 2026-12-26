@@ -69,7 +69,7 @@ class _Player(_Record):
     progressive_passes: StatValue
     shots: StatValue
     goals: StatValue
-    xg: StatValue
+    xg: StatValue | None  # None: not computed yet (UC-08 E1)
 
 
 class _TeamMetrics(_Record):
@@ -83,7 +83,7 @@ class _TeamShots(_Record):
     shots: StatValue
     shots_on_target: StatValue
     goals: StatValue
-    xg: StatValue
+    xg: StatValue | None  # None: not computed yet (UC-08 E1)
 
 
 class _Team(_Record):
@@ -194,6 +194,8 @@ class FakeMetricsProvider:
                 continue
             for stat_id, (name, unit) in names.items():
                 ours, theirs = getattr(first, stat_id), getattr(second, stat_id)
+                if ours is None or theirs is None:
+                    continue
                 stats += [
                     _stat(stat_id, name, ours, unit, match, team=own.name),
                     _stat(stat_id, name, theirs, unit, match, team=opponent.name),
@@ -244,6 +246,7 @@ def _stats(
     player: str | None = None,
 ) -> list[Stat]:
     return [
-        _stat(stat_id, name, getattr(record, stat_id), unit, match, team=team.name, player=player)
+        _stat(stat_id, name, value, unit, match, team=team.name, player=player)
         for stat_id, (name, unit) in names.items()
+        if (value := getattr(record, stat_id)) is not None
     ]

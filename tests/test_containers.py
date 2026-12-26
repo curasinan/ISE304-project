@@ -13,6 +13,8 @@ import yaml
 
 import check_stack
 from support.fake_llm import CHEAP, LOCAL, PRIMARY
+from tacticlens_ai.api.assistant import router as assistant_router
+from tacticlens_ai.api.errors import ErrorBody
 from tacticlens_ai.api.ops import router as ops_router
 from tacticlens_ai.gateway import load_gateway_config
 from tacticlens_ai.observability.events import RequestFinished
@@ -24,6 +26,10 @@ OPS = ROOT / "ops"
 COMPOSE: dict[str, Any] = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))
 SERVICES: dict[str, Any] = COMPOSE["services"]
 DOCKERFILE = (ROOT / "Dockerfile").read_text("utf-8")
+FRONTEND_DOCKERFILE = (OPS / "frontend/Dockerfile").read_text("utf-8")
+# Without the comments: a setting that is only a comment does nothing.
+PROXY = re.sub(r"#.*", "", (OPS / "frontend/nginx.conf").read_text("utf-8"))
+BUILT_HERE = {"ai", "frontend", "backend"}
 
 
 def read(path: str) -> Any:
@@ -33,14 +39,25 @@ def read(path: str) -> Any:
 # --- docker-compose.yml -----------------------------------------------------------------
 
 
-def test_the_containers_are_the_ones_of_the_ai_layer() -> None:
-    # The backend, the frontend and the database are not started from here.
-    assert set(SERVICES) == {"ai", "ollama", "ollama-pull", "prometheus", "grafana"}
+def test_one_file_names_the_containers_of_the_whole_system() -> None:
+    # FR-46: backend, frontend, database and job queue; the rest belongs to the AI layer.
+    parts = {"backend", "frontend", "db", "redis"}
+    assert set(SERVICES) == parts | {"ai", "ollama", "ollama-pull", "prometheus", "grafana"}
+
+
+def test_everything_but_the_backend_starts_with_one_command() -> None:
+    # A service without a profile starts with "docker compose up". There is no backend/ yet,
+    # and a folder that is missing would stop the start of all the others.
+    waiting = {name for name, service in SERVICES.items() if "profiles" in service}
+    assert waiting == {"backend"}
+    assert SERVICES["backend"]["profiles"] == ["backend"]
+    for name in SERVICES.keys() - waiting:
+        assert "backend" not in SERVICES[name].get("depends_on", {}), name
 
 
 def test_every_image_has_a_fixed_version() -> None:
-    images = [service["image"] for name, service in SERVICES.items() if name != "ai"]
-    images += re.findall(r"^FROM (\S+)", DOCKERFILE, re.MULTILINE)
+    images = [service["image"] for name, service in SERVICES.items() if name not in BUILT_HERE]
+    images += re.findall(r"^FROM (\S+)", DOCKERFILE + FRONTEND_DOCKERFILE, re.MULTILINE)
     for image in images:
         _, _, tag = image.partition(":")
         assert re.match(r"v?\d+\.\d+", tag), image
@@ -51,6 +68,7 @@ def test_the_check_script_looks_for_the_ports_inside_the_containers() -> None:
         name: int(port.rpartition(":")[2])
         for name, service in SERVICES.items()
         for port in service.get("ports", [])
+        if name not in {"db", "redis"}  # they speak no HTTP; Docker looks at their health
     }
     assert inside == check_stack.PORTS
 
@@ -62,14 +80,48 @@ def test_nothing_is_published_beyond_this_computer() -> None:
             # A port without an address would be open to the whole network, and Docker
             # goes around the firewall of the computer.
             assert port.startswith("127.0.0.1:"), (name, port)
-    # Ollama has no login at all.
-    assert {name for name, ports in published.items() if ports} == {"ai", "prometheus", "grafana"}
+    # Ollama has no login at all, and the browser reaches the backend through the frontend.
+    assert {name for name, ports in published.items() if not ports} == {
+        "backend",
+        "ollama",
+        "ollama-pull",
+    }
 
 
 def test_it_starts_without_an_env_file() -> None:
     assert SERVICES["ai"]["env_file"] == [{"path": ".env", "required": False}]
     # Only the service gets the keys.
     assert all("env_file" not in s for name, s in SERVICES.items() if name != "ai")
+    # Compose replaces a variable without a default by nothing, or stops with ":?".
+    variables = re.findall(r"\$\{(\w+)([^}]*)\}", json.dumps(SERVICES))
+    assert [name for name, default in variables if not re.match(r":-.", default)] == []
+
+
+def test_the_backend_finds_the_database_and_the_queue() -> None:
+    database, backend = SERVICES["db"], SERVICES["backend"]
+    values = database["environment"]
+    login = f"{values['POSTGRES_USER']}:{values['POSTGRES_PASSWORD']}"
+    assert backend["environment"] == {
+        "DATABASE_URL": f"postgresql://{login}@db:5432/{values['POSTGRES_DB']}",
+        "REDIS_URL": "redis://redis:6379/0",
+    }
+    # It starts when both can answer, not when their containers exist.
+    assert backend["depends_on"] == {
+        "db": {"condition": "service_healthy"},
+        "redis": {"condition": "service_healthy"},
+    }
+    # While PostgreSQL prepares a new database it answers on its socket only. A check without
+    # an address would call it ready, and then it starts again.
+    assert "-h 127.0.0.1" in " ".join(database["healthcheck"]["test"])
+
+
+def test_the_data_of_the_team_outlive_the_containers() -> None:
+    # PostgreSQL 18 keeps its data one folder higher than older versions did.
+    assert SERVICES["db"]["image"].startswith("postgres:18.")
+    assert SERVICES["db"]["volumes"] == ["db:/var/lib/postgresql"]
+    assert SERVICES["redis"]["volumes"] == ["redis:/data"]
+    assert SERVICES["redis"]["command"] == ["redis-server", "--appendonly", "yes"]
+    assert {"db", "redis", "usage"} <= set(COMPOSE["volumes"])
 
 
 def test_the_variables_of_the_service_are_settings_of_the_service() -> None:
@@ -100,21 +152,137 @@ def test_the_health_check_asks_an_address_that_exists() -> None:
     assert path in {route.path for route in ops_router.routes}
 
 
-# --- the image --------------------------------------------------------------------------
+# --- the images -------------------------------------------------------------------------
 
 
-def test_only_named_files_reach_the_build() -> None:
-    lines = (ROOT / ".dockerignore").read_text("utf-8").splitlines()
+def ignore_rules(path: str) -> tuple[set[str], set[str]]:
+    """The names that a ``.dockerignore`` lets in, and the ones it leaves out again."""
+    lines = (ROOT / path).read_text("utf-8").splitlines()
     rules = [line for line in lines if line and not line.startswith("#")]
     # Everything is left out, .env and the PDFs too, and then a few names are let in.
     assert rules[0] == "*"
-    let_in = {rule[1:] for rule in rules if rule.startswith("!")}
+    return {r[1:] for r in rules if r.startswith("!")}, {r for r in rules[1:] if r[0] != "!"}
+
+
+def test_only_named_files_reach_the_build() -> None:
+    let_in, _ = ignore_rules(".dockerignore")
     assert let_in == {"pyproject.toml", "uv.lock", "README.md", "src", "config"}
+
+
+def test_only_the_frontend_reaches_the_build_of_the_frontend() -> None:
+    build = SERVICES["frontend"]["build"]
+    assert (build["context"], build["dockerfile"]) == (".", "ops/frontend/Dockerfile")
+    # Docker looks for the rules of one Dockerfile under exactly this name.
+    let_in, left_out = ignore_rules("ops/frontend/Dockerfile.dockerignore")
+    assert let_in == {"frontend", "ops/frontend/nginx.conf"}
+    # Packages for another system, an old build, and settings that Vite would build in.
+    assert left_out == {"frontend/node_modules", "frontend/dist", "frontend/.env*"}
+
+
+def test_the_frontend_shows_sample_data_until_there_is_a_backend() -> None:
+    # Without it nobody could log in. The variable is described in frontend/README.md.
+    assert SERVICES["frontend"]["build"]["args"] == {
+        "VITE_ENABLE_MOCKS": "${TACTICLENS_SAMPLE_API:-true}",
+        # Its chat page can ask the real assistant while all other data are samples.
+        "VITE_MOCK_ASSISTANT": "${TACTICLENS_SAMPLE_ANSWERS:-true}",
+    }
+    # Vite reads it while it builds.
+    before_the_build, _, _ = FRONTEND_DOCKERFILE.partition("RUN npm run build")
+    for name in SERVICES["frontend"]["build"]["args"]:
+        assert re.search(rf"^ARG {name}\b", before_the_build, re.MULTILINE), name
 
 
 def test_the_service_does_not_run_as_root() -> None:
     last_stage = DOCKERFILE.rpartition("\nFROM ")[2]
     assert re.search(r"^USER (?!root|0\b)\S+", last_stage, re.MULTILINE)
+
+
+def test_a_container_that_is_open_to_the_browser_can_change_nothing() -> None:
+    for name in ("ai", "frontend"):
+        assert SERVICES[name]["read_only"] is True, name
+        assert SERVICES[name]["cap_drop"] == ["ALL"], name
+        assert SERVICES[name]["security_opt"] == ["no-new-privileges:true"], name
+    # This image of nginx runs without root and listens on 8080.
+    assert re.search(r"^FROM nginxinc/nginx-unprivileged:", FRONTEND_DOCKERFILE, re.MULTILINE)
+
+
+# --- the address for the browser --------------------------------------------------------
+
+
+def location(path: str) -> str:
+    """The block of ``ops/frontend/nginx.conf`` for a path."""
+    (block,) = re.findall(
+        rf"^    location {re.escape(path)} \{{\n(.*?)^    \}}", PROXY, re.M | re.S
+    )
+    return block
+
+
+def test_the_browser_reaches_the_assistant_and_nothing_else_of_the_service() -> None:
+    # /metrics tells the cost and the traffic of all teams.
+    assert PROXY.count("ai:8000") == 1
+    assert "ai:8000" in location("/assistant/")
+    # The path goes on as it is: a client asks for the address that the service knows.
+    assert "rewrite" not in PROXY
+    assert all(route.path.startswith("/assistant/") for route in assistant_router.routes)
+
+
+def test_the_proxy_waits_as_long_as_the_longest_answer() -> None:
+    # docs/contracts.md, section 5: almost 14 minutes. The default of nginx is one.
+    assert "proxy_read_timeout 15m;" in location("/assistant/")
+
+
+def test_a_file_that_is_too_large_is_refused_by_the_backend_and_not_by_the_proxy() -> None:
+    # FR-07: at most 50 MB, and the message has to say what is wrong. The form around the file
+    # needs some room as well.
+    (limit,) = re.findall(r"client_max_body_size (\d+)m;", location("/api/"))
+    assert 50 < int(limit) <= 64
+
+
+def test_the_proxy_starts_without_the_backend() -> None:
+    # nginx looks up a name in proxy_pass when it starts, and ends when it does not exist. A
+    # name in a variable is looked up at every request, by the name server of Docker.
+    assert "resolver 127.0.0.11 " in PROXY
+    targets = re.findall(r"proxy_pass (\S+);", PROXY)
+    assert len(targets) == 2
+    assert all(re.fullmatch(r"http://\$\w+", target) for target in targets)
+
+
+def test_a_redirect_leads_to_the_address_that_the_browser_has_asked() -> None:
+    # Inside the containers the names and the ports are others. The backend builds its
+    # redirects from the header Host, and nginx its own from the port that it listens on.
+    assert "proxy_set_header Host $http_host;" in PROXY
+    assert "absolute_redirect off;" in PROXY
+    # A location with a header of its own for the service loses the one above it.
+    assert PROXY.count("proxy_set_header") == 1
+
+
+def test_a_new_build_reaches_the_browser() -> None:
+    # The page names the files of its build, so it is asked for every time. The name of such
+    # a file changes with its content; one that is gone is not answered with the page.
+    assert "expires -1;" in location("/")
+    assert "try_files $uri /index.html;" in location("/")
+    assert "expires 1y;" in location("/assets/")
+    assert "try_files $uri =404;" in location("/assets/")
+
+
+def test_an_error_of_the_proxy_looks_like_every_other_error() -> None:
+    replies = re.findall(r"return (\d+) '(.*)';", PROXY)
+    assert {status for status, _ in replies} == {"413", "503"}
+    for _, text in replies:
+        assert ErrorBody.model_validate_json(text).model_dump() == json.loads(text)
+    # Without the "=" nginx sends the text with its own status, 502.
+    assert re.findall(r"error_page (.*);", PROXY) == [
+        "413 = @too_large",
+        "502 504 = @unavailable",
+    ]
+
+
+def test_no_token_in_an_address_is_written_down() -> None:
+    # /invitations/<token> and /reset-password/<token> are pages of the web client.
+    assert re.findall(r"access_log .*;", PROXY) == ["access_log off;"]
+    assert "add_header Referrer-Policy no-referrer always;" in PROXY
+    # A location with a header of its own loses the ones above it.
+    assert all("add_header" not in location(p) for p in ("/assistant/", "/api/", "/", "/assets/"))
 
 
 # --- Prometheus and Grafana -------------------------------------------------------------

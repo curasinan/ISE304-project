@@ -14,7 +14,9 @@ import yaml
 from evaluation.run import BELOW_THRESHOLD, _parser
 
 ROOT = Path(__file__).parents[1]
-FILES = sorted((ROOT / ".github/workflows").glob("*.yml"))
+# Only the files of the AI layer: a teammate's workflow can lie beside them and follows its
+# own rules (docs/contracts.md, section 6).
+FILES = sorted((ROOT / ".github/workflows").glob("ai-*.yml"))
 PR, NIGHTLY, CI = "ai-eval-pr", "ai-eval-nightly", "ai-ci"
 
 
@@ -39,7 +41,6 @@ def evaluations(name: str) -> list[Any]:
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.stem)
 def test_a_workflow_uses_fixed_actions_and_few_rights(path: Path) -> None:
     text = path.read_text("utf-8")
-    assert path.stem.startswith("ai-")  # docs/contracts.md, section 6
     used = re.findall(r"uses: (.+)", text)
     assert used
     for action in used:

@@ -1,0 +1,73 @@
+import { NavLink, Navigate, Outlet, useParams } from 'react-router-dom'
+import { useMatch } from '../../api/matches'
+import { useTeam } from '../../auth/TeamContext'
+import { QueryError } from '../../components/ui/QueryError'
+import { SampleBadge } from './SampleBadge'
+import { TeamDot } from './TeamDot'
+
+const TABS = [
+  { path: 'overview', label: 'Overview', playerAccess: true },
+  { path: 'shots', label: 'Shots & xG', playerAccess: false },
+  { path: 'heatmaps', label: 'Heatmaps', playerAccess: false },
+  { path: 'passing', label: 'Passing', playerAccess: false },
+  { path: 'compare', label: 'Compare', playerAccess: false },
+]
+
+/** The header and the tabs of one match; the tab pages read the match with `useOpenMatch`. */
+export function MatchLayout() {
+  const { matchId = '' } = useParams()
+  const { membership } = useTeam()
+  const { data: match, error, refetch } = useMatch(matchId)
+
+  if (error) return <QueryError error={error} onRetry={refetch} />
+  if (!match) return <p className="text-sm text-muted">Loading…</p>
+
+  const tabs = TABS.filter((tab) => tab.playerAccess || membership?.role !== 'player')
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h1 className="flex flex-wrap items-center gap-x-3 text-lg font-bold">
+          <TeamDot side="home" />
+          {match.home_team}
+          <span className="px-1 text-2xl tabular-nums">
+            {match.home_score} – {match.away_score}
+          </span>
+          {match.away_team}
+          <TeamDot side="away" />
+        </h1>
+        <span className="text-sm text-muted">
+          {match.match_date} · {match.season_label}
+        </span>
+        <SampleBadge source={match.source} />
+      </header>
+      <nav aria-label="Match" className="mt-3 mb-4 flex overflow-x-auto border-b border-line text-sm">
+        {tabs.map(({ path, label }) => (
+          <NavLink
+            key={path}
+            to={path}
+            className={({ isActive }) =>
+              `border-b-2 px-4 py-2.5 whitespace-nowrap ${
+                isActive
+                  ? 'border-brand-600 font-semibold text-brand-700'
+                  : 'border-transparent text-muted hover:text-ink'
+              }`
+            }
+          >
+            {label}
+          </NavLink>
+        ))}
+        <span className="px-4 py-2.5 whitespace-nowrap text-muted/60">
+          Replay ({match.has_tracking ? 'not available yet' : 'no tracking data'})
+        </span>
+      </nav>
+      <Outlet context={match} />
+    </>
+  )
+}
+
+/** Opens the first tab that has content for the role. */
+export function MatchStart() {
+  const { membership } = useTeam()
+  return <Navigate to={membership?.role === 'player' ? 'overview' : 'shots'} replace />
+}

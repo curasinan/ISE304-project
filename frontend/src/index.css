@@ -1,0 +1,31 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+
+  --color-ink: #1b2733;
+  --color-muted: #64717f;
+  --color-line: #e1e6eb;
+  --color-canvas: #f3f5f7;
+
+  --color-pitch-950: #10291f;
+  --color-pitch-900: #173b2a;
+  --color-pitch-800: #1f4a37;
+  --color-brand-50: #e6f5ec;
+  --color-brand-400: #2fb16a;
+  --color-brand-600: #1f8a50;
+  --color-brand-700: #18703f;
+
+  --color-away: #d0602b;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}

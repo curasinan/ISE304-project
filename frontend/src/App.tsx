@@ -1,0 +1,55 @@
+import { Route, Routes } from 'react-router-dom'
+import { RequireAccess, RequireAuth, StartPageRedirect } from './auth/guards'
+import { AppLayout } from './components/layout/AppLayout'
+import { NAV_ITEMS } from './components/layout/navigation'
+import { AuthLayout } from './pages/auth/AuthLayout'
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
+import { InvitationPage } from './pages/auth/InvitationPage'
+import { LoginPage } from './pages/auth/LoginPage'
+import { RegisterPage } from './pages/auth/RegisterPage'
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
+import { ComingSoonPage } from './pages/ComingSoonPage'
+import { HeatmapsPage } from './pages/matches/HeatmapsPage'
+import { MatchesPage } from './pages/matches/MatchesPage'
+import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
+import { ShotsPage } from './pages/matches/ShotsPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { CreateTeamPage } from './pages/team/CreateTeamPage'
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<AuthLayout />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
+        <Route path="/invitations/:token" element={<InvitationPage />} />
+      </Route>
+      <Route element={<RequireAuth />}>
+        <Route index element={<StartPageRedirect />} />
+        <Route element={<AppLayout />}>
+          <Route path="/teams/new" element={<CreateTeamPage />} />
+          {NAV_ITEMS.map(({ path, label, allow }) => (
+            <Route key={path} element={<RequireAccess allow={allow} />}>
+              <Route path={path} element={path === '/matches' ? <MatchesPage /> : <ComingSoonPage title={label} />} />
+            </Route>
+          ))}
+          <Route element={<RequireAccess allow={['coach', 'analyst', 'player']} />}>
+            <Route path="/matches/:matchId" element={<MatchLayout />}>
+              <Route index element={<MatchStart />} />
+              <Route path="overview" element={<ComingSoonPage title="Overview" />} />
+              <Route element={<RequireAccess allow={['coach', 'analyst']} />}>
+                <Route path="shots" element={<ShotsPage />} />
+                <Route path="heatmaps" element={<HeatmapsPage />} />
+                <Route path="passing" element={<ComingSoonPage title="Passing" />} />
+                <Route path="compare" element={<ComingSoonPage title="Compare" />} />
+              </Route>
+            </Route>
+          </Route>
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  )
+}

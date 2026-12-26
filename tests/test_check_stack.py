@@ -22,6 +22,7 @@ ROOT = Path(__file__).parents[1]
 Change = Callable[[dict[Any, Any]], Any]
 RULES = '{"data": {"groups": [{"rules": [{"health": "ok"}, {"health": "ok"}]}]}}'
 SOURCE = "/api/datasources/uid/tacticlens-prometheus/health"
+REFUSAL = '{"code": "invalid_credentials", "message": "A valid bearer token is required."}'
 
 
 def container(name: str, state: str = "running", health: str = "healthy", code: int = 0) -> Any:
@@ -29,7 +30,7 @@ def container(name: str, state: str = "running", health: str = "healthy", code: 
 
 
 def healthy_stack() -> dict[Any, Any]:
-    """What ``docker compose ps`` and the four addresses say when all is well."""
+    """What ``docker compose ps`` and the addresses say when all is well."""
     return {
         "containers": [
             container("ai"),
@@ -37,7 +38,17 @@ def healthy_stack() -> dict[Any, Any]:
             container("ollama-pull", "exited", ""),
             container("prometheus"),
             container("grafana"),
+            container("frontend"),
+            container("db"),
+            container("redis"),
         ],
+        ("frontend", "/"): (200, '<!doctype html><div id="root"></div>'),
+        ("frontend", "/matches/m-001"): (200, '<!doctype html><div id="root"></div>'),
+        ("frontend", "/assistant/ask"): (401, REFUSAL),
+        ("frontend", "/api/auth/me"): (503, '{"code": "service_unavailable", "message": "x"}'),
+        ("frontend", "/metrics"): (200, '<!doctype html><div id="root"></div>'),
+        ("frontend", "/api/metrics"): (503, "{}"),
+        ("frontend", "/assistant/../metrics"): (503, "{}"),
         ("ai", "/health"): (200, '{"status": "ok", "tracing": "off"}'),
         ("ai", "/assistant/ask"): (401, "{}"),
         ("ai", "/metrics"): (200, "tacticlens_usage_store_up 1.0\n"),
@@ -105,6 +116,35 @@ def test_a_stack_that_works_passes(
             "nobody is an administrator",
         ),
         (lambda s: s.update({("ai", "/health"): (0, "connection refused")}), "/health"),
+        (lambda s: s["containers"][5].update(Health="unhealthy"), "frontend"),
+        (lambda s: s["containers"].pop(6), "container db"),
+        (lambda s: s["containers"][7].update(State="exited"), "redis"),
+        (lambda s: s.update({("frontend", "/"): (200, "Welcome to nginx!")}), "web client"),
+        (lambda s: s.update({("frontend", "/matches/m-001"): (404, "")}), "web client"),
+        (
+            lambda s: s.update({("frontend", "/assistant/ask"): (404, REFUSAL)}),
+            "reaches the assistant",
+        ),
+        # The answer of a page in place of the service, and the format of an older version.
+        (
+            lambda s: s.update({("frontend", "/assistant/ask"): (401, "<html>")}),
+            "reaches the assistant",
+        ),
+        (
+            lambda s: s.update({("frontend", "/assistant/ask"): (401, '{"error": {"code": "x"}}')}),
+            "reaches the assistant",
+        ),
+        (lambda s: s.update({("frontend", "/api/auth/me"): (502, "<html>")}), "backend"),
+        (
+            lambda s: s.update({("frontend", "/metrics"): (200, "tacticlens_usage_store_up 1.0")}),
+            "stay inside",
+        ),
+        (
+            lambda s: s.update(
+                {("frontend", "/assistant/../metrics"): (200, "tacticlens_llm_calls_total 1")}
+            ),
+            "stay inside",
+        ),
     ],
 )
 def test_a_part_that_does_not_work_is_named(
@@ -158,6 +198,7 @@ def test_only_a_whole_stack_becomes_a_record(
     assert record.scenarios["OB-05"][0] == "PASS"
     inputs = json.loads((tmp_path / "ob-05.json").read_text("utf-8"))["inputs"]
     assert {"Dockerfile", "docker-compose.yml", "uv.lock"} <= set(inputs)
+    assert {"ops/frontend/Dockerfile", "ops/frontend/nginx.conf"} <= set(inputs)
     assert ".env" not in inputs
 
 

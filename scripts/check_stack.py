@@ -3,11 +3,11 @@
     docker compose up --build --detach
     uv run python scripts/check_stack.py
 
-It looks at the containers, asks the service, Prometheus and Grafana on the ports that
-Docker has published, and prints one line for each check. It gives the containers some
-time to start; the download of the local model takes longer. ``--without-ollama`` is
-for a machine that has not started Ollama (the build on GitHub); ``--record`` keeps the
-result as evidence for scenario OB-05 in docs/runs/.
+It looks at the containers, asks the web client, the AI service, Prometheus and Grafana
+on the ports that Docker has published, and prints one line for each check. It gives the
+containers some time to start; the download of the local model takes longer.
+``--without-ollama`` is for a machine that has not started Ollama (the build on GitHub);
+``--record`` keeps the result as evidence for scenario OB-05 in docs/runs/.
 
 Exit codes: 0 all checks passed, 1 a check failed, 2 the command cannot be run like this.
 """
@@ -28,13 +28,16 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 RECORDS = ROOT / "docs" / "runs"
 PATIENCE_SECONDS = 90  # to start, and until Prometheus has read the service once
-PORTS = {"ai": 8000, "prometheus": 9090, "grafana": 3000}  # inside the containers
+PORTS = {"frontend": 8080, "ai": 8000, "prometheus": 9090, "grafana": 3000}  # inside
 INPUTS = (
     ".dockerignore",
     "Dockerfile",
     "config/logging.json",
     "config/models.toml",
     "docker-compose.yml",
+    "ops/frontend/Dockerfile",
+    "ops/frontend/Dockerfile.dockerignore",
+    "ops/frontend/nginx.conf",
     "ops/grafana/dashboards/ai-layer.json",
     "ops/grafana/provisioning/dashboards/tacticlens.yml",
     "ops/grafana/provisioning/datasources/prometheus.yml",
@@ -119,15 +122,49 @@ def _alerts_work() -> bool:
     return bool(states) and set(states) == {"ok"}
 
 
+def _web_client(path: str) -> bool:
+    status, text = ask("frontend", path)
+    return status == 200 and '<div id="root">' in text
+
+
+def _is_error(answer: tuple[int, str], *statuses: int) -> bool:
+    """Whether it is an error in the format that the web client reads."""
+    status, text = answer
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return False
+    return status in statuses and isinstance(body, dict) and {"code", "message"} <= body.keys()
+
+
+def _metrics_stay_inside() -> bool:
+    paths = ("/metrics", "/api/metrics", "/assistant/../metrics")
+    answers = [ask("frontend", path) for path in paths]
+    return all(status and "tacticlens_" not in text for status, text in answers)
+
+
 def checks(*, ollama: bool) -> Iterator[Check]:
-    names = ["ai", "ollama", "prometheus", "grafana"] if ollama else ["ai", "prometheus", "grafana"]
-    for name in names:
+    names = ["frontend", "db", "redis", "ai", "prometheus", "grafana"]
+    for name in [*names, "ollama"] if ollama else names:
         yield f"container {name} is healthy", lambda name=name: _container_works(name)
     if ollama:
         yield "container ollama-pull has downloaded the local model", _model_downloaded
     question = {"team_id": "t-01", "match_id": "m-001", "question": "?"}
     dashboard = "/api/dashboards/uid/tacticlens-ai"
     source = "/api/datasources/uid/tacticlens-prometheus/health"
+    yield (
+        "the frontend shows the web client, on the address of a page too",
+        lambda: _web_client("/") and _web_client("/matches/m-001"),
+    )
+    yield (
+        "the frontend reaches the assistant, which refuses a question without a token",
+        lambda: _is_error(ask("frontend", "/assistant/ask", body=question), 401),
+    )
+    yield (
+        "the frontend reaches the backend or says that it is not there",
+        lambda: _is_error(ask("frontend", "/api/auth/me"), 401, 503),
+    )
+    yield "behind the frontend, the numbers of the service stay inside", _metrics_stay_inside
     yield "GET /health says that the service can work", lambda: ask("ai", "/health")[0] == 200
     yield (
         "a question without a token is refused",

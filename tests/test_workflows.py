@@ -118,7 +118,8 @@ def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
         "uv run --locked ruff check .",
         "uv run --locked ruff format --check .",
         TESTS_WITH_COVERAGE,
-        "docker compose up --build --detach --wait --wait-timeout 240 ai prometheus grafana",
+        "docker compose up --build --detach --wait --wait-timeout 240 "
+        "frontend db redis ai prometheus grafana",
         "python3 scripts/check_stack.py --without-ollama",
     ):
         assert needed in commands(CI), needed

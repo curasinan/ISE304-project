@@ -62,8 +62,10 @@ jobs:
           docker compose run --rm --no-deps --entrypoint promtool prometheus
           test rules /etc/prometheus/alerts.test.yml
       # Without Ollama: its image and the local model are several gigabytes.
-      - name: Build the image and start it with Prometheus and Grafana
-        run: docker compose up --build --detach --wait --wait-timeout 240 ai prometheus grafana
+      - name: Build the images and start the system
+        run: >-
+          docker compose up --build --detach --wait --wait-timeout 240
+          frontend db redis ai prometheus grafana
       - name: Look at the running containers from outside
         run: python3 scripts/check_stack.py --without-ollama
       - name: Logs of the containers

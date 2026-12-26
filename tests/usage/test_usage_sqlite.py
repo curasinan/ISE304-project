@@ -71,6 +71,19 @@ async def test_gw15_usage_rows_and_quotas_survive_a_restart(tmp_path: Path) -> N
     second.close()
 
 
+async def test_gw15_a_write_that_fails_does_not_stop_the_next_ones(tmp_path: Path) -> None:
+    store = SqliteUsageStore(tmp_path / "usage.sqlite3")
+    row = record()
+    await store.record(row)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        await store.record(row)  # the same attempt twice
+
+    after = record()
+    await store.record(after)
+    assert await store.list_records() == [row, after]
+
+
 async def test_gw15_the_store_creates_the_directory_of_its_file(tmp_path: Path) -> None:
     store = SqliteUsageStore(tmp_path / "data" / "nested" / "usage.sqlite3")
 

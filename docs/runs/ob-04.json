@@ -1,0 +1,27 @@
+{
+  "title": "One question to the real local model, traced in Langfuse",
+  "recorded_at": "2026-12-25T22:28:13+03:00",
+  "commit": "85ddfa5",
+  "command": "uv run python scripts/push_prompt.py; one POST /assistant/ask to the image of docker-compose.yml with the Langfuse keys and without a key for Claude; then the trace was read back through the API of Langfuse and compared with the answer and the usage records (a script outside the repository)",
+  "inputs": {
+    "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
+    "config/prompts/assistant_system.md": "fd88e8f25b102abfb730be3aa116680d36cdf54fa463e240082546ff8ef95c33",
+    "scripts/push_prompt.py": "afef26483979fc60e8b1bfa67217691eb638f88db2246905112c4131277b1226",
+    "src/tacticlens_ai/assistant/config.py": "d53d957ac387fc7d58c8154cd6c4603a91b4acb0d59ad3dd3515ecd10c04d761",
+    "src/tacticlens_ai/assistant/service.py": "3dd475c17f730affa51d2d27106537d2d358917a6f2a248fbabaefa901beaa6a",
+    "src/tacticlens_ai/gateway/gateway.py": "c7c71821e2be38df4591cc0bfe2431ef3aaf3da2623087707f6129005347e31b",
+    "src/tacticlens_ai/main.py": "73a09211e21816f12118954218870506ab0a9c3b336ff134ea21aec8884df4b0",
+    "src/tacticlens_ai/observability/events.py": "47081e839d0ad90d88de6f0660449a5addbc946ccedb4ff33dd32cba9d9189a8",
+    "src/tacticlens_ai/observability/monitoring.py": "3fb8ee57ac8220f8951002a9a6ac4ab1ae785ef84a08b74158aad10ac48a1084",
+    "src/tacticlens_ai/observability/prompts.py": "ce94c1ea6cd97f987dfe9fcbc74758295518359040d928c07d988fcabae1d43b",
+    "src/tacticlens_ai/observability/tracing.py": "e008fb0127bbe275e2a6ceca432438961680a867aab8bb36ec6718e5a0e13a66",
+    "src/tacticlens_ai/settings.py": "b044fbe97c1296569284af66f237bf0ebafa6ed2f580beddf051e0dbb7c3d4ab",
+    "uv.lock": "8183ae13f24eefc14383a7b5aceb1c779bf75c68536cb03f3871897c20045788"
+  },
+  "scenarios": {
+    "OB-04": {
+      "status": "PASS",
+      "actual": "One trace with the question, the answer and all three model calls: the refused attempt at claude-sonnet-5-6 (no key) and two calls of llama3.1:8b. Each call names version 1 of the prompt assistant-system and its text version 0e2df0698063; model, tokens, cost and status are the same as in the usage records. The answer took 211 s on a computer that was busy with other work"
+    }
+  }
+}

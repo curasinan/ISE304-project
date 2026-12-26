@@ -898,14 +898,24 @@ Open questions for Mert:
 The Project Plan gives the test plan (WBS-11.1), the API, assistant and report
 tests with a mocked LLM (WBS-11.3) and the CI pipeline (WBS-11.4) to Mehmet. The
 owner of this repository asked for the AI layer's own tests and workflows to
-live here. Whether the AI layer stays in a repository of its own or moves into
-the team repository is the owner's decision together with the team; the points
-below hold in both cases:
+live here. On 2026-12-25 the owner pushed the AI layer to the team repository on
+GitHub, as the branch `main` with the files of this layer in its root. Whether it
+stays there like this is the owner's decision together with the team; the points
+below hold in any case:
 
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
   image build and a start of the containers), `ai-eval-pr.yml` and
-  `ai-eval-nightly.yml`. None of them has run yet. They do not change or replace
-  any workflow Mehmet owns.
+  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub
+  (`docs/runs/ob-06.json`); the two evaluations have not run there yet. They do
+  not change or replace any workflow Mehmet owns.
+- State of the team repository on 2026-12-25: the `feature/` branches with the
+  frontend have no commit in common with `main`, so GitHub opens no pull request
+  between them. They have to be joined once
+  (`git merge --allow-unrelated-histories`); a trial in a copy had no conflict,
+  and no file has the same path on both sides. From then on a pull request to
+  `main` also starts `ai-ci.yml` and `ai-eval-pr.yml`, and the second one fails as
+  long as the secret below is missing. GitHub starts the nightly evaluation only
+  when `main` is the default branch, which it is not.
 - Lint, tests and the image build need no secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
@@ -938,9 +948,10 @@ Open questions for Mehmet:
 4. How do the assistant tests (WBS-11.3) and the end-to-end tests (WBS-11.5)
    get assistant answers in CI without an API key: from a mocked model inside
    the AI layer, or from the local model?
-5. How do the changes of this repository reach the review that R-10 asks for:
-   as pull requests in this repository that a teammate reviews, or only after
-   the code has moved into the team repository?
+5. How does the code that is already on `main` reach the review that R-10 asks
+   for? Later changes can come as pull requests that a teammate reviews.
+6. Who joins the `feature/` branches with `main`, and does `main` become the
+   default branch?
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

@@ -179,7 +179,8 @@ so whether the rule helps there is not known. The prompt was not changed because
 
 `.github/workflows/ai-eval-pr.yml` evaluates every pull request with the cheap model,
 `ai-eval-nightly.yml` every night the primary model. Both need the repository secret
-`ANTHROPIC_API_KEY` and have **not run yet**. A pull request from a fork gets no secrets, so
+`ANTHROPIC_API_KEY` and have **not run yet**. GitHub starts the nightly one only from the
+default branch of the repository. A pull request from a fork gets no secrets, so
 its job fails and says so; a maintainer then runs the evaluation from a branch of the
 repository. Before the paid runs, a pull request is also evaluated with deliberately wrong
 answers, free of charge; that step passes only when the evaluation ends with 3 (FR-39). To

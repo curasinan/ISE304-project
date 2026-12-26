@@ -138,6 +138,11 @@ def test_the_first_real_answer_is_correct_and_grounded() -> None:
         ("PPDA değeriniz on beşin üzerine çıktı.", "tr", False),
         ("Beklenen gol yarım gol civarındaydı.", "tr", False),
         ("İkinci yarı için veri yok.", "tr", True),
+        # claude-haiku-5-5, 2026-12-26: "son üçte bir" (final third) was read as "on üç" (13).
+        ("Sahanın son üçte birindeki pas oranı (field tilt) yüksekti.", "tr", True),
+        ("Sahanın ileri üçte birinde daha çok pas yaptınız.", "tr", True),
+        ("Şutların üçte biri isabetliydi.", "tr", False),
+        ("Son üç şut isabetliydi.", "tr", False),
     ],
 )
 def test_every_number_needs_a_source(text: str, language: str, grounded: bool) -> None:
@@ -188,6 +193,12 @@ def test_twelve_and_fifteen_in_turkish() -> None:
     question = case(language="tr")
     for text, value in (("On iki şut çektiniz.", 12), ("On beşi isabetliydi.", 15)):
         assert grade(question, answer(text, stats=[stat("shots", value)]))["grounded"].passed
+
+
+def test_the_end_of_another_word_is_no_ten_in_turkish() -> None:
+    question, text = case(language="tr"), "Son üç şut isabetliydi."
+    assert grade(question, answer(text, stats=[stat("shots", 3)]))["grounded"].passed
+    assert not grade(question, answer(text, stats=[stat("shots", 13)]))["grounded"].passed
 
 
 def test_a_source_is_a_value_field_and_nothing_else() -> None:
@@ -319,6 +330,18 @@ ACCURACY_OWN = [stat("passing_accuracy", 81.2)]
         ("Rakibe göre PPDA 9.8.", "tr", PPDA_OWN),
         ("PPDA henüz 13.4.", "tr", PPDA_BOTH[1:]),  # not "our", although it ends like it
         ("Henüz sezon başı: PPDA 9.8, rakipte 13.4.", "tr", PPDA_BOTH),
+        # claude-haiku-5-5, 2026-12-26: "their" is the team that was just named.
+        (
+            "Kartal SK created the better chances. Their xG was 1.87 from 14 shots, against "
+            "0.94 xG from 9 shots for Yıldız FK.",
+            "en",
+            XG_BOTH,
+        ),
+        ("Kartal SK had more shots, and their xG was 1.87.", "en", XG_BOTH[:1]),
+        ("Kartal SK did well. They shot often. Their xG was 1.87.", "en", XG_BOTH[:1]),
+        ("Yıldız FK sat deep. Their xG was 0.94, against 1.87 for Kartal SK.", "en", XG_BOTH),
+        ("You were better than Yıldız FK. Their xG was 0.94, yours 1.87.", "en", XG_BOTH),
+        ("Kartal SK beat Yıldız FK. Their xG was 0.94.", "en", XG_BOTH[1:]),
     ],
 )
 def test_real_answers_that_name_the_right_team(
@@ -350,6 +373,13 @@ def test_real_answers_that_name_the_right_team(
         ("You and the opponent had 45.7 % and 54.3 % respectively.", "en", POSSESSION_BOTH),
         ("%45.7 ile Kartal SK, %54.3 ile Yıldız FK'nın gerisindeydi.", "tr", POSSESSION_BOTH),
         ("Topa %45.7 oranında sahip oldunuz; rakibiniz %54.3 ile oynadı.", "tr", POSSESSION_BOTH),
+        (
+            "Kartal SK created the better chances. Their xG was 0.94, against 1.87 for Yıldız FK.",
+            "en",
+            XG_BOTH,
+        ),
+        ("Yıldız FK sat deep. Their xG was 1.87, against 0.94 for Kartal SK.", "en", XG_BOTH),
+        ("We had more shots. Their xG was 1.87.", "en", XG_BOTH[:1]),
     ],
 )
 def test_a_missing_value_or_the_wrong_team_is_not_correct(

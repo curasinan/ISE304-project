@@ -1,16 +1,16 @@
 {
   "title": "Three questions to the real local model while Claude cannot be reached",
-  "recorded_at": "2026-12-23T23:23:15+03:00",
-  "commit": "3fe6169",
+  "recorded_at": "2026-12-26T14:51:09+03:00",
+  "commit": "8dd19b7",
   "command": "three times the same POST /assistant/ask to the image of docker-compose.yml, with a dummy key and with the address of Claude set to a closed port; Ollama is the container of docker-compose.yml, on the processor with 4 threads (a script outside the repository)",
   "inputs": {
     "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
-    "config/prompts/assistant_system.md": "fd88e8f25b102abfb730be3aa116680d36cdf54fa463e240082546ff8ef95c33",
+    "config/prompts/assistant_system.md": "ac2e87694d7b6e47c5b1f8736000adc80bef35777f3e560df74db9be04a202d0",
     "docker-compose.yml": "06ebd962c28d2ca741e9ac267d4060230106b05e3c12655296ee3e3b738450a8",
     "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
     "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
-    "src/tacticlens_ai/assistant/service.py": "3dd475c17f730affa51d2d27106537d2d358917a6f2a248fbabaefa901beaa6a",
+    "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
     "src/tacticlens_ai/gateway/client.py": "d1d4d39a58a5623048433538c0cd18d861ecd61ce60e0cc4498e464ecb13ab74",
     "src/tacticlens_ai/gateway/config.py": "4c7ce607a76ea63d790a6259716dfd6c504c5857e4401315a37505fd4eae24d3",
     "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
@@ -26,7 +26,7 @@
   "scenarios": {
     "E2E-02": {
       "status": "PASS",
-      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 22 numbers of the answers are in the match data, value and team right. It took 108, 37 and 15 s on a computer that was busy with other work"
+      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 42 numbers of the answers are in the match data, value and team right. It took 142, 46 and 16 s on a computer that was busy with other work"
     }
   }
 }

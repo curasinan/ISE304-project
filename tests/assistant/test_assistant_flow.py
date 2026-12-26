@@ -311,6 +311,19 @@ async def test_as04_an_answer_with_an_unsupported_number_is_written_again_once()
     assert third.messages[:4] == rig.calls()[1].messages  # nothing earlier was changed
 
 
+async def test_as04_the_second_try_must_not_even_deny_the_number() -> None:
+    # Pull request 2, dev-09: "The statistics contain no value of 3.1" is true, was written
+    # in both tries, and left the user without an answer.
+    denied = "The PPDA was 9.8. I can't confirm the 3.1 you asked for."
+    rig = make_assistant({PRIMARY: [asks_for(OWN_METRICS), says(denied), says(GROUNDED)]})
+
+    assert (await ask(rig)).answer == GROUNDED
+
+    correction = rig.calls()[2].messages[-1]["content"]
+    assert "3.1" in correction
+    assert "not even to say that it is wrong" in correction
+
+
 async def test_as04_a_second_unsupported_answer_ends_the_question_with_an_error() -> None:
     rig = make_assistant(
         {PRIMARY: [asks_for(OWN_METRICS), says("The PPDA was 7.5."), says("The PPDA was 8.")]}

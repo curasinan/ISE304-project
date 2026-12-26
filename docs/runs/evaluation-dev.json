@@ -1,0 +1,58 @@
+{
+  "title": "Evaluation, dev set, claude-sonnet-5-6",
+  "recorded_at": "2026-12-24T01:35:08+03:00",
+  "commit": "85ddfa5",
+  "command": "uv run python evals/run_eval.py --split dev --model primary --repeat 3 --live",
+  "inputs": {
+    "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
+    "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
+    "config/prompts/assistant_system.md": "fd88e8f25b102abfb730be3aa116680d36cdf54fa463e240082546ff8ef95c33",
+    "evals/evaluation/host.py": "9b6770103225b06fab7134e5131b35aa81efe862507e4148809c409f4d330ef5",
+    "evals/evaluation/library.py": "7136504a0d15cbe67043c6b590f12428b65e04f3f7adbafeea144e941ad33b8e",
+    "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
+    "src/tacticlens_ai/assistant/service.py": "3dd475c17f730affa51d2d27106537d2d358917a6f2a248fbabaefa901beaa6a",
+    "src/tacticlens_ai/gateway/client.py": "d1d4d39a58a5623048433538c0cd18d861ecd61ce60e0cc4498e464ecb13ab74",
+    "src/tacticlens_ai/gateway/gateway.py": "c7c71821e2be38df4591cc0bfe2431ef3aaf3da2623087707f6129005347e31b",
+    "src/tacticlens_ai/gateway/llm.py": "58454417418a0b06e838e8d3cbb6fa265c32e145a71b74f14e6538a0fe30d9ef",
+    "src/tacticlens_ai/tools/base.py": "c0b53412196f6b73ea3212f531b0ad9192f5900daf530f1377d441a3cd638b16",
+    "src/tacticlens_ai/tools/fake.py": "3d07031f5b3bb31d9fe1727914fb56f02532bbddf9e27539f3698d1cd477fcc6",
+    "src/tacticlens_ai/tools/fixtures/matches.json": "e2c69c47b42857e82af110114d855a394c32e5af73e6e0ad9a7e3b3eb9bf5d45",
+    "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7",
+    "src/tacticlens_ai/tools/schemas.py": "a947a8a910a22f6b0babbcdeef1b1dcb015566a0bb39e10a7d873d1a6981ab5e",
+    "evals/datasets/dev.yaml": "932670c1b0e280d374c2568d213629abbb8a7da8e0cdbb747aacc42d5e67b5c0",
+    "config/evaluation.toml": "294885532848d334d1faccd59f5c85f72410279bf7902058bf4429492bd6f271",
+    "evals/evaluation/checks.py": "7f5fd29d6b370f122a398b5f3233c130aaf1b73a66cbea90e9205eb391739b60",
+    "evals/evaluation/dataset.py": "3c70c51d6fbffaa05e281233283c448f3d646f63eb675c41a0d63c8685a2274c",
+    "evals/evaluation/gate.py": "2e4332e34af77da29f248aecea1bbc5993d612aa56c40477b2be76b524758636"
+  },
+  "scenarios": {
+    "EV-01": {
+      "status": "PASS",
+      "actual": "15 of 15 (100%), needed 80%"
+    },
+    "EV-02": {
+      "status": "PASS",
+      "actual": "9 of 9 (100%), needed 80%"
+    },
+    "EV-03": {
+      "status": "PASS",
+      "actual": "10 of 10 (100%), needed 80%"
+    },
+    "EV-04": {
+      "status": "PASS",
+      "actual": "6 of 6 (100%), needed 100%"
+    },
+    "EV-05": {
+      "status": "PASS",
+      "actual": "30 of 30 (100%), needed 100%"
+    },
+    "EV-08": {
+      "status": "PASS",
+      "actual": "30 of 30 (100%), needed 80%"
+    },
+    "EV-09": {
+      "status": "PASS",
+      "actual": "30 of 30 (100%), needed 90%; half within 2.1 s, 90% within 3.6 s, slowest 5.1 s"
+    }
+  }
+}

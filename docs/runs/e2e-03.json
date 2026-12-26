@@ -1,13 +1,13 @@
 {
   "title": "Used-up quota on the application",
-  "recorded_at": "2026-12-23T22:57:35+03:00",
-  "commit": "47b038c",
+  "recorded_at": "2026-12-26T14:47:17+03:00",
+  "commit": "8dd19b7",
   "command": "one POST /assistant/ask to the application with a team quota below one question; a local server stood in for the provider (a script outside the repository)",
   "inputs": {
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
     "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
     "src/tacticlens_ai/api/errors.py": "250ccde7a1d4669c23f96a2aa12d2f13a35c96c62669251486e9f88761fe36f3",
-    "src/tacticlens_ai/assistant/service.py": "3dd475c17f730affa51d2d27106537d2d358917a6f2a248fbabaefa901beaa6a",
+    "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
     "src/tacticlens_ai/gateway/config.py": "4c7ce607a76ea63d790a6259716dfd6c504c5857e4401315a37505fd4eae24d3",
     "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
     "src/tacticlens_ai/gateway/errors.py": "3fca53210a3d8525b9fe58286d7f0995e540d2c3c3aad014a19e62add093847d",

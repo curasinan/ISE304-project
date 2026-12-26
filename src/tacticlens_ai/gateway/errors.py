@@ -1,4 +1,4 @@
-"""Errors the gateway raises. Each has a stable ``code`` for the HTTP error envelope."""
+"""Errors the gateway raises. Each has a stable ``code`` for the HTTP error."""
 
 from decimal import Decimal
 

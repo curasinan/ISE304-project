@@ -145,7 +145,7 @@ async def test_as11_the_sample_data_know_which_matches_a_team_may_read(tmp_path:
     response = await post(app, {**BODY, "match_id": "m-900"})  # a match of team t-02
 
     assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
+    assert response.json()["code"] == "forbidden"
 
 
 async def test_as13_roles_come_from_the_token_table(tmp_path: Path) -> None:
@@ -181,7 +181,7 @@ async def test_as16_without_an_api_key_and_without_a_local_model_the_reply_is_50
     response = await post(app, BODY)
 
     assert response.status_code == 503
-    assert response.json()["error"]["code"] == "all_models_failed"
+    assert response.json()["code"] == "all_models_failed"
     assert [call["model"] for call in seen] == ["ollama_chat/llama3.1:8b"]
 
 

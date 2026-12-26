@@ -14,7 +14,7 @@ repository holds one part of it: the AI platform layer.
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
 interfaces in [docs/contracts.md](docs/contracts.md). That document is a
-proposal; no teammate has agreed to it yet.
+proposal; so far only its section on tests and CI is agreed, with Mehmet.
 
 ## Requirements
 

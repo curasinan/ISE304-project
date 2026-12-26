@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.8 (2026-12-23). Nothing in this document is agreed yet.**
+**Status: proposal v0.9 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -14,7 +14,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.8 adds
+yet is in the status table in `README.md`. Version 0.9 replaces the open questions of
+section 6 by Mehmet's decisions. Version 0.8 added
 `GET /health` and `GET /metrics` (section 5), what the monitoring holds, and what
 the compose file starts (section 8). Version 0.7 added the reserved IDs of the evaluation and the
 division of the monthly budget (section 2), and what a pull request from a fork
@@ -927,8 +928,8 @@ below hold in any case:
   from a fork, which cannot read secrets: GitHub would count a skipped check as
   passed. A maintainer first has to run the evaluation for it from a branch
   inside the repository. Every evaluation run has a cost limit.
-- Proposal: the secret on GitHub is an API key of its own with a monthly spend
-  limit of about 50 USD at the provider. No database adds up the runs on GitHub
+- Proposal: the secret on GitHub is an API key in a workspace of its own at the
+  provider, with a monthly spend limit of about 50 USD for that workspace. No database adds up the runs on GitHub
   Actions, and tools from npm run in the same job as the program that has the key.
 - `tests/scenarios.toml` lists the scenarios and `docs/test-results.md` is
   generated from a real test run. Both can be used as input for the team's
@@ -941,20 +942,32 @@ below hold in any case:
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
   `docs/ai-usage.md`), and so far no teammate has reviewed any of it.
 
-Open questions for Mehmet:
+Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
 
-1. Should these scenarios be merged into the team test plan, and under which
-   IDs?
-2. FR-43 blocks a merge below 80 % coverage. Is the coverage measured per
-   repository or package, and does the AI layer have to meet 80 % on its own?
-3. Is `ai-eval-pr.yml` a required check for merging?
-4. How do the assistant tests (WBS-11.3) and the end-to-end tests (WBS-11.5)
-   get assistant answers in CI without an API key: from a mocked model inside
-   the AI layer, or from the local model?
-5. How does the code that is already on `main` reach the review that R-10 asks
-   for? Later changes can come as pull requests that a teammate reviews.
-6. Who joins the `feature/` branches with `main`, and does `main` become the
-   default branch?
+1. **Test plan.** The scenarios enter the team test plan in the format of the Test
+   Specification template (`IT-##`, `BB-##`, `UNIT-##`). The AI layer proposes how to
+   group them; Mehmet gives the IDs and keeps the table that maps them to the
+   scenario IDs. The names of the tests stay as they are. *The proposal is not
+   written yet.*
+2. **Coverage (FR-43).** The AI layer has a threshold of 80 % of its own, measured with
+   pytest-cov in `ai-ci.yml`. *Not built yet.* Mehmet measured 99 % on `main`; that
+   was not repeated here.
+3. **Required check.** `ai-eval-pr.yml` becomes a required check after the secret
+   `ANTHROPIC_API_KEY` is set and the check has passed on one pull request. The way
+   for a pull request from a fork is accepted as written above.
+4. **Answers in CI.** The tests get the assistant's answers from a mocked model, without
+   a key. A real model is used only in the evaluation workflows, and the local model is
+   not used in CI: it is too large and too slow.
+5. **Review (R-10).** Mehmet reviews the AI layer in a pull request and starts with the
+   gateway (cost and quota), the number check of the assistant and `auth`. The time
+   goes into the column "Review effort" of `docs/ai-usage.md`. The pull request of the
+   join does not show this code, because it is on `main` already; the review needs a
+   pull request of its own.
+6. **Join.** The branch `chore/join-frontend` joins `fix/workflow-test-scope` with
+   `feature/wbs-5.2-pitch-maps`, which contains the other two `feature/` branches.
+   Mehmet merges its pull request with "Create a merge commit"; a squash would cut the
+   common history again. After that `main` becomes the default branch, and from then
+   on GitHub also starts the nightly evaluation.
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

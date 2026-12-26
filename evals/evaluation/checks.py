@@ -31,8 +31,8 @@ Only the standard library is used: promptfoo starts a new Python process for eac
 import json
 import re
 import unicodedata
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -122,8 +122,8 @@ _NUMBER_WORD = {
         r"(?:y?[ıiuüae]|[ns][ıiuü]n?|[dt][ae]n?|[ıiuü]n|s?[ıiuü]n[ıiuüae]n?)?"
     ),
 }
-# The two teams of a match, its two halves, its length and the two values of a comparison
-# are no statistic.
+# The two teams of a match, its two halves, its length, the two values of a comparison and
+# a third of the pitch ("son üçte bir", the final third) are no statistic.
 _NO_COUNT = {
     "en": re.compile(
         r"\btwo (?:teams|sides|halves|clubs|values|figures|numbers|percentages)\b"
@@ -133,7 +133,8 @@ _NO_COUNT = {
     ),
     "tr": re.compile(
         r"\biki (?:\w+ )?(?:değer|oran|sayı)\w*|\biki (?:takım|taraf|devre|yarı|ekip|kulüp)\w*"
-        r"|\bikisi(?:nin)? (?:de\b|ara\w*)|\bher ikisi\w*|\bdoksan dakika\w*|\bgol\w* yedi\b",
+        r"|\bikisi(?:nin)? (?:de\b|ara\w*)|\bher ikisi\w*|\bdoksan dakika\w*|\bgol\w* yedi\b"
+        r"|\b(?:son|ileri|orta|hücum|savunma) üçte bir\w*",
         re.IGNORECASE,
     ),
 }
@@ -186,7 +187,7 @@ def _number_words(text: str, language: str) -> list[_Number]:
             language == "tr"
             and value
             and value < 10
-            and text[: match.start()].casefold().endswith("on ")
+            and re.search(r"\bon $", text[: match.start()], re.IGNORECASE)  # not "son üç"
         ):
             found.append(_Number(f"on {match[0]}", Decimal(10 + value), *match.span()))
         else:
@@ -239,6 +240,9 @@ _OPPONENT_WORDS = {
     r"|the other (?:team|side))\b",
     "tr": r"\b(?:rakip|rakib|onlar)\w*|\bkarşı takım\w*",
 }
+# Opponent words that can also mean the team that was just named: "Kartal SK had more shots.
+# Their xG was 1.87".
+_THEY = re.compile(r"they|them|theirs?", re.IGNORECASE)
 _NEUTRAL = {  # says who is ahead, not whose number it is
     "en": re.compile(r"\bin favou?r of (?:the )?\w+", re.IGNORECASE),
     "tr": re.compile(
@@ -285,7 +289,12 @@ class _Mention:
     reference: bool
 
 
-def _mentions(sentence: str, case: Case) -> list[_Mention]:
+def _mentions(sentence: str, case: Case, named: set[str] | None = None) -> list[_Mention]:
+    """The teams that a sentence names, in reading order.
+
+    "They" is the opponent. With ``named``, the sides that the text before the sentence
+    names, it is the team that was named last, if that was only one.
+    """
     readable = _NEUTRAL[case.language].sub(lambda match: " " * len(match[0]), sentence)
     found = []
     for side, name, words in (
@@ -298,13 +307,21 @@ def _mentions(sentence: str, case: Case) -> list[_Mention]:
                 or _REFERENCE_AFTER.match(readable[match.end() :])
             )
             found.append(_Mention(side, match.start(), match.end(), reference))
-    return sorted(found, key=lambda mention: mention.start)
+    found.sort(key=lambda mention: mention.start)
+    if named is not None:
+        for index, mention in enumerate(found):
+            before = {earlier.side for earlier in found[:index]} or named
+            if len(before) == 1 and _THEY.fullmatch(readable, mention.start, mention.end):
+                found[index] = replace(mention, side=min(before))
+    return found
 
 
-def _owners(sentence: str, case: Case) -> list[tuple[Decimal | None, str]]:
+def _owners(
+    sentence: str, case: Case, named: set[str] | None = None
+) -> list[tuple[Decimal | None, str]]:
     """Which side each number of a sentence is said about, where the words decide it."""
     numbers = _numbers(sentence, case.language)
-    free = _mentions(sentence, case)
+    free = _mentions(sentence, case, named)
     if len(numbers) == len(free) == 2 and _RESPECTIVELY.search(sentence):
         return [(n.value, m.side) for n, m in zip(numbers, free, strict=True)]
     owners: dict[int, str] = {}
@@ -358,6 +375,18 @@ def _owners(sentence: str, case: Case) -> list[tuple[Decimal | None, str]]:
     return [(numbers[index].value, side) for index, side in owners.items()]
 
 
+def _sentences(case: Case, answer: str) -> Iterator[tuple[str, list[tuple[Decimal | None, str]]]]:
+    """Every sentence of the answer, with the owners of its numbers."""
+    # "You had more shots. Their xG ..." is about the opponent. Only an answer without "you"
+    # and "we" can call the own team "they".
+    speaks_to_a_team = re.search(_OWN_WORDS[case.language], answer, re.IGNORECASE)
+    named: set[str] | None = None if speaks_to_a_team else set()
+    for sentence in _SENTENCE_END.split(answer):
+        yield sentence, _owners(sentence, case, named)
+        if named is not None:
+            named = {mention.side for mention in _mentions(sentence, case, named)} or named
+
+
 def _wrong_side(case: Case, answer: str, expected: list[dict[str, Any]]) -> str | None:
     """A value that the answer gives to the wrong team, or None.
 
@@ -377,8 +406,8 @@ def _wrong_side(case: Case, answer: str, expected: list[dict[str, Any]]) -> str 
         if not player and {side} == {other for same, other, _ in of_a_side if same == value}
     }
     said: dict[Decimal, set[str]] = {value: set() for value in right}
-    for sentence in _SENTENCE_END.split(answer):
-        for value, side in _owners(sentence, case):
+    for _, owners in _sentences(case, answer):
+        for value, side in owners:
             if value in said:
                 said[value].add(side)
     wrong = [value for value, side in right.items() if said[value] and side not in said[value]]
@@ -399,7 +428,7 @@ def _not_the_player(case: Case, answer: str, expected: list[dict[str, Any]]) -> 
             rf"\b(?:{names}|he|his|him|she|her|player|oyuncu\w*|onun)\b", re.IGNORECASE
         )
         said_of_team, before = False, ""
-        for sentence in _SENTENCE_END.split(answer):
+        for sentence, owners in _sentences(case, answer):
             for number in _numbers(sentence, case.language):
                 if number.value != value:
                     continue
@@ -408,7 +437,7 @@ def _not_the_player(case: Case, answer: str, expected: list[dict[str, Any]]) -> 
                 after = re.split(r"[,;]|\b(?:and|ve|while)\b", rest)[0]
                 if player.search(before + sentence[: number.start]) or player.search(after):
                     return None
-            said_of_team |= value in {found for found, _ in _owners(sentence, case)}
+            said_of_team |= value in {found for found, _ in owners}
             before += sentence + " "
         if said_of_team:
             return f"{stat['value']} is said about the team, not about {stat['player']}"

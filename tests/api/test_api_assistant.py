@@ -151,6 +151,8 @@ async def test_as10_spaces_around_the_question_and_the_ids_are_dropped() -> None
         ({**BODY, "question": ["zq-secret-value"]}, "body.question"),
         ({**BODY, "match_id": ""}, "body.match_id"),
         ({**BODY, "match_id": "m" * 101}, "body.match_id"),
+        ({**BODY, "team_id": ""}, "body.team_id"),
+        ({**BODY, "team_id": "t" * 101}, "body.team_id"),
         ({**BODY, "team_id": None}, "body.team_id"),
         ({**BODY, "model": "zq-secret-value"}, "body.model"),  # the caller cannot choose a model
         ({**BODY, "purpose": "evaluation"}, "body.purpose"),
@@ -174,6 +176,17 @@ async def test_as10_a_body_that_does_not_fit_the_schema_is_refused(body: Any, wh
     assert "zq-secret-value" not in message  # where and what kind, never the value
     assert nothing_was_called(rig)
     assert rig.provider.calls == []
+
+
+async def test_as10_ids_of_exactly_the_longest_length_fit_the_schema() -> None:
+    # 403 and not 422: the body was read, and then neither the match nor the team is the coach's.
+    rig = answering(provider=SpyProvider(access=False))
+
+    match = await post(rig, {**BODY, "match_id": "m" * 100})
+    team = await post(rig, {**BODY, "team_id": "t" * 100})
+
+    assert (match.status_code, team.status_code) == (403, 403)
+    assert rig.provider.calls == [("check_access", ("m" * 100, TEAM), COACH)]
 
 
 @pytest.mark.parametrize(
@@ -203,13 +216,16 @@ async def test_as10_only_json_is_accepted(content_type: str | None) -> None:
     assert nothing_was_called(rig)
 
 
-async def test_as10_json_with_a_charset_is_accepted() -> None:
+@pytest.mark.parametrize(
+    "content_type", ["application/json; charset=utf-8", "application/vnd.tacticlens+json"]
+)
+async def test_as10_other_ways_to_name_json_are_accepted(content_type: str) -> None:
     rig = answering()
 
     response = await post(
         rig,
         content=json.dumps(BODY).encode(),
-        headers={"Content-Type": "application/json; charset=utf-8"},
+        headers={"Content-Type": content_type},
     )
 
     assert response.status_code == 200

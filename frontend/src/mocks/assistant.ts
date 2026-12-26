@@ -28,7 +28,7 @@ const FIELD_TILT: Record<Side, number> = { home: 57.3, away: 42.7 }
 type Reply = Pick<AssistantAnswer, 'answer' | 'status' | 'used_stats' | 'used_tools'>
 
 const fail = (status: number, code: string, message = 'Sample error.') =>
-  HttpResponse.json({ error: { code, message } }, { status })
+  HttpResponse.json({ code, message }, { status })
 
 const noData = (answer: string, tool: string): Reply => ({
   answer,

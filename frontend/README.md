@@ -53,12 +53,11 @@ older version shows only the team ITU Football until its local storage is cleare
 
 Set `VITE_MOCK_ASSISTANT=false` in `.env.development.local` and restart `npm run dev`. Questions then go through the Vite
 proxy to http://localhost:8100, the address in `docker-compose.yml`; everything else can stay on the mock API. The
-service has to know the same users, teams and matches as the client:
+service has to know the token of the sample coach, in its `.env`:
+`DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}`
 
-- the token of the sample coach, in the `.env` of the service:
-  `DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}`
-- the matches of `team-itu` (`match-kadikoy`, `match-moda`, `match-galata`) in its metrics provider. Its own sample
-  matches belong to the team `t-01`, so until then every question gets 403.
+The sample data of the service contain the matches of `team-itu`. They are a copy
+(`src/tacticlens_ai/tools/fixtures/matches.json`), so a change of the numbers in `src/mocks` has to be made there too.
 
 When deployed, the reverse proxy passes `/assistant/` of the same origin on to the service, so no CORS settings are needed.
 
@@ -89,7 +88,7 @@ Coordinates are metres on a 105 x 68 pitch. Every team attacks towards x = 105 i
 touchline on its left. The heatmap uses the same axes; the client accepts any grid size (the mock API sends 21 x 14).
 
 Errors are JSON with `code`, `message` and, when one input is wrong, `field`. The assistant
-puts `code` and `message` inside `error`.
+uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 

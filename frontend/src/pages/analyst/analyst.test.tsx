@@ -26,7 +26,7 @@ const answerWith = (changes: Partial<AssistantAnswer>) =>
   server.use(http.post(ASK, () => HttpResponse.json({ ...ANSWER, ...changes })))
 
 const failWith = (status: number, code: string) =>
-  server.use(http.post(ASK, () => HttpResponse.json({ error: { code, message: 'Text of the service.' } }, { status })))
+  server.use(http.post(ASK, () => HttpResponse.json({ code, message: 'Text of the service.' }, { status })))
 
 const question = () => screen.findByLabelText('Your question')
 const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }))
@@ -211,7 +211,7 @@ describe('errors', () => {
 
   it('asks again in the same place', async () => {
     server.use(
-      http.post(ASK, () => HttpResponse.json({ error: { code: 'all_models_failed', message: '' } }, { status: 503 }), {
+      http.post(ASK, () => HttpResponse.json({ code: 'all_models_failed', message: '' }, { status: 503 }), {
         once: true,
       }),
     )

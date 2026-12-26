@@ -2,7 +2,7 @@ import type { HeatmapData, HeatmapFilter, MatchDetail, MatchPlayer, Shot, Side }
 
 /** Invented sample matches. The first one has the numbers of screen UI-05 in the Requirements Analysis. */
 
-interface MockMatch {
+export interface MockMatch {
   team_id: string
   season_id: string
   detail: MatchDetail
@@ -18,7 +18,7 @@ interface Action {
 }
 
 /** Position, average place on the pitch and number of actions, in line-up order. */
-const FORMATION: [position: string, x: number, y: number, actions: number][] = [
+export const FORMATION: [position: string, x: number, y: number, actions: number][] = [
   ['GK', 9, 34, 38],
   ['LB', 40, 9, 112],
   ['CB', 30, 25, 84],
@@ -61,7 +61,13 @@ const OPPONENT = [
 ]
 
 function lineUp(names: string[][], side: Side): MatchPlayer[] {
-  return names.map(([player_id, name], index) => ({ player_id, name, side, position: FORMATION[index][0] }))
+  return names.map(([player_id, name], index) => ({
+    player_id,
+    name,
+    side,
+    position: FORMATION[index][0],
+    shirt_number: Number(player_id.split('-')[1]),
+  }))
 }
 
 type ShotRow = [
@@ -192,8 +198,8 @@ export const MATCHES: MockMatch[] = [
   },
 ]
 
-/** Repeatable random numbers, so that the sample heatmaps never change. */
-function createRandom(seed: number) {
+/** Repeatable random numbers, so that the sample data never change. */
+export function createRandom(seed: number) {
   let state = seed
   return () => {
     state = (state * 16807) % 2147483647

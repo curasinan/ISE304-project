@@ -1,6 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { HeatmapData, HeatmapFilter, MatchDetail, MatchSummary, Shot } from './types'
+import type {
+  HeatmapData,
+  HeatmapFilter,
+  MatchDetail,
+  MatchMetrics,
+  MatchSummary,
+  PassNetworkData,
+  PassNetworkFilter,
+  Shot,
+} from './types'
 
 const XG_RETRY_MS = 10_000
 
@@ -37,5 +46,19 @@ export function useHeatmap(matchId: string, filter: HeatmapFilter) {
   return useQuery({
     queryKey: ['match', matchId, 'heatmap', filter],
     queryFn: () => get<HeatmapData>(`/matches/${matchId}/heatmap`, filter),
+  })
+}
+
+export function usePassNetwork(matchId: string, filter: PassNetworkFilter) {
+  return useQuery({
+    queryKey: ['match', matchId, 'pass-network', filter],
+    queryFn: () => get<PassNetworkData>(`/matches/${matchId}/pass-network`, filter),
+  })
+}
+
+export function useMatchMetrics(matchId: string) {
+  return useQuery({
+    queryKey: ['match', matchId, 'metrics'],
+    queryFn: () => get<MatchMetrics>(`/matches/${matchId}/metrics`),
   })
 }

@@ -1,15 +1,22 @@
 import type { MatchDetail, Side } from '../../api/types'
 import { teamName } from './shots'
 
+interface PlayerOptionsProps {
+  match: MatchDetail
+  side?: Side
+  /** A player who cannot be chosen. */
+  disabledId?: string
+}
+
 /** The players of one team or, without `side`, of both teams. */
-export function PlayerOptions({ match, side }: { match: MatchDetail; side?: Side }) {
+export function PlayerOptions({ match, side, disabledId }: PlayerOptionsProps) {
   const sides: Side[] = side ? [side] : ['home', 'away']
   return sides.map((group) => (
     <optgroup key={group} label={teamName(match, group)}>
       {match.players
         .filter((player) => player.side === group)
         .map(({ player_id, name, position }) => (
-          <option key={player_id} value={player_id}>
+          <option key={player_id} value={player_id} disabled={player_id === disabledId}>
             {name} ({position})
           </option>
         ))}

@@ -46,11 +46,14 @@ The client expects these endpoints. The types are in `src/api/types.ts`.
 | `GET /api/matches/{id}` | | match with `periods` and `players` in line-up order |
 | `GET /api/matches/{id}/shots` | | all shots without penalty shoot-outs; `xg` is null until it is computed |
 | `GET /api/matches/{id}/heatmap?side=&player_id=&period=` | | `events` and `counts[row][column]`; `player_id` and `period` are optional |
+| `GET /api/matches/{id}/pass-network?side=&period=&until_substitution=` | | `first_substitution` (minute or null), `nodes` (average position, completed passes) and `links` (passes between two players in both directions, every pair once); `period` and `until_substitution=true` are optional |
+| `GET /api/matches/{id}/metrics` | | `teams.home`, `teams.away` and `players[player_id]` with the metrics of `MetricId`; percentages from 0 to 100, null when not available |
 
-Shots and heatmaps are for coaches and analysts; a player gets 403.
+These views of a match (shots, heatmap, pass network, metrics) are for coaches and analysts; a player gets 403.
 
 Coordinates are metres on a 105 x 68 pitch. Every team attacks towards x = 105 in both periods, and y = 0 is the
-touchline on its left. The heatmap uses the same axes; the client accepts any grid size (the mock API sends 21 x 14).
+touchline on its left. The heatmap and the pass network use the same axes.
+The client accepts any grid size of the heatmap (the mock API sends 21 x 14).
 
 Errors are JSON with `code`, `message` and, when one input is wrong, `field`.
 

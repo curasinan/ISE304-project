@@ -11,15 +11,20 @@ describe('toSharedPitch', () => {
 
 describe('placeLabels', () => {
   it('puts the label of a single marker above it', () => {
-    const [label] = placeLabels([{ x: 50, y: 30, r: 2 }])
+    const [label] = placeLabels([{ x: 50, y: 30, r: 2, labelWidth: 4 }])
     expect(label.x).toBe(50)
     expect(label.y).toBeLessThan(28)
   })
 
+  it('puts it below when that is preferred', () => {
+    const [label] = placeLabels([{ x: 50, y: 30, r: 2, labelWidth: 4 }], 'below')
+    expect(label.y).toBeGreaterThan(32)
+  })
+
   it('moves a label away from a marker above', () => {
     const [, label] = placeLabels([
-      { x: 50, y: 27, r: 2 },
-      { x: 50, y: 31, r: 2 },
+      { x: 50, y: 27, r: 2, labelWidth: 4 },
+      { x: 50, y: 31, r: 2, labelWidth: 4 },
     ])
     expect(label.y).toBeGreaterThan(31)
   })

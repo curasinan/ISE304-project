@@ -9,9 +9,11 @@ import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
+import { ComparePage } from './pages/matches/ComparePage'
 import { HeatmapsPage } from './pages/matches/HeatmapsPage'
 import { MatchesPage } from './pages/matches/MatchesPage'
 import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
+import { PassingPage } from './pages/matches/PassingPage'
 import { ShotsPage } from './pages/matches/ShotsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { CreateTeamPage } from './pages/team/CreateTeamPage'
@@ -42,8 +44,8 @@ export function App() {
               <Route element={<RequireAccess allow={['coach', 'analyst']} />}>
                 <Route path="shots" element={<ShotsPage />} />
                 <Route path="heatmaps" element={<HeatmapsPage />} />
-                <Route path="passing" element={<ComingSoonPage title="Passing" />} />
-                <Route path="compare" element={<ComingSoonPage title="Compare" />} />
+                <Route path="passing" element={<PassingPage />} />
+                <Route path="compare" element={<ComparePage />} />
               </Route>
             </Route>
           </Route>

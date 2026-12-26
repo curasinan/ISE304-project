@@ -3,6 +3,7 @@ import type { CreateTeamRequest, Membership, RegisterRequest, Role, Side } from 
 import { validateEmail, validatePassword } from '../auth/validation'
 import { db, membershipFor, saveDb } from './db'
 import { createHeatmap, MATCHES } from './matches'
+import { createMetrics, createPassNetwork } from './passes'
 
 const TOKEN_PREFIX = 'mock-token-'
 
@@ -172,5 +173,23 @@ export const handlers = [
         period: Number(query.get('period')) || undefined,
       }),
     )
+  }),
+
+  http.get('*/api/matches/:matchId/pass-network', ({ request, params }) => {
+    const { match, error } = findMatch(request, params.matchId, ['coach', 'analyst'])
+    if (error) return error
+    const query = new URL(request.url).searchParams
+    return HttpResponse.json(
+      createPassNetwork(match, {
+        side: query.get('side') as Side,
+        period: Number(query.get('period')) || undefined,
+        until_substitution: query.get('until_substitution') === 'true',
+      }),
+    )
+  }),
+
+  http.get('*/api/matches/:matchId/metrics', ({ request, params }) => {
+    const { match, error } = findMatch(request, params.matchId, ['coach', 'analyst'])
+    return error ?? HttpResponse.json(createMetrics(match))
   }),
 ]

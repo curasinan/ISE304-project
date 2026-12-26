@@ -73,6 +73,7 @@ export interface MatchPlayer {
   name: string
   side: Side
   position: string
+  shirt_number: number | null
 }
 
 export interface MatchDetail extends MatchSummary {
@@ -111,4 +112,42 @@ export interface HeatmapFilter {
   side: Side
   player_id?: string
   period?: number
+}
+
+export interface PassNetworkFilter {
+  side: Side
+  period?: number
+  /** Only the passes before the first substitution of the team. */
+  until_substitution?: boolean
+}
+
+export interface PassNetworkData {
+  /** Minute of the first substitution of the team; null when it made none. */
+  first_substitution: number | null
+  /** Average position of the actions and number of completed passes; same axes as `Shot`. */
+  nodes: { player_id: string; x: number; y: number; passes: number }[]
+  /** Completed passes between two players, in both directions; every pair is listed once. */
+  links: { player_a: string; player_b: string; passes: number }[]
+}
+
+export type MetricId =
+  | 'possession'
+  | 'minutes'
+  | 'passes'
+  | 'passing_accuracy'
+  | 'progressive_passes'
+  | 'shots'
+  | 'shots_on_target'
+  | 'goals'
+  | 'xg'
+  | 'ppda'
+  | 'field_tilt'
+
+/** Percentages are numbers from 0 to 100. Null or missing: not available. */
+export type MetricValues = Partial<Record<MetricId, number | null>>
+
+export interface MatchMetrics {
+  teams: Record<Side, MetricValues>
+  /** By player ID. */
+  players: Record<string, MetricValues>
 }

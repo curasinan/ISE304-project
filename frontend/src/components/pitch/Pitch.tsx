@@ -49,3 +49,15 @@ export function Pitch({ label, underLines, children }: PitchProps) {
     </svg>
   )
 }
+
+/** A short message in the middle of the pitch. */
+export function PitchMessage({ children }: { children: string }) {
+  return (
+    <g>
+      <rect x="28.5" y="29.5" width="48" height="9" rx="1.5" fill="#10291f" />
+      <text x="52.5" y="35" fontSize="2.8" fontWeight="600" textAnchor="middle" fill="#ffffff">
+        {children}
+      </text>
+    </g>
+  )
+}

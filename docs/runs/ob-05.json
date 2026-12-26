@@ -1,14 +1,17 @@
 {
   "title": "docker compose up on one computer",
-  "recorded_at": "2026-12-26T20:03:54+03:00",
-  "commit": "b43a85e-dirty",
+  "recorded_at": "2026-12-26T21:14:30+03:00",
+  "commit": "adbbcdd-dirty",
   "command": "docker compose up --build --detach; uv run python scripts/check_stack.py --record",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
     "Dockerfile": "4e07fa7844a258e6aec6e509f381dcdfbbae89406ef966c701f26c5eca9bc5ba",
     "config/logging.json": "9f95f8453ec2341ee2c79e140290f51c7bc41b506f58db3c856da00b6637e24c",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
-    "docker-compose.yml": "06ebd962c28d2ca741e9ac267d4060230106b05e3c12655296ee3e3b738450a8",
+    "docker-compose.yml": "6dd4602230e53d446d659bc45f80d5ee3f1ed9d13404cf4978adfd864deab110",
+    "ops/frontend/Dockerfile": "6fd5bf8ea14c223508d3b90d972d514bd06cc1fa7f74ccb6bdd8ed3615ca7002",
+    "ops/frontend/Dockerfile.dockerignore": "aa1c5fd86ae46a9265a9fe6ec159cc59a174d63c91acdc7ecd13f962bb4d0fdb",
+    "ops/frontend/nginx.conf": "c5e8137ec2901fba3090d53664f03f7afe57677752d9da9edc32cb1ff5544b39",
     "ops/grafana/dashboards/ai-layer.json": "0ed7db4ccce470385c9be1c6b777dc8fde9872df27562561017c913049a790bb",
     "ops/grafana/provisioning/dashboards/tacticlens.yml": "72191a95d642fb45570e306f53b7c585f2117f18c68facb07165cab6545d53b4",
     "ops/grafana/provisioning/datasources/prometheus.yml": "70617b48d4b86a0de14ad66fec40f3cf078fcef59207fea70b0ecceae3aed8e2",
@@ -23,7 +26,7 @@
   "scenarios": {
     "OB-05": {
       "status": "PASS",
-      "actual": "13 of 13 checks of the running containers passed"
+      "actual": "20 of 20 checks of the running containers passed"
     }
   }
 }

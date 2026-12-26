@@ -1,13 +1,13 @@
 {
   "title": "Three questions to the real local model while Claude cannot be reached",
-  "recorded_at": "2026-12-26T14:51:09+03:00",
-  "commit": "8dd19b7",
-  "command": "three times the same POST /assistant/ask to the image of docker-compose.yml, with a dummy key and with the address of Claude set to a closed port; Ollama is the container of docker-compose.yml, on the processor with 4 threads (a script outside the repository)",
+  "recorded_at": "2026-12-26T21:15:41+03:00",
+  "commit": "adbbcdd-dirty",
+  "command": "three times the same POST /assistant/ask, through the image of the web client to the image of the AI service of docker-compose.yml, with a dummy key and with the address of Claude set to a closed port; Ollama is the container of docker-compose.yml, on the processor with 4 threads (a script outside the repository)",
   "inputs": {
     "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
     "config/prompts/assistant_system.md": "ac2e87694d7b6e47c5b1f8736000adc80bef35777f3e560df74db9be04a202d0",
-    "docker-compose.yml": "06ebd962c28d2ca741e9ac267d4060230106b05e3c12655296ee3e3b738450a8",
+    "docker-compose.yml": "6dd4602230e53d446d659bc45f80d5ee3f1ed9d13404cf4978adfd864deab110",
     "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
     "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
     "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
@@ -17,8 +17,8 @@
     "src/tacticlens_ai/gateway/gateway.py": "c7c71821e2be38df4591cc0bfe2431ef3aaf3da2623087707f6129005347e31b",
     "src/tacticlens_ai/gateway/llm.py": "58454417418a0b06e838e8d3cbb6fa265c32e145a71b74f14e6538a0fe30d9ef",
     "src/tacticlens_ai/tools/base.py": "c0b53412196f6b73ea3212f531b0ad9192f5900daf530f1377d441a3cd638b16",
-    "src/tacticlens_ai/tools/fake.py": "3d07031f5b3bb31d9fe1727914fb56f02532bbddf9e27539f3698d1cd477fcc6",
-    "src/tacticlens_ai/tools/fixtures/matches.json": "e2c69c47b42857e82af110114d855a394c32e5af73e6e0ad9a7e3b3eb9bf5d45",
+    "src/tacticlens_ai/tools/fake.py": "a0770d902eb3c7f5d3f3ef9e02d9cebc5fc86ea355a3877fa6dcd9cd62dfecb8",
+    "src/tacticlens_ai/tools/fixtures/matches.json": "605015dbbf7b6bb2097b1b21fd9b1cd9eef1d6ed1b531a25e1e1270e3208c877",
     "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7",
     "src/tacticlens_ai/tools/schemas.py": "a947a8a910a22f6b0babbcdeef1b1dcb015566a0bb39e10a7d873d1a6981ab5e",
     "src/tacticlens_ai/usage/sqlite.py": "11fe726a942441c4ef6aa52b4f6855afe2e262ec0db4b00d92e724166c330ad3"
@@ -26,7 +26,7 @@
   "scenarios": {
     "E2E-02": {
       "status": "PASS",
-      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 42 numbers of the answers are in the match data, value and team right. It took 142, 46 and 16 s on a computer that was busy with other work"
+      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 31 numbers of the answers are in the match data, value and team right. In the third answer the words about the pressing are wrong: it calls the lower PPDA less pressing. It took 45, 18 and 20 s on a computer that was busy with other work (load 49 to 62 on 20 cores). In an earlier try on the same evening, under a load of 84, one of four questions ended with HTTP 503 all_models_failed after 242 s, because the second call of the local model passed its limit of 120 s"
     }
   }
 }

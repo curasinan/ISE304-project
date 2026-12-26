@@ -1,11 +1,12 @@
-# Running and deploying the AI layer
+# Running and deploying TacticLens
 
 The first part is about one computer: everything starts with one command. The second part
 lists the steps for a server in a cloud. **Nothing has been deployed to a cloud**, and no
 workflow of this repository deploys anything.
 
-This is the AI layer only. The backend, the frontend and the database of TacticLens are not
-in this repository ([contracts.md](contracts.md), section 8).
+The backend is not in the repository yet. Until it is, the web client shows sample data, and
+PostgreSQL and Redis run without a user ([contracts.md](contracts.md), section 8, says what
+the backend has to bring).
 
 ## On one computer
 
@@ -21,22 +22,42 @@ docker compose up --build --detach
 ```
 
 The first line is optional: without `.env` everything starts, but no token is accepted, so
-nobody can ask a question. The first start downloads the images (about 3 to 4 GB, most of it
-Ollama) and the local model (about 4.9 GB). The service does not wait for the model; until it
+nobody can ask a question. The first start downloads the images (about 4 GB, most of it
+Ollama), the packages of the web client and the local model (about 4.9 GB). The service does not wait for the model; until it
 is there, only the fallback to the local model fails. A later `docker compose up` without
 `--build` needs no internet.
 
 | Container | Address | What it is |
 |---|---|---|
-| `ai` | <http://localhost:8100/docs> | The service: `POST /assistant/ask`, `GET /health`, `GET /metrics` |
+| `frontend` | <http://localhost:8180> | The web client, and behind `/api` the services. The sample accounts are in `frontend/src/mocks/db.ts` |
+| `db` | `localhost:15432` | PostgreSQL; database, user: `tacticlens`, password: `tacticlens-local` |
+| `redis` | `localhost:16379` | The queue of the background jobs |
+| `ai` | <http://localhost:8100/docs> | The AI service: `POST /assistant/ask`, `GET /health`, `GET /metrics` |
 | `grafana` | <http://localhost:3100> | The dashboard "TacticLens AI layer"; no login, nothing can be changed |
 | `prometheus` | <http://localhost:9190/alerts> | The numbers of the last 30 days, and the alerts |
 | `ollama` | not published | The local model, `llama3.1:8b` |
 | `ollama-pull` | – | Downloads the model once and ends |
 
 All ports are open on this computer only (`127.0.0.1`). When one of them is taken, set
-`TACTICLENS_AI_PORT`, `TACTICLENS_GRAFANA_PORT` or `TACTICLENS_PROMETHEUS_PORT` in the shell
-or in `.env`.
+`TACTICLENS_WEB_PORT`, `TACTICLENS_DB_PORT`, `TACTICLENS_REDIS_PORT`, `TACTICLENS_AI_PORT`,
+`TACTICLENS_GRAFANA_PORT` or `TACTICLENS_PROMETHEUS_PORT` in the shell or in `.env`.
+
+The sample data of the web client are built into its image. `TACTICLENS_SAMPLE_API=false` in
+the shell or in `.env`, and a new `docker compose up --build`, make an image that asks the
+backend instead; without a backend, every login then ends with "This service is not available
+at the moment."
+
+The page "AI analyst" of the web client (pull request 8) gives prepared answers. To let it ask
+the AI service while everything else stays sample data, put these two lines into `.env` and
+start again with `docker compose up --build`:
+
+```text
+TACTICLENS_SAMPLE_ANSWERS=false
+DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}
+```
+
+Then log in as Murat Kaya, the sample coach. With a key for Claude, every question costs about
+two cents. Anybody can guess this token: never use it on a server.
 
 What to put into `.env` (every name is explained in `.env.example`):
 
@@ -56,14 +77,15 @@ After the first start it says FAILED for `ollama-pull` until the model has been 
 (Do not add `--wait` to `docker compose up`: it takes a container that has done its work and
 ended, as `ollama-pull` does, for an error.)
 
-Stop it. The usage records, the model and the numbers of Prometheus stay in volumes:
+Stop it. The database, the queue, the usage records, the model and the numbers of Prometheus
+stay in volumes:
 
 ```bash
 docker compose down
 ```
 
-`docker compose down --volumes` deletes them as well, the usage records of the month
-included: the quotas then start at zero.
+`docker compose down --volumes` deletes them as well, the whole database and the usage
+records of the month included: the quotas then start at zero.
 
 **The speed of the local model.** Without a GPU, the local model runs on the processor, and
 one call may take 120 seconds at most (`config/models.toml`). It uses 4 threads. More are
@@ -132,7 +154,7 @@ and never its text.
 
 ## In a cloud: the steps
 
-A single virtual machine is enough. The service keeps its usage records in a SQLite file and
+A single virtual machine is enough. The AI service keeps its usage records in a SQLite file and
 its counters in memory, so **one process and one machine** is the limit until the team's
 PostgreSQL holds the usage records ([contracts.md](contracts.md), section 2).
 
@@ -142,7 +164,8 @@ These points are open. The system must not be reachable from the internet before
 two are settled:
 
 1. **Login.** `DEV_AUTH_TOKENS` is a stand-in for development. A public service needs the
-   check of the backend's JWT ([contracts.md](contracts.md), section 1).
+   check of the backend's JWT ([contracts.md](contracts.md), section 1), and the web client
+   has to be built with `TACTICLENS_SAMPLE_API=false`.
 2. **Match data.** The default provider returns fixed sample data. Set
    `TACTICLENS_METRICS_PROVIDER` to the real one (section 3 there).
 3. **Budget.** Create an API key for this deployment alone and give it a monthly spend limit
@@ -161,21 +184,30 @@ two are settled:
    provider.
 3. Copy the repository to the machine at a commit whose workflows have passed.
 4. Create `.env` on the machine and make it readable for its owner only
-   (`chmod 600 .env`). Set `LANGFUSE_TRACING_ENVIRONMENT=production`. Never copy the `.env` of
-   a developer.
+   (`chmod 600 .env`). Set `LANGFUSE_TRACING_ENVIRONMENT=production`,
+   `TACTICLENS_SAMPLE_API=false` and a `TACTICLENS_DB_PASSWORD` of its own, long and of letters
+   and digits only, because it is a part of `DATABASE_URL`. PostgreSQL reads it only when it
+   makes a new database: set it before the first start. Never copy the `.env` of a developer.
 5. Start with `docker compose up --build --detach` and run `python3 scripts/check_stack.py`,
    which waits up to 90 seconds for the containers.
 6. Put a reverse proxy with TLS in front (Caddy, nginx, or the load balancer of the
-   provider). Pass on **only `/assistant/`** to `127.0.0.1:8100`:
-   - `/metrics` tells everybody the cost and the traffic, so it must stay inside;
-   - `/health` can be passed on when the load balancer needs it; it holds no secret;
+   provider). Pass everything on to `127.0.0.1:8180`, the container `frontend`, and
+   **nothing to any other port**:
+   - `/metrics` of the AI service tells everybody the cost and the traffic; `frontend` does
+     not pass it on;
+   - let the proxy take uploads of at least 60 MB;
    - Grafana and Prometheus have no login. Look at them through an SSH tunnel:
      `ssh -L 3100:127.0.0.1:3100 -L 9190:127.0.0.1:9190 <machine>`;
    - set the time limit of the proxy to 15 minutes. One question makes several model calls, and
      with Claude away and a slow local model it can take almost 14 minutes
      ([contracts.md](contracts.md), section 5). A shorter limit cuts off answers that the
      service is still going to give.
-7. Back up the usage records every day. The copy is made while the service runs:
+7. Back up the database and the usage records every day. The copies are made while everything
+   runs:
+
+   ```bash
+   docker compose exec -T db pg_dump -U tacticlens -Fc tacticlens > tacticlens-backup.dump
+   ```
 
    ```bash
    docker compose exec ai python -c "import sqlite3; s = sqlite3.connect('/app/data/usage.sqlite3'); t = sqlite3.connect('/app/data/backup.sqlite3'); s.backup(t)"
@@ -199,6 +231,8 @@ two are settled:
 
 | What you see | Where to look |
 |---|---|
+| `Permission denied` or `not readable` in the logs of `frontend`, `ai`, `prometheus` or `grafana` | The repository was cloned with very strict file permissions (umask 077). `chmod -R a+rX config frontend ops`, then `docker compose up --build` |
+| The web client says "This service is not available at the moment." | The container of that service is not running, or it did not answer in time: `docker compose ps`, then the logs of `frontend` and of the service |
 | `GET /health` says 503, alert `UsageStoreDown` | The usage database cannot be read or written: is the disk full, or the volume read-only? No question is answered in this state. It gets better by itself when there is room again |
 | Alert `ProviderAccountRejected` | The key of Claude is missing or wrong, or the local model was not downloaded (`docker compose logs ollama-pull`) |
 | Every question ends with `provider_rejected`, and the panel "Failed calls to a model" shows `bad_request` | The credit or the spend limit of the key is probably used up. Anthropic reports that like a malformed request, so the local model does not take over ([contracts.md](contracts.md), section 4). Look at the Claude Console |
@@ -207,5 +241,5 @@ two are settled:
 | No traces | `GET /health` says whether tracing is on; the log says when a key is missing or Langfuse does not answer |
 
 FR-47 asks for a pipeline that deploys every merge to `main`. It does not exist here, on the
-decision of the owner of this repository; who deploys the whole system, and where, is open
+decision of the owner of this repository; when and where the system is deployed is open
 ([contracts.md](contracts.md), section 8).

@@ -74,10 +74,10 @@ scenario falls back to *not run* and the run has to be repeated.
 ### 2.2 Test subjects
 
 - **Tested here:** the packages of `src/tacticlens_ai/` (gateway, usage, tools, assistant, api,
-  auth, observability), the evaluation in `evals/`, the scripts in `scripts/`, the containers of
-  this layer and its workflows.
-- **Not tested here:** the backend, the metrics engine, the frontend and the database of the
-  team. The layer runs with stand-ins for them (section 2.4.2).
+  auth, observability), the evaluation in `evals/`, the scripts in `scripts/`, the workflows of this
+  layer, and the containers of the whole system: that they start and reach each other.
+- **Not tested here:** what the backend, the metrics engine, the frontend and the database of the
+  team do. The layer runs with stand-ins for them (section 2.4.2).
 
 ### 2.3 Black box testing
 
@@ -140,12 +140,13 @@ number in brackets is the number of test functions.
 | BB-43 | EV-06 | Threshold gate | UC-16 A1 | FR-39 | `evals/test_evals_gate.py` (1); `evals/test_evals_run.py` (2) |
 | BB-44 | EV-10 | Run that cannot finish | UC-16 E1, a run that is reported as failed | FR-39 | `evals/test_evals_gate.py` (3); `evals/test_evals_host.py` (2); `evals/test_evals_run.py` (4) |
 | BB-45 | OB-06 | Continuous integration | UC-17 main, steps 2 and 3 | FR-43 (in part), NFR-15 (in part) | Recorded run |
-| BB-46 | OB-05 | docker compose up with the AI layer's compose file | UC-18 A1, the containers of this layer only | FR-46 (in part), NFR-16 (in part) | Recorded run |
+| BB-46 | OB-05 | docker compose up | UC-18 A1, without the backend | FR-46 (in part), NFR-16 (in part) | Recorded run |
 
 AS-03, AS-05, AS-06 and AS-09 are tested at the outer interface of the assistant
 (`AssistantService.ask`), whose answer the endpoint passes on unchanged; AS-11, AS-16 and AS-18 there
 and at the endpoint. Some tests of AS-03 and AS-05 call the number check or the run of a tool directly.
-OB-05 and OB-06 show only the part of FR-46 and FR-43 that belongs to this layer.
+OB-05 shows FR-46 without the backend, which is not in the repository yet. OB-06 shows only the part
+of FR-43 that belongs to this layer.
 
 **Flows of these use cases that no scenario of this layer covers:**
 
@@ -211,9 +212,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 773 test functions; with their parameters pytest counts more test cases (the
-number is in [test-results.md](test-results.md)). 617 functions belong to a scenario through
-their name, 156 do not. An ID stands for a scenario and not for a single function. The command
+The suite has 789 test functions; with their parameters pytest counts more test cases (the
+number is in [test-results.md](test-results.md)). 619 functions belong to a scenario through
+their name, 170 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -232,7 +233,7 @@ their name, 156 do not. An ID stands for a scenario and not for a single functio
 | UNIT-10 | GW-14 | LiteLLM adapter, checked without a network connection | `gateway/client.py` | The HTTP call of LiteLLM, by LiteLLM's own mock | `gateway/test_gateway_litellm_client.py` (30) |
 | UNIT-11 | GW-15 | Usage store (SQLite) | `usage/sqlite.py` | Nothing: a real SQLite database, in memory or in a temporary folder | `usage/test_usage_sqlite.py` (28) |
 | UNIT-12 | AS-01 | Tool call that the schema does not allow | `tools/registry.py`, `tools/schemas.py` | Metrics engine | `tools/test_tools_registry.py` (4); `tools/test_tools_schemas.py` (1) |
-| UNIT-13 | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; nothing for the sample data | `tools/test_tools_fake_provider.py` (16); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
+| UNIT-13 | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; nothing for the sample data | `tools/test_tools_fake_provider.py` (18); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
 | UNIT-14 | AS-04 | Number without a source | `assistant/grounding.py`, `assistant/service.py` | Model provider, metrics engine | `api/test_api_assistant.py` (1); `assistant/test_assistant_flow.py` (7); `assistant/test_assistant_grounding.py` (10) |
 | UNIT-15 | AS-12 | Streaming-ready answer | `assistant/service.py` | Model provider, metrics engine | `assistant/test_assistant_flow.py` (8) |
 | UNIT-16 | AS-15 | No usable answer within the limits | `assistant/service.py`, `assistant/config.py` | Model provider, metrics engine | `assistant/test_assistant_config.py` (7); `assistant/test_assistant_flow.py` (10); `test_main.py` (1) |
@@ -281,7 +282,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
 | `observability/test_tracing.py` | 10 | `observability/tracing.py` |
 | `test_check_stack.py` | 10 | `scripts/check_stack.py` |
-| `test_containers.py` | 12 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_containers.py` | 26 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
@@ -388,7 +389,8 @@ passed; with them [test-results.md](test-results.md) has 78 scenarios, 69 passed
 
 **Not run:** E2E-01, EV-01, EV-02, EV-03, EV-04, EV-05, EV-08, EV-09, OB-06.
 No test is blocked. OB-06, the run on GitHub, passed on 2026-12-25; since then the measurement of the
-coverage changed its workflow, so it waits for a record of a run with the new one. The other eight
+coverage and the containers of the whole system changed its workflow, so it waits for a record of a run
+with the new one. The other eight
 need the primary model. They were run on 2026-12-24 and passed. On 2026-12-26 the system
 prompt and the assistant's service changed, and for the evaluation also its checks, so these results
 no longer count. Seven of them are renewed from the files that a nightly
@@ -401,10 +403,10 @@ together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on
 
 | Code | Lines | Branches | Both together |
 |---|---|---|---|
-| The service, `src/tacticlens_ai/` | 99.5 % (2150 of 2160) | 97.6 % (439 of 450) | 99.2 % |
+| The service, `src/tacticlens_ai/` | 99.5 % (2151 of 2161) | 97.6 % (441 of 452) | 99.2 % |
 | The evaluation, `evals/` | 97.8 % (1095 of 1120) | 94.7 % (320 of 338) | 97.1 % |
-| The scripts, `scripts/` | 97.0 % (525 of 541) | 95.9 % (186 of 194) | 96.7 % |
-| **All code of the AI layer** | **98.7 % (3770 of 3821)** | **96.2 % (945 of 982)** | **98.2 %** |
+| The scripts, `scripts/` | 97.1 % (543 of 559) | 95.9 % (186 of 194) | 96.8 % |
+| **All code of the AI layer** | **98.7 % (3789 of 3840)** | **96.2 % (947 of 984)** | **98.2 %** |
 
 Code that runs only in another process counts as not covered, although a test starts it. The number
 says which code the tests run, not that its results are right; the scenarios show that. The answers of
@@ -433,8 +435,10 @@ the table in 4.1. The two scenarios that need the real model have values only fr
 
 **Interpretation and next steps:** the values were far inside the limits, with 30 answers for each
 set. They have to be measured again with the present prompt. The local model is much slower: in
-E2E-02 the same question took 16, 46 and 142 seconds on the processor of a busy computer, so the
-10 seconds of NFR-05 were not met there.
+E2E-02 the same question took 18, 20 and 45 seconds on the processor of a busy computer, and in an
+earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10 seconds of NFR-05 were not met
+there. All numbers of the three answers were right, but one answer explained a number wrongly; the
+number check does not see that.
 
 ## 5. Decisions
 

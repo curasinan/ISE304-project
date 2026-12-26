@@ -65,6 +65,14 @@ def test_as07_the_shipped_prompt_has_a_rule_against_a_judgement_without_a_compar
     assert "lower PPDA pressed more" in rules
 
 
+def test_as07_the_shipped_prompt_forbids_to_deny_a_number_of_the_question() -> None:
+    # "It was 9.8, not 3.1" is right, but the number check cannot show it.
+    prompt = load_assistant_config(ROOT / "config/assistant.toml").system_prompt
+    (rule,) = [line for line in prompt.splitlines() if "a number from the question" in line]
+
+    assert "not even to say that it is wrong" in rule
+
+
 def sample_matches() -> list[dict]:
     text = files("tacticlens_ai.tools").joinpath("fixtures/matches.json").read_text("utf-8")
     return json.loads(text)["matches"]

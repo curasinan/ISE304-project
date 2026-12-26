@@ -104,9 +104,10 @@ def _correction(numbers: tuple[str, ...]) -> str:
         "Your answer was not shown to the user, because these numbers are not values in "
         f"the tool results: {named}. Write the answer "
         "again. Leave out every statement that needs one of these numbers, or say that "
-        "the data for it are missing. Do not write such a number in another form either: "
-        "not in words, not rounded, not as a symbol. The numbers you do write have to be "
-        "values of the tool results, in digits, exactly as they are there."
+        "the data for it are missing. Do not write such a number at all, not even to say "
+        "that it is wrong or not in the data, and not in another form: not in words, not "
+        "rounded, not as a symbol. The numbers you do write have to be values of the tool "
+        "results, in digits, exactly as they are there."
     )
 
 

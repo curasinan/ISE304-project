@@ -6,16 +6,17 @@ import { createHeatmap, MATCHES } from './matches'
 
 const TOKEN_PREFIX = 'mock-token-'
 
-function fail(status: number, code: string, message: string, field?: string) {
+export function fail(status: number, code: string, message: string, field?: string) {
   return HttpResponse.json({ code, message, field }, { status })
 }
 
-const unauthorized = () => fail(401, 'invalid_token', 'Sign in to continue.')
+export const unauthorized = () => fail(401, 'invalid_token', 'Sign in to continue.')
 
 export function currentUser(request: Request) {
   const token = request.headers.get('Authorization')?.replace('Bearer ', '') ?? ''
   if (!token.startsWith(TOKEN_PREFIX)) return undefined
-  return db.users.find((user) => user.user_id === token.slice(TOKEN_PREFIX.length))
+  // A deactivated user has no session any more (UC-15 step 4).
+  return db.users.find((user) => user.user_id === token.slice(TOKEN_PREFIX.length) && !user.is_deactivated)
 }
 
 function findByEmail(email: string) {
@@ -41,6 +42,9 @@ export const handlers = [
     const user = findByEmail(form.get('username') ?? '')
     if (!user || user.password !== form.get('password')) {
       return fail(401, 'invalid_credentials', 'The e-mail address or the password is not correct. Please try again.')
+    }
+    if (user.is_deactivated) {
+      return fail(403, 'account_deactivated', 'This account is deactivated. Ask the administrator of the platform.')
     }
     return HttpResponse.json({ access_token: TOKEN_PREFIX + user.user_id, token_type: 'bearer' })
   }),
@@ -69,7 +73,7 @@ export const handlers = [
   http.get('*/api/auth/me', ({ request }) => {
     const user = currentUser(request)
     if (!user) return unauthorized()
-    const { password: _password, ...body } = user
+    const { password: _password, is_deactivated: _deactivated, ...body } = user
     return HttpResponse.json(body)
   }),
 

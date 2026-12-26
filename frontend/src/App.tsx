@@ -1,8 +1,12 @@
 import type { ReactNode } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { RequireAccess, RequireAuth, StartPageRedirect } from './auth/guards'
 import { AppLayout } from './components/layout/AppLayout'
 import { NAV_ITEMS } from './components/layout/navigation'
+import { AdminLayout } from './pages/admin/AdminLayout'
+import { MonitoringPage } from './pages/admin/MonitoringPage'
+import { TeamsPage } from './pages/admin/TeamsPage'
+import { UsersPage } from './pages/admin/UsersPage'
 import { AnalystPage } from './pages/analyst/AnalystPage'
 import { AuthLayout } from './pages/auth/AuthLayout'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
@@ -38,11 +42,19 @@ export function App() {
         <Route index element={<StartPageRedirect />} />
         <Route element={<AppLayout />}>
           <Route path="/teams/new" element={<CreateTeamPage />} />
-          {NAV_ITEMS.map(({ path, label, allow }) => (
+          {NAV_ITEMS.filter(({ path }) => path !== '/admin').map(({ path, label, allow }) => (
             <Route key={path} element={<RequireAccess allow={allow} />}>
               <Route path={path} element={PAGES[path] ?? <ComingSoonPage title={label} />} />
             </Route>
           ))}
+          <Route element={<RequireAccess allow={['admin']} />}>
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route index element={<Navigate to="teams" replace />} />
+              <Route path="users" element={<UsersPage />} />
+              <Route path="teams" element={<TeamsPage />} />
+              <Route path="monitoring" element={<MonitoringPage />} />
+            </Route>
+          </Route>
           <Route element={<RequireAccess allow={['coach', 'analyst', 'player']} />}>
             <Route path="/matches/:matchId" element={<MatchLayout />}>
               <Route index element={<MatchStart />} />

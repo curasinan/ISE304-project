@@ -208,14 +208,18 @@ set once more on the same day:
 These are three answers to one question: they show that the correction can work, not how often
 it does. The agent read the answers; no human has read them yet.
 
+Later that day the workflow ran again, for pull request 3, which holds the corrections
+([run 51943129203](https://github.com/curasinan/ISE304-project/actions/runs/51943129203)): both
+sets passed. Its 60 answers are in the artifact of the run and have not been read.
+
 ## In GitHub Actions
 
 `.github/workflows/ai-eval-pr.yml` evaluates every pull request with the cheap model,
 `ai-eval-nightly.yml` every night the primary model. Both need the repository secret
-`ANTHROPIC_API_KEY`. The first one has run once and failed (previous section); the nightly one
-has **not run yet**, because GitHub starts it only from the default branch of the repository. A pull request from a fork gets no secrets, so
-its job fails and says so; a maintainer then runs the evaluation from a branch of the
-repository. Before the paid runs, a pull request is also evaluated with deliberately wrong
+`ANTHROPIC_API_KEY`. The first one failed on its first run and passed on its second (previous
+section); the nightly one has **not run yet**, because GitHub starts it only from the default
+branch of the repository. A pull request from a fork gets no secrets, so its job fails and says
+so; a maintainer then runs the evaluation from a branch of the repository. Before the paid runs, a pull request is also evaluated with deliberately wrong
 answers, free of charge; that step passes only when the evaluation ends with 3 (FR-39). To
 keep a pull request without a result from being merged, the check has to be a required one
 in the settings of the repository.

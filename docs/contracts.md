@@ -912,7 +912,10 @@ below hold in any case:
   frontend have no commit in common with `main`, so GitHub opens no pull request
   between them. They have to be joined once
   (`git merge --allow-unrelated-histories`); a trial in a copy had no conflict,
-  and no file has the same path on both sides. From then on a pull request to
+  and no file has the same path on both sides. One test of this layer refused
+  Mehmet's `ci.yml` in that copy, because it checked every workflow file; the
+  branch `fix/workflow-test-scope` limits it to the `ai-` files and has to be part
+  of the join. From then on a pull request to
   `main` also starts `ai-ci.yml` and `ai-eval-pr.yml`, and the second one fails as
   long as the secret below is missing. GitHub starts the nightly evaluation only
   when `main` is the default branch, which it is not.

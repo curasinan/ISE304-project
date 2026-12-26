@@ -168,7 +168,7 @@ test.describe('UC-03 Create a team and invite members (FR-05)', () => {
     expect(me.memberships[0].role).toBe('coach')
   })
 
-  test('BB-23 FR-04: creating a team without a token is rejected with 401', async ({ request }) => {
+  test('BB-23 FR-02: creating a team without a token is rejected with 401', async ({ request }) => {
     const response = await request.post(`${API}/api/teams`, { data: { name: 'QA Team', season_label: '2026/27' } })
     expect(response.status()).toBe(401)
   })
@@ -178,7 +178,7 @@ test.describe('UC-03 Create a team and invite members (FR-05)', () => {
     await expectClientError(response)
   })
 
-  test('BB-25 FR-04: accepting an invitation without a token is rejected with 401', async ({ request }) => {
+  test('BB-25 FR-02: accepting an invitation without a token is rejected with 401', async ({ request }) => {
     const response = await request.post(`${API}/api/invitations/unknown-invitation-token/accept`)
     expect(response.status()).toBe(401)
   })

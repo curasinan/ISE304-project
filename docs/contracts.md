@@ -907,8 +907,9 @@ below hold in any case:
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
   image build and a start of the containers), `ai-eval-pr.yml` and
   `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub
-  (`docs/runs/ob-06.json`); the two evaluations have not run there yet. They do
-  not change or replace any workflow Mehmet owns.
+  (`docs/runs/ob-06.json`). `ai-eval-pr.yml` ran once and failed, because of mistakes
+  of this layer that are corrected since (`evals/README.md`); the nightly one has not
+  run yet. They do not change or replace any workflow Mehmet owns.
 - State of the team repository on 2026-12-25: the `feature/` branches with the
   frontend have no commit in common with `main`, so GitHub opens no pull request
   between them. They have to be joined once

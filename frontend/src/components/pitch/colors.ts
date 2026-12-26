@@ -9,3 +9,6 @@ export const LINES = '#e8f1ec'
 export const MARKER_COLORS: Record<Side, string> = { home: '#86f0b4', away: '#ffb27a' }
 
 export const HEAT_COLORS = ['#f7e463', '#f79a2b', '#e3262b']
+
+/** Fill of the player nodes; white text on it is readable. */
+export const NODE_COLORS: Record<Side, string> = { home: '#1a7544', away: '#b04a1b' }

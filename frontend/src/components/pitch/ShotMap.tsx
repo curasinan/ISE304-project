@@ -2,7 +2,7 @@ import { scaleSqrt } from 'd3-scale'
 import type { Shot } from '../../api/types'
 import { GRASS, MARKER_COLORS } from './colors'
 import { placeLabels, toSharedPitch } from './geometry'
-import { Pitch } from './Pitch'
+import { Pitch, PitchMessage } from './Pitch'
 
 /** The area of a marker grows with its xG. */
 const radius = scaleSqrt().domain([0, 1]).range([0.9, 3.6])
@@ -21,6 +21,7 @@ export function ShotMap({ shots, selectedId, onSelect, describe }: ShotMapProps)
   const markers = ordered.map((shot) => ({
     ...toSharedPitch(shot.side, shot),
     r: shot.xg === null ? RADIUS_WITHOUT_XG : radius(shot.xg),
+    labelWidth: 4.6,
   }))
   const labels = placeLabels(markers)
   const selected = markers[ordered.findIndex((shot) => shot.event_id === selectedId)]
@@ -85,14 +86,7 @@ export function ShotMap({ shots, selectedId, onSelect, describe }: ShotMapProps)
               ),
           )}
         </g>
-        {shots.length === 0 && (
-          <g>
-            <rect x="32.5" y="29.5" width="40" height="9" rx="1.5" fill="#10291f" />
-            <text x="52.5" y="35" fontSize="2.8" fontWeight="600" textAnchor="middle" fill="#ffffff">
-              No shots for this filter
-            </text>
-          </g>
-        )}
+        {shots.length === 0 && <PitchMessage>No shots for this filter</PitchMessage>}
       </g>
     </Pitch>
   )

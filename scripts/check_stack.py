@@ -1,0 +1,209 @@
+"""Check a running ``docker compose up`` from outside, without a model call.
+
+    docker compose up --build --detach
+    uv run python scripts/check_stack.py
+
+It looks at the containers, asks the service, Prometheus and Grafana on the ports that
+Docker has published, and prints one line for each check. It gives the containers some
+time to start; the download of the local model takes longer. ``--without-ollama`` is
+for a machine that has not started Ollama (the build on GitHub); ``--record`` keeps the
+result as evidence for scenario OB-05 in docs/runs/.
+
+Exit codes: 0 all checks passed, 1 a check failed, 2 the command cannot be run like this.
+"""
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+RECORDS = ROOT / "docs" / "runs"
+PATIENCE_SECONDS = 90  # to start, and until Prometheus has read the service once
+PORTS = {"ai": 8000, "prometheus": 9090, "grafana": 3000}  # inside the containers
+INPUTS = (
+    ".dockerignore",
+    "Dockerfile",
+    "config/logging.json",
+    "config/models.toml",
+    "docker-compose.yml",
+    "ops/grafana/dashboards/ai-layer.json",
+    "ops/grafana/provisioning/dashboards/tacticlens.yml",
+    "ops/grafana/provisioning/datasources/prometheus.yml",
+    "ops/prometheus/alerts.yml",
+    "ops/prometheus/prometheus.yml",
+    "src/tacticlens_ai/api/ops.py",
+    "src/tacticlens_ai/main.py",
+    "src/tacticlens_ai/observability/metrics.py",
+    "src/tacticlens_ai/settings.py",
+    "uv.lock",
+)
+Check = tuple[str, Callable[[], bool]]
+
+
+def containers() -> list[dict[str, Any]]:
+    done = subprocess.run(
+        ["docker", "compose", "ps", "--all", "--format", "json"],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [json.loads(line) for line in done.stdout.splitlines()]
+
+
+def _published_port(service: str) -> int | None:
+    """Where Docker has published it: the port can be changed in the shell and in .env."""
+    for container in containers():
+        if container["Service"] == service:
+            for port in container["Publishers"] or []:
+                if port["TargetPort"] == PORTS[service] and port["PublishedPort"]:
+                    return port["PublishedPort"]
+    return None
+
+
+def ask(service: str, path: str, *, body: dict[str, Any] | None = None) -> tuple[int, str]:
+    """The status and the text of an answer; status 0 when there is none."""
+    port = _published_port(service)
+    if port is None:
+        return 0, f"{service} is not running"
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:  # noqa: S310
+            return answer.status, answer.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8", "replace")
+    except OSError as error:
+        return 0, str(error)
+
+
+def _data(service: str, path: str) -> dict[str, Any]:
+    status, text = ask(service, path)
+    return json.loads(text).get("data", {}) if status == 200 else {}
+
+
+def _container_works(name: str) -> bool:
+    for container in containers():
+        if container["Service"] == name:
+            return container["State"] == "running" and container["Health"] == "healthy"
+    return False
+
+
+def _model_downloaded() -> bool:
+    return any(
+        c["Service"] == "ollama-pull" and c["State"] == "exited" and c["ExitCode"] == 0
+        for c in containers()
+    )
+
+
+def _service_is_read() -> bool:
+    targets = _data("prometheus", "/api/v1/targets").get("activeTargets", [])
+    return [t["health"] for t in targets if t["labels"]["job"] == "tacticlens-ai"] == ["up"]
+
+
+def _alerts_work() -> bool:
+    groups = _data("prometheus", "/api/v1/rules").get("groups", [])
+    states = [rule["health"] for group in groups for rule in group["rules"]]
+    return bool(states) and set(states) == {"ok"}
+
+
+def checks(*, ollama: bool) -> Iterator[Check]:
+    names = ["ai", "ollama", "prometheus", "grafana"] if ollama else ["ai", "prometheus", "grafana"]
+    for name in names:
+        yield f"container {name} is healthy", lambda name=name: _container_works(name)
+    if ollama:
+        yield "container ollama-pull has downloaded the local model", _model_downloaded
+    question = {"team_id": "t-01", "match_id": "m-001", "question": "?"}
+    dashboard = "/api/dashboards/uid/tacticlens-ai"
+    source = "/api/datasources/uid/tacticlens-prometheus/health"
+    yield "GET /health says that the service can work", lambda: ask("ai", "/health")[0] == 200
+    yield (
+        "a question without a token is refused",
+        lambda: ask("ai", "/assistant/ask", body=question)[0] == 401,
+    )
+    yield (
+        "GET /metrics has the numbers of the service",
+        lambda: "tacticlens_usage_store_up 1.0" in ask("ai", "/metrics")[1],
+    )
+    yield "Prometheus reads the service", _service_is_read
+    yield "Prometheus evaluates the alerts", _alerts_work
+    yield "Grafana has the dashboard", lambda: ask("grafana", dashboard)[0] == 200
+    yield "Grafana reaches Prometheus", lambda: ask("grafana", source)[0] == 200
+    yield (
+        "in Grafana nobody is an administrator without a login",
+        lambda: ask("grafana", "/api/admin/settings")[0] in (401, 403),
+    )
+
+
+def _passes(check: Callable[[], bool], deadline: float) -> bool:
+    """Whether it passes now, or before all checks together have run out of time."""
+    while not check():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+    return True
+
+
+def _record(failed: Sequence[str], passed: int) -> None:
+    commit = subprocess.run(
+        ["git", "describe", "--always", "--dirty"],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    actual = f"{passed} of {passed + len(failed)} checks of the running containers passed"
+    record = {
+        "title": "docker compose up on one computer",
+        "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "commit": commit.stdout.strip() or "unknown",
+        "command": "docker compose up --build --detach; "
+        "uv run python scripts/check_stack.py --record",
+        "inputs": {n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest() for n in INPUTS},
+        "scenarios": {
+            "OB-05": {
+                "status": "FAIL" if failed else "PASS",
+                "actual": f"{actual}; failed: {', '.join(failed)}" if failed else actual,
+            }
+        },
+    }
+    text = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+    (RECORDS / "ob-05.json").write_text(text, "utf-8")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check a running docker compose stack.")
+    parser.add_argument("--without-ollama", action="store_true", help="Ollama was not started")
+    parser.add_argument("--record", action="store_true", help="keep the result in docs/runs/")
+    arguments = parser.parse_args(argv)
+    if arguments.record and arguments.without_ollama:
+        print("--record needs the whole stack, Ollama too.", file=sys.stderr)
+        return 2
+    deadline = time.monotonic() + PATIENCE_SECONDS
+    passed, failed = 0, []
+    for name, check in checks(ollama=not arguments.without_ollama):
+        if _passes(check, deadline):
+            passed += 1
+            print(f"ok      {name}")
+        else:
+            failed.append(name)
+            print(f"FAILED  {name}")
+    if arguments.record:
+        _record(failed, passed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

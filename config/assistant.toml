@@ -1,0 +1,29 @@
+# Configuration of the analyst assistant (POST /assistant/ask).
+
+# Alias of the model that answers questions; the aliases are defined in models.toml.
+# When this model cannot answer, the question starts again on the model that
+# models.toml names as its fallback.
+model = "primary"
+
+# Model calls for one question on one model: rounds of tool calls, the answer, and one
+# second try when the answer contained a number without a source. The quota estimate
+# of one question in models.toml covers three calls; a higher value is refused.
+max_model_calls = 3
+
+# Tool calls the model may make in one step. Further ones are answered with an error.
+max_tool_calls_per_step = 8
+
+# Seconds the metrics provider may take for the tools of one step, and for the
+# question whether the match may be read. After that the request ends with HTTP 503.
+tool_timeout_seconds = 10
+
+# Longest question in characters (HTTP 413 above it), and the largest request body in
+# bytes that is read at all (HTTP 413 above it).
+max_question_chars = 2000
+max_body_bytes = 16384
+
+# Roles of a team membership that may ask. UC-11 names the coach and the analyst.
+allowed_roles = ["coach", "analyst"]
+
+# The system prompt, relative to this file. The same text is sent with every question.
+system_prompt_file = "prompts/assistant_system.md"

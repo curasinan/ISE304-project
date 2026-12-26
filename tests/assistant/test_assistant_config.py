@@ -89,7 +89,8 @@ def sample_values(node: object) -> set[float]:
     if isinstance(node, dict) and "own" in node:
         for group in ("metrics", "shots"):
             own, other = node["own"][group] or {}, node["opponent"][group] or {}
-            values |= {round(abs(own[key] - other[key]), 2) for key in own.keys() & other.keys()}
+            both = [key for key in own.keys() & other.keys() if None not in (own[key], other[key])]
+            values |= {round(abs(own[key] - other[key]), 2) for key in both}
     return values
 
 

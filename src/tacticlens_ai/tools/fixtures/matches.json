@@ -1,5 +1,5 @@
 {
-  "_comment": "Fixed sample data for the stand-in metrics provider. Hand-written, not computed from events. The player lists are not complete squads. m-002 has no shot data. m-003 has instructions inside text fields (for the prompt-injection cases). m-900 is in the library of another team.",
+  "_comment": "Fixed sample data for the stand-in metrics provider. Hand-written, not computed from events. The player lists are not complete squads. m-002 has no shot data. m-003 has instructions inside text fields (for the prompt-injection cases). m-900 is in the library of another team. The three matches of team-itu are the sample matches of the web client: their numbers come from frontend/src/mocks (matches.ts, passes.ts), so that an answer and the pages of the match agree. The xG of match-moda is not computed yet.",
   "matches": [
     {
       "match_id": "m-001",
@@ -76,6 +76,126 @@
         "metrics": {"possession": 49.2, "passing_accuracy": 78.8, "ppda": 11.9, "field_tilt": 50.4},
         "shots": {"shots": 10, "shots_on_target": 5, "goals": 1, "xg": 1.05},
         "players": []
+      }
+    },
+    {
+      "match_id": "match-kadikoy",
+      "team_id": "team-itu",
+      "own": {
+        "name": "ITU Football",
+        "metrics": {"possession": 55.3, "passing_accuracy": 80.3, "ppda": 9.8, "field_tilt": 57.3},
+        "shots": {"shots": 14, "shots_on_target": 6, "goals": 2, "xg": 1.62},
+        "players": [
+          {"name": "Emre Şahin", "minutes": 90, "passes": 24, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Can Aydın", "minutes": 90, "passes": 69, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Burak Yalçın", "minutes": 90, "passes": 52, "progressive_passes": 3, "shots": 1, "goals": 0, "xg": 0.08},
+          {"name": "Oğuz İnan", "minutes": 90, "passes": 55, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ege Işık", "minutes": 90, "passes": 60, "progressive_passes": 7, "shots": 1, "goals": 0, "xg": 0.09},
+          {"name": "Kaan Özdemir", "minutes": 90, "passes": 64, "progressive_passes": 8, "shots": 1, "goals": 0, "xg": 0.04},
+          {"name": "Deniz Arslan", "minutes": 90, "passes": 61, "progressive_passes": 9, "shots": 2, "goals": 0, "xg": 0.14},
+          {"name": "Arda Çelik", "minutes": 90, "passes": 56, "progressive_passes": 10, "shots": 2, "goals": 1, "xg": 0.27},
+          {"name": "Yiğit Koç", "minutes": 90, "passes": 42, "progressive_passes": 6, "shots": 2, "goals": 0, "xg": 0.19},
+          {"name": "Barış Güneş", "minutes": 90, "passes": 30, "progressive_passes": 2, "shots": 3, "goals": 1, "xg": 0.56},
+          {"name": "Tolga Uçar", "minutes": 90, "passes": 44, "progressive_passes": 7, "shots": 2, "goals": 0, "xg": 0.25}
+        ]
+      },
+      "opponent": {
+        "name": "Kadıköy United",
+        "metrics": {"possession": 44.7, "passing_accuracy": 82.7, "ppda": 13.4, "field_tilt": 42.7},
+        "shots": {"shots": 11, "shots_on_target": 4, "goals": 1, "xg": 2.48},
+        "players": [
+          {"name": "Serkan Acar", "minutes": 90, "passes": 19, "progressive_passes": 1, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Onur Bilgin", "minutes": 90, "passes": 56, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Hakan Taş", "minutes": 90, "passes": 42, "progressive_passes": 4, "shots": 1, "goals": 0, "xg": 0.31},
+          {"name": "Volkan Er", "minutes": 90, "passes": 44, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Koray Ünal", "minutes": 90, "passes": 48, "progressive_passes": 2, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Levent Kurt", "minutes": 90, "passes": 52, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ozan Duman", "minutes": 90, "passes": 49, "progressive_passes": 10, "shots": 2, "goals": 0, "xg": 0.15},
+          {"name": "İlker Şen", "minutes": 90, "passes": 46, "progressive_passes": 3, "shots": 2, "goals": 0, "xg": 0.24},
+          {"name": "Cem Aksoy", "minutes": 90, "passes": 34, "progressive_passes": 3, "shots": 2, "goals": 0, "xg": 0.45},
+          {"name": "Efe Gür", "minutes": 90, "passes": 25, "progressive_passes": 6, "shots": 3, "goals": 1, "xg": 1.11},
+          {"name": "Uğur Balcı", "minutes": 90, "passes": 36, "progressive_passes": 9, "shots": 1, "goals": 0, "xg": 0.22}
+        ]
+      }
+    },
+    {
+      "match_id": "match-moda",
+      "team_id": "team-itu",
+      "own": {
+        "name": "ITU Football",
+        "metrics": {"possession": 44.7, "passing_accuracy": 82.7, "ppda": 13.4, "field_tilt": 42.7},
+        "shots": {"shots": 6, "shots_on_target": 2, "goals": 1, "xg": null},
+        "players": [
+          {"name": "Emre Şahin", "minutes": 90, "passes": 19, "progressive_passes": 1, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Can Aydın", "minutes": 90, "passes": 56, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Burak Yalçın", "minutes": 90, "passes": 42, "progressive_passes": 4, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Oğuz İnan", "minutes": 90, "passes": 44, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ege Işık", "minutes": 90, "passes": 48, "progressive_passes": 2, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Kaan Özdemir", "minutes": 90, "passes": 52, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Deniz Arslan", "minutes": 90, "passes": 49, "progressive_passes": 10, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Arda Çelik", "minutes": 90, "passes": 46, "progressive_passes": 3, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Yiğit Koç", "minutes": 90, "passes": 34, "progressive_passes": 3, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Barış Güneş", "minutes": 90, "passes": 25, "progressive_passes": 6, "shots": 2, "goals": 1, "xg": null},
+          {"name": "Tolga Uçar", "minutes": 90, "passes": 36, "progressive_passes": 9, "shots": 0, "goals": 0, "xg": 0.0}
+        ]
+      },
+      "opponent": {
+        "name": "Moda Athletic",
+        "metrics": {"possession": 55.3, "passing_accuracy": 80.3, "ppda": 9.8, "field_tilt": 57.3},
+        "shots": {"shots": 3, "shots_on_target": 1, "goals": 0, "xg": null},
+        "players": [
+          {"name": "Serkan Acar", "minutes": 90, "passes": 24, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Onur Bilgin", "minutes": 90, "passes": 69, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Hakan Taş", "minutes": 90, "passes": 52, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Volkan Er", "minutes": 90, "passes": 55, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Koray Ünal", "minutes": 90, "passes": 60, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Levent Kurt", "minutes": 90, "passes": 64, "progressive_passes": 8, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ozan Duman", "minutes": 90, "passes": 61, "progressive_passes": 9, "shots": 1, "goals": 0, "xg": null},
+          {"name": "İlker Şen", "minutes": 90, "passes": 56, "progressive_passes": 10, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Cem Aksoy", "minutes": 90, "passes": 42, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Efe Gür", "minutes": 90, "passes": 30, "progressive_passes": 2, "shots": 1, "goals": 0, "xg": null},
+          {"name": "Uğur Balcı", "minutes": 90, "passes": 44, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0}
+        ]
+      }
+    },
+    {
+      "match_id": "match-galata",
+      "team_id": "team-itu",
+      "own": {
+        "name": "ITU Football",
+        "metrics": {"possession": 55.3, "passing_accuracy": 80.3, "ppda": 9.8, "field_tilt": 57.3},
+        "shots": {"shots": 1, "shots_on_target": 1, "goals": 1, "xg": 0.31},
+        "players": [
+          {"name": "Emre Şahin", "minutes": 90, "passes": 24, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Can Aydın", "minutes": 90, "passes": 69, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Burak Yalçın", "minutes": 90, "passes": 52, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Oğuz İnan", "minutes": 90, "passes": 55, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ege Işık", "minutes": 90, "passes": 60, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Kaan Özdemir", "minutes": 90, "passes": 64, "progressive_passes": 8, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Deniz Arslan", "minutes": 90, "passes": 61, "progressive_passes": 9, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Arda Çelik", "minutes": 90, "passes": 56, "progressive_passes": 10, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Yiğit Koç", "minutes": 90, "passes": 42, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Barış Güneş", "minutes": 90, "passes": 30, "progressive_passes": 2, "shots": 1, "goals": 1, "xg": 0.31},
+          {"name": "Tolga Uçar", "minutes": 90, "passes": 44, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0}
+        ]
+      },
+      "opponent": {
+        "name": "Galata Rovers",
+        "metrics": {"possession": 44.7, "passing_accuracy": 82.7, "ppda": 13.4, "field_tilt": 42.7},
+        "shots": {"shots": 0, "shots_on_target": 0, "goals": 0, "xg": 0.0},
+        "players": [
+          {"name": "Serkan Acar", "minutes": 90, "passes": 19, "progressive_passes": 1, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Onur Bilgin", "minutes": 90, "passes": 56, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Hakan Taş", "minutes": 90, "passes": 42, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Volkan Er", "minutes": 90, "passes": 44, "progressive_passes": 4, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Koray Ünal", "minutes": 90, "passes": 48, "progressive_passes": 2, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Levent Kurt", "minutes": 90, "passes": 52, "progressive_passes": 7, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Ozan Duman", "minutes": 90, "passes": 49, "progressive_passes": 10, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "İlker Şen", "minutes": 90, "passes": 46, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Cem Aksoy", "minutes": 90, "passes": 34, "progressive_passes": 3, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Efe Gür", "minutes": 90, "passes": 25, "progressive_passes": 6, "shots": 0, "goals": 0, "xg": 0.0},
+          {"name": "Uğur Balcı", "minutes": 90, "passes": 36, "progressive_passes": 9, "shots": 0, "goals": 0, "xg": 0.0}
+        ]
       }
     }
   ]

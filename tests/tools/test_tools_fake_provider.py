@@ -18,6 +18,11 @@ from tacticlens_ai.tools.schemas import (
 )
 
 SCOPE = {"match_id": "m-001", "team_id": "t-01"}
+# The sample team of the web client, its coach and its matches (frontend/src/mocks).
+WEB_COACH = AuthContext(
+    user_id="user-murat", memberships=(Membership(team_id="team-itu", role="coach"),)
+)
+WEB_MATCHES = ("match-kadikoy", "match-moda", "match-galata")
 
 
 @pytest.fixture
@@ -135,11 +140,13 @@ async def test_as02_the_sample_data_agree_with_the_definitions_of_the_metrics() 
     # Possession and field tilt are shares of two teams (requirements, notes on FR-10, FR-11).
     provider = FakeMetricsProvider()
 
-    for match_id in ("m-001", "m-002", "m-003"):
-        scope = {"match_id": match_id, "team_id": "t-01"}
-        own = values(await provider.team_metrics(TeamMetricsInput(**scope, team="own"), COACH))
+    matches = [(match_id, "t-01", COACH) for match_id in ("m-001", "m-002", "m-003")]
+    matches += [(match_id, "team-itu", WEB_COACH) for match_id in WEB_MATCHES]
+    for match_id, team_id, user in matches:
+        scope = {"match_id": match_id, "team_id": team_id}
+        own = values(await provider.team_metrics(TeamMetricsInput(**scope, team="own"), user))
         other = values(
-            await provider.team_metrics(TeamMetricsInput(**scope, team="opponent"), COACH)
+            await provider.team_metrics(TeamMetricsInput(**scope, team="opponent"), user)
         )
         assert round(own["possession"] + other["possession"], 1) == 100.0, match_id
         assert round(own["field_tilt"] + other["field_tilt"], 1) == 100.0, match_id
@@ -169,6 +176,45 @@ async def test_as02_data_that_do_not_exist_are_reported_as_missing_not_as_zeros(
         "ppda_diff",
         "field_tilt_diff",
     }
+
+
+async def test_as02_the_sample_matches_of_the_web_client_can_be_asked_about(
+    provider: FakeMetricsProvider,
+) -> None:
+    for match_id in WEB_MATCHES:
+        assert await provider.check_access(match_id, "team-itu", WEB_COACH), match_id
+        assert not await provider.check_access(match_id, "t-01", COACH), match_id
+
+    scope = {"match_id": "match-kadikoy", "team_id": "team-itu"}
+    compared = await provider.compare_teams(CompareTeamsInput(**scope), WEB_COACH)
+
+    # The same numbers as on the pages of the match: the score is 2 to 1.
+    own, opponent = (values(compared, team=t) for t in ("ITU Football", "Kadıköy United"))
+    assert (own["goals"], own["shots"], own["xg"], own["ppda"]) == (2, 14, 1.62, 9.8)
+    assert (opponent["goals"], opponent["shots"], opponent["xg"], opponent["ppda"]) == (
+        1,
+        11,
+        2.48,
+        13.4,
+    )
+
+
+async def test_as02_an_xg_that_is_not_computed_yet_is_left_out_and_the_rest_is_not(
+    provider: FakeMetricsProvider,
+) -> None:
+    # UC-08 E1: the match can be used before its xG values are there.
+    scope = {"match_id": "match-moda", "team_id": "team-itu"}
+
+    shots = await provider.shots(ShotsInput(**scope, team="own"), WEB_COACH)
+    player = await provider.player_summary(
+        PlayerSummaryInput(**scope, player="Barış Güneş"), WEB_COACH
+    )
+    compared = await provider.compare_teams(CompareTeamsInput(**scope), WEB_COACH)
+
+    assert values(shots) == {"shots": 6, "shots_on_target": 2, "goals": 1}
+    assert values(player).keys() == {"minutes", "passes", "progressive_passes", "shots", "goals"}
+    assert {"goals_diff", "possession_diff"} <= values(compared).keys()
+    assert not {"xg", "xg_diff"} & values(compared).keys()
 
 
 @pytest.mark.parametrize("player", ["Lionel Messi", "x", "Kaan", "em", "Emre Dem"])

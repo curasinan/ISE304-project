@@ -248,7 +248,7 @@ docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs
 - [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (proposal; only section 6 is agreed)
 - [docs/deploy.md](docs/deploy.md): everything on one computer, monitoring, and the steps for a server in a cloud
 - [docs/test-results.md](docs/test-results.md): scenario ID, expected, actual, status
-- [docs/test-specification-ai-layer.md](docs/test-specification-ai-layer.md): the scenarios in the groups of the course's test specification (proposal)
+- [docs/test-specification-ai-layer.md](docs/test-specification-ai-layer.md): the scenarios in the groups of the course's test specification, with the team's IDs
 - [docs/ai-usage.md](docs/ai-usage.md): which work an AI agent did, how it was reviewed and which errors it introduced
 
 ## Working rules

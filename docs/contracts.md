@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.10 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
+**Status: proposal v0.11 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -14,8 +14,10 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.10 records in section 6 that the
-branches are joined and that the proposal for the test plan is written. Version 0.9
+yet is in the status table in `README.md`. Version 0.11 records in section 6
+the team IDs of the scenarios, the settings on GitHub and the start of the review.
+Version 0.10 records there that the branches are joined and that the proposal for the
+test plan is written. Version 0.9
 replaced the open questions of section 6 by Mehmet's decisions. Version 0.8 added
 `GET /health` and `GET /metrics` (section 5), what the monitoring holds, and what
 the compose file starts (section 8). Version 0.7 added the reserved IDs of the evaluation and the
@@ -914,9 +916,9 @@ below hold in any case:
   replace any workflow Mehmet owns.
 - State of the team repository on 2026-12-26: `main` holds the AI layer and the
   frontend (`frontend/`, `e2e/`, Mehmet's `ci.yml`). A pull request to `main` starts
-  `ci.yml`, `ai-ci.yml` and `ai-eval-pr.yml`; the secret below is set. GitHub starts
-  the nightly evaluation only when `main` is the default branch, which it was not
-  when this was written.
+  `ci.yml`, `ai-ci.yml` and `ai-eval-pr.yml`; the secret below is set. `main` is the
+  default branch, so GitHub starts the nightly evaluation. A rule on `main` asks for the
+  check "Evaluate the assistant (cheap model)" before a merge.
 - Lint, tests and the image build need no secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
@@ -937,23 +939,26 @@ below hold in any case:
 - Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
-  `docs/ai-usage.md`). So far Mehmet has reviewed one change of it, the corrections of
-  the evaluation in pull request 3.
+  `docs/ai-usage.md`). So far Mehmet has reviewed one change of its code, the corrections
+  of the evaluation in pull request 3; for the rest see decision 5.
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
 
 1. **Test plan.** The scenarios enter the team test plan in the format of the Test
    Specification template (`IT-##`, `BB-##`, `UNIT-##`). The AI layer proposes how to
    group them; Mehmet gives the IDs and keeps the table that maps them to the
-   scenario IDs. The names of the tests stay as they are. *The proposal is written:
-   [test-specification-ai-layer.md](test-specification-ai-layer.md). The IDs are open.*
+   scenario IDs. The names of the tests stay as they are. *Done in
+   [test-specification-ai-layer.md](test-specification-ai-layer.md): 60 scenarios have a
+   team ID, also with the prefixes `SEC-##`, `PERF-##` and `LOAD-##`. The 18 of the test
+   tooling have none and stay out of the team report. Mehmet's other decisions on the test
+   plan are in section 5 of that file.*
 2. **Coverage (FR-43).** The AI layer has a threshold of 80 % of its own, measured with
    pytest-cov in `ai-ci.yml`. *Not built yet.* Mehmet measured 99 % on `main`; that
    was not repeated here.
 3. **Required check.** `ai-eval-pr.yml` becomes a required check after the secret
    `ANTHROPIC_API_KEY` is set and the check has passed on one pull request. Both are
-   done; the rule on GitHub was not set when this was written. The way for a pull
-   request from a fork is accepted as written above.
+   done, and the rule on GitHub is set since 2026-12-26. The way for a pull request from a
+   fork is accepted as written above.
 4. **Answers in CI.** The tests get the assistant's answers from a mocked model, without
    a key. A real model is used only in the evaluation workflows, and the local model is
    not used in CI: it is too large and too slow.
@@ -961,11 +966,12 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    gateway (cost and quota), the number check of the assistant and `auth`. The time
    goes into the column "Review effort" of `docs/ai-usage.md`. The pull request of the
    join did not show this code, because it was on `main` already; the review needs a
-   pull request of its own. *Not started yet.*
+   pull request of its own. *That is pull request 5, a draft that is never merged. It is
+   open and has no comments yet.*
 6. **Join.** The branch `chore/join-frontend` joined `fix/workflow-test-scope` with
    `feature/wbs-5.2-pitch-maps`, which contains the other two `feature/` branches.
-   Mehmet merged it on 2026-12-26 with a merge commit (pull request 2). What is left:
-   `main` becomes the default branch.
+   Mehmet merged it on 2026-12-26 with a merge commit (pull request 2), and `main` is the
+   default branch since then.
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

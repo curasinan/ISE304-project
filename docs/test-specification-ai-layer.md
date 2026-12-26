@@ -1,6 +1,6 @@
 # Test specification: the part of the AI layer
 
-**Status: Mehmet decided the open points and gave the team IDs on 2026-12-26**, in the review of
+**Status: Mehmet decided the open points, gave the team IDs and approved the file on 2026-12-26**, in
 [pull request 4](https://github.com/curasinan/ISE304-project/pull/4). This file puts the 78
 scenarios of the AI layer into the groups of the course's Test Specification template. The
 60 scenarios of the product have their team ID in the column "Team ID"; the 18 of the test
@@ -139,7 +139,7 @@ number in brackets is the number of test functions.
 | BB-42 | EV-08 | Correct and grounded | UC-16 steps 3 and 4, with the production model of A2 | FR-24, FR-39, NFR-13 | Recorded run |
 | BB-43 | EV-06 | Threshold gate | UC-16 A1 | FR-39 | `evals/test_evals_gate.py` (1); `evals/test_evals_run.py` (2) |
 | BB-44 | EV-10 | Run that cannot finish | UC-16 E1, a run that is reported as failed | FR-39 | `evals/test_evals_gate.py` (3); `evals/test_evals_host.py` (2); `evals/test_evals_run.py` (4) |
-| BB-45 | OB-06 | Continuous integration | UC-17 main, steps 2 and 3, without the coverage; recorded for a push to `main` | FR-43 (in part), NFR-15 (in part) | Recorded run |
+| BB-45 | OB-06 | Continuous integration | UC-17 main, steps 2 and 3 | FR-43 (in part), NFR-15 (in part) | Recorded run |
 | BB-46 | OB-05 | docker compose up with the AI layer's compose file | UC-18 A1, the containers of this layer only | FR-46 (in part), NFR-16 (in part) | Recorded run |
 
 AS-03, AS-05, AS-06 and AS-09 are tested at the outer interface of the assistant
@@ -184,7 +184,7 @@ the cases are listed here.
 | IT-05 | AS-17 | Metrics provider fails or does not answer in time | Assistant, tools, interface of the metrics engine | FR-23, FR-24 | None (see the note in 2.3.2) | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (8); `test_main.py` (1); `tools/test_tools_registry.py` (4) |
 | IT-06 | OB-01 | No Langfuse key | Whole service as it starts | FR-38 | None | `observability/test_tracing.py` (3); `test_main.py` (2) |
 | IT-07 | OB-02 | Health endpoint | HTTP layer, usage store | None | None | `api/test_api_ops.py` (4); `usage/test_usage_sqlite.py` (3) |
-| IT-08 | OB-03 | Metrics endpoint | Gateway, assistant, HTTP layer, metrics | FR-48, NFR-18 | UC-18 step 5 | `api/test_api_ops.py` (4); `observability/test_events.py` (10); `observability/test_metrics.py` (12) |
+| IT-08 | OB-03 | Metrics endpoint | Gateway, assistant, HTTP layer, metrics | FR-48, NFR-18 | UC-18 step 5 | `api/test_api_ops.py` (4); `observability/test_events.py` (10); `observability/test_metrics.py` (13) |
 | IT-09 | OB-04 | Tracing with Langfuse (needs keys) | Running service, local model, Langfuse | FR-38 | UC-11 step 5 | Recorded run |
 | IT-10 | OB-07 | Monitoring that fails | Gateway, assistant, metrics, tracing | FR-38, FR-48 | None | `observability/test_events.py` (2); `observability/test_tracing.py` (2); `test_main.py` (1) |
 | IT-11 | OB-10 | Dashboard and alerts | Metrics, files of Prometheus and Grafana | FR-48 | UC-18 step 5 | `test_containers.py` (5) |
@@ -211,9 +211,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 768 test functions; with their parameters pytest counts more test cases (the
-number is in [test-results.md](test-results.md)). 615 functions belong to a scenario through
-their name, 153 do not. An ID stands for a scenario and not for a single function. The command
+The suite has 773 test functions; with their parameters pytest counts more test cases (the
+number is in [test-results.md](test-results.md)). 617 functions belong to a scenario through
+their name, 156 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -230,7 +230,7 @@ their name, 153 do not. An ID stands for a scenario and not for a single functio
 | UNIT-08 | GW-17 | Requests that must not fall back | `gateway/gateway.py` | Model provider | `gateway/test_gateway_core.py` (4) |
 | UNIT-09 | GW-13 | Price table | `gateway/cost.py`, `gateway/config.py` | Nothing: arithmetic and a configuration file | `gateway/test_gateway_cost.py` (28) |
 | UNIT-10 | GW-14 | LiteLLM adapter, checked without a network connection | `gateway/client.py` | The HTTP call of LiteLLM, by LiteLLM's own mock | `gateway/test_gateway_litellm_client.py` (30) |
-| UNIT-11 | GW-15 | Usage store (SQLite) | `usage/sqlite.py` | Nothing: a real SQLite database, in memory or in a temporary folder | `usage/test_usage_sqlite.py` (27) |
+| UNIT-11 | GW-15 | Usage store (SQLite) | `usage/sqlite.py` | Nothing: a real SQLite database, in memory or in a temporary folder | `usage/test_usage_sqlite.py` (28) |
 | UNIT-12 | AS-01 | Tool call that the schema does not allow | `tools/registry.py`, `tools/schemas.py` | Metrics engine | `tools/test_tools_registry.py` (4); `tools/test_tools_schemas.py` (1) |
 | UNIT-13 | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; nothing for the sample data | `tools/test_tools_fake_provider.py` (16); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
 | UNIT-14 | AS-04 | Number without a source | `assistant/grounding.py`, `assistant/service.py` | Model provider, metrics engine | `api/test_api_assistant.py` (1); `assistant/test_assistant_flow.py` (7); `assistant/test_assistant_grounding.py` (10) |
@@ -279,14 +279,14 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `evals/test_evals_run.py` | 17 | `evals/evaluation/run.py`, `evals/evaluation/promptfoo_hooks.py` |
 | `gateway/test_gateway_quota.py` | 1 | `gateway/gateway.py`, `gateway/errors.py` |
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
-| `observability/test_tracing.py` | 9 | `observability/tracing.py` |
+| `observability/test_tracing.py` | 10 | `observability/tracing.py` |
 | `test_check_stack.py` | 10 | `scripts/check_stack.py` |
 | `test_containers.py` | 12 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
 | `test_settings.py` | 12 | `settings.py`, `.env.example` |
-| `test_workflows.py` | 10 | `ai-` files in `.github/workflows/` |
+| `test_workflows.py` | 12 | `ai-` files in `.github/workflows/` |
 
 **What is replaced, and why**
 
@@ -365,7 +365,7 @@ belongs to the frontend and does not exist yet. The test has to be planned for t
 
 ### 4.1 Implementation summary and test coverage
 
-- **Build:** `f46fd57` with the changes of the branch `docs/test-specification`. A recorded run
+- **Build:** `b43a85e` with the changes of the branch `chore/coverage`. A recorded run
   names its own commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`.
@@ -378,23 +378,37 @@ from a real run; when it changes, it counts and not this table.
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---|---|---|---|---|---|
 | Integration | 11 | 11 | 11 | 0 | 0 | 0 |
-| Black box | 20 | 20 | 14 | 0 | 0 | 6 |
+| Black box | 20 | 20 | 13 | 0 | 0 | 7 |
 | Unit | 19 | 19 | 19 | 0 | 0 | 0 |
 | Additional tests | 10 | 10 | 8 | 0 | 0 | 2 |
-| **Total** | **60** | **60** | **52** | **0** | **0** | **8** |
+| **Total** | **60** | **60** | **51** | **0** | **0** | **9** |
 
 The table counts the scenarios with a team ID. The 18 scenarios of the test tooling come on top, all
-passed; with them [test-results.md](test-results.md) has 78 scenarios, 70 passed and 8 not run.
+passed; with them [test-results.md](test-results.md) has 78 scenarios, 69 passed and 9 not run.
 
-**Not run:** E2E-01, EV-01, EV-02, EV-03, EV-04, EV-05, EV-08, EV-09.
-They need the primary model. All eight were run on 2026-12-24 and passed. On 2026-12-26 the system
+**Not run:** E2E-01, EV-01, EV-02, EV-03, EV-04, EV-05, EV-08, EV-09, OB-06.
+No test is blocked. OB-06, the run on GitHub, passed on 2026-12-25; since then the measurement of the
+coverage changed its workflow, so it waits for a record of a run with the new one. The other eight
+need the primary model. They were run on 2026-12-24 and passed. On 2026-12-26 the system
 prompt and the assistant's service changed, and for the evaluation also its checks, so these results
-no longer count. No test is blocked. Seven of them are renewed from the files that a nightly
+no longer count. Seven of them are renewed from the files that a nightly
 evaluation leaves on GitHub (download, `run_eval.py --regrade DIR --record`, commit the record) or by
 a paid run with `--record`; E2E-01 needs one paid question.
 
 **Coverage method:** option 1, code coverage with a tool, because FR-43 asks for a coverage of 80 %
-in CI anyway. For this layer pytest-cov is not built in yet, so there is no number here.
+in CI anyway. pytest-cov measures it, and the tests on GitHub fail below 80 % of lines and branches
+together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on 2026-12-26:
+
+| Code | Lines | Branches | Both together |
+|---|---|---|---|
+| The service, `src/tacticlens_ai/` | 99.5 % (2150 of 2160) | 97.6 % (439 of 450) | 99.2 % |
+| The evaluation, `evals/` | 97.8 % (1095 of 1120) | 94.7 % (320 of 338) | 97.1 % |
+| The scripts, `scripts/` | 97.0 % (525 of 541) | 95.9 % (186 of 194) | 96.7 % |
+| **All code of the AI layer** | **98.7 % (3770 of 3821)** | **96.2 % (945 of 982)** | **98.2 %** |
+
+Code that runs only in another process counts as not covered, although a test starts it. The number
+says which code the tests run, not that its results are right; the scenarios show that. The answers of
+the real models are outside of it.
 
 ### 4.2 Test execution results
 
@@ -434,10 +448,9 @@ By Mehmet on 2026-12-26, in the review of
    product. The team report mentions them in one sentence, for example: "The program that writes the
    AI layer's test report has 18 test scenarios of its own; all of them passed, and they are not
    counted here."
-3. **One ID for a scenario**, not for a test function. The 153 functions without a scenario get no
-   ID and are listed by file (section 2.4.2).
-4. **Coverage** is code coverage (section 4.1). *Left: the AI layer has no number until pytest-cov is
-   built in.*
+3. **One ID for a scenario**, not for a test function. Functions without a scenario get no ID and are
+   listed by file (section 2.4.2).
+4. **Coverage** is code coverage. *Done: the numbers of the AI layer are in section 4.1.*
 5. **Design components.** The column `CMP-##` stays empty until the Design Specification is
    available (section 2.4.1). *Left: Mehmet asks the team who has it.*
 6. **Gaps in the requirements.** UC-11 is not changed now, because the use cases belong to the

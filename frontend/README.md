@@ -43,16 +43,21 @@ other cases:
 | `#rejected`, `#ungrounded` | 502 |
 | `#models`, `#metrics` | 503 |
 
+### Sample data of the admin panel
+
+Sign in with the administrator account in `src/mocks/db.ts`. Users, roles and quotas are the ones of the sample accounts
+and can be changed; storage, cost and use are invented (`src/mocks/admin.ts`). A browser that already has data of an
+older version shows only the team ITU Football until its local storage is cleared.
+
 ### The real assistant service
 
 Set `VITE_MOCK_ASSISTANT=false` in `.env.development.local` and restart `npm run dev`. Questions then go through the Vite
 proxy to http://localhost:8100, the address in `docker-compose.yml`; everything else can stay on the mock API. The
-service has to know the same users, teams and matches as the client:
+service has to know the token of the sample coach, in its `.env`:
+`DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}`
 
-- the token of the sample coach, in the `.env` of the service:
-  `DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}`
-- the matches of `team-itu` (`match-kadikoy`, `match-moda`, `match-galata`) in its metrics provider. Its own sample
-  matches belong to the team `t-01`, so until then every question gets 403.
+The sample data of the service contain the matches of `team-itu`. They are a copy
+(`src/tacticlens_ai/tools/fixtures/matches.json`), so a change of the numbers in `src/mocks` has to be made there too.
 
 When deployed, the reverse proxy passes `/assistant/` of the same origin on to the service, so no CORS settings are needed.
 
@@ -86,7 +91,7 @@ touchline on its left. The heatmap and the pass network use the same axes.
 The client accepts any grid size of the heatmap (the mock API sends 21 x 14).
 
 Errors are JSON with `code`, `message` and, when one input is wrong, `field`. The assistant
-puts `code` and `message` inside `error`.
+uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 
@@ -97,3 +102,22 @@ E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the we
 the client waits at most three minutes for it. The parts of UI-07 that the service does not send are not on the screen:
 usage of the quota, cost, prompt version, feedback and the period of a statistic. The conversation is only in the memory
 of the client; signing out, loading the page again or "New session" ends it.
+
+### Admin panel
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/admin/users` | | all users with `is_admin`, `is_active` and `memberships` (team and role) |
+| `PATCH /api/admin/users/{id}` | `is_admin?`, `is_active?` | 204; 409 `last_administrator` or `own_account` |
+| `PATCH /api/admin/memberships/{membership_id}` | `role` | 204 |
+| `GET /api/admin/usage?month=2026-12` | | `active_users`, `monthly_budget_usd` and `teams` (type `TeamUsage`) with members, matches, storage, and the AI requests, tokens and cost of the month (UTC) |
+| `PUT /api/admin/teams/{id}/quota` | `monthly_quota_usd` | 204; 422 for an amount below 0 |
+
+The endpoints under `/api/admin` are a proposal of the web client for the admin API (WBS-10.1). They are for
+administrators only; everybody else gets 403. A deactivated user cannot sign in, and the next request with an old token
+gets 401. `monthly_quota_usd` is the limit that applies, also when the team has the default. Amounts are US dollars with
+at most two decimals for a quota; the usage records keep whole micro-dollars.
+
+"Recent user actions" of UI-09 is not on the screen, because the data model has no record of such actions.
+The tab Monitoring links to the addresses in `VITE_GRAFANA_URL` and `VITE_LANGFUSE_URL`, set for the build; without them
+it says that the dashboard is not connected.

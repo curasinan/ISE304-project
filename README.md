@@ -1,14 +1,16 @@
 # TacticLens AI platform layer
 
 TacticLens is a match-analysis web platform for amateur football teams. This
-repository holds one part of it: the AI platform layer.
+README describes one part of it, the AI platform layer. The repository also holds the
+team's frontend (`frontend/`) and its end-to-end tests (`e2e/`), which are not described
+here.
 
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
 | A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on a processor that took 16 to 142 seconds. Not yet reviewed by a teammate |
-| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). Not yet reviewed by a teammate |
-| C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets with the prompt of 2026-12-24 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). The nightly one has not run. Not yet reviewed by a teammate |
+| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). A teammate has reviewed only the changes of 2026-12-26 |
+| C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets with the prompt of 2026-12-24 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). The nightly one has not run. A teammate has reviewed only the changes of 2026-12-26 |
 | D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the image and started everything on one computer, and all 13 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests and image passed on GitHub ([record](docs/runs/ob-06.json)). Not yet reviewed by a teammate |
 
 Authentication, the database schema, the metrics engine and the frontend belong
@@ -243,9 +245,10 @@ docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs
 
 ## Documents
 
-- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (proposal, not agreed yet)
+- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (proposal; only section 6 is agreed)
 - [docs/deploy.md](docs/deploy.md): everything on one computer, monitoring, and the steps for a server in a cloud
 - [docs/test-results.md](docs/test-results.md): scenario ID, expected, actual, status
+- [docs/test-specification-ai-layer.md](docs/test-specification-ai-layer.md): the scenarios in the groups of the course's test specification (proposal)
 - [docs/ai-usage.md](docs/ai-usage.md): which work an AI agent did, how it was reviewed and which errors it introduced
 
 ## Working rules

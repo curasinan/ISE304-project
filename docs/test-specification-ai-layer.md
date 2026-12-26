@@ -1,0 +1,421 @@
+# Test specification: the part of the AI layer
+
+**Status: proposal for Mehmet, 2026-12-26.** It puts the 78 scenarios of the AI layer
+into the groups of the course's Test Specification template. Mehmet gives the team IDs
+and writes them into the column "Team ID"; from then on the team's Test Specification
+counts, and this file is only its source.
+
+- The section numbers are those of the template. The cover page, the change log and
+  section 1 belong to the team document and are left out.
+- A scenario keeps its own ID (`GW-01`), because the names of the tests are built from it
+  (`test_gw01_…`). What each scenario expects is in
+  [tests/scenarios.toml](../tests/scenarios.toml); it is not repeated here.
+- `FR-`, `NFR-` and `UC-` numbers come from *Requirements Specification v1.0*.
+- In the tables, test files are named relative to `tests/`, and source files relative to
+  `src/tacticlens_ai/` unless they start with `evals/evaluation/` or `scripts/`.
+- What Mehmet has to decide is in section 5.
+
+**How a scenario gets its group.** The first rule that fits decides, so each scenario is in
+one group and is counted once:
+
+1. **Black box:** a flow of a use case states the result, and the tests look at it where the
+   actor of that use case meets it: at the endpoint or the outer interface of the assistant, at
+   the evaluation command, at the containers or in the CI pipeline.
+2. **Additional test:** the result is a property of security, performance or load.
+3. **Integration:** the result comes from several parts of the layer together, or from a part
+   and a real program outside it.
+4. **Unit:** the rest. The code of one part decides the result.
+
+Two scenarios are placed by hand. EV-03 (consistency) fits no flow, but it is measured in the same
+run as the other answers of the evaluation, so it stays with them in *Black box*. AS-11 (a match of
+another team) uses the flow of UC-06, because UC-11 has none for this case.
+
+| Group | Scenarios |
+|---|---|
+| Integration (`IT-##`) | 11 |
+| Black box (`BB-##`) | 20 |
+| Unit (`UNIT-##`) | 37: 19 of the product and 18 of the test tooling |
+| Additional tests | 10: 8 security, 1 performance, 1 load |
+| **Total** | **78** |
+
+## 2. Test plan
+
+### 2.1 Testing strategy
+
+**Selected strategy:** bottom-up, with the test written before the code.
+
+**Rationale:** the assistant uses the gateway, and the evaluation uses the assistant. Each
+part was tested before the next one was built on it. A real model costs money and does not
+give the same answer twice, so every rule that code can decide is tested with a scripted
+model, and the real model is asked only for what nothing else can show.
+
+| Stage | Components or behaviors under test | Environment and test data | Entry condition | Completion criterion |
+|---|---|---|---|---|
+| Unit | One part: gateway, usage store, tools, number check, evaluation, test tooling | pytest, scripted model, network blocked, sample data in the tests | The code passes lint and format checks | Every test passes; a skipped test counts as not run |
+| Integration | Gateway with usage store; assistant with tools; the service as it starts; monitoring | The same, inside one process; for OB-04 a real local model and Langfuse | The unit tests of the parts pass | Every test passes; OB-04 has a record in `docs/runs/` |
+| System | `POST /assistant/ask`, the evaluation, the containers, the CI pipeline | The running service, Claude or the local model, the two question sets with the sample matches | The image is built; for Claude an API key and the owner's approval of the cost | The record of the run in `docs/runs/` meets what the scenario expects |
+
+**Order:** lint, then unit and integration tests in one run (`uv run pytest`), then the image
+and its containers, then the evaluation. **Test data:** each test builds its own database and
+its own service, so nothing has to be reset. The question sets and the sample matches are files
+in the repository. **Repetition:** the whole suite runs on every pull request and on `main`. A
+recorded run holds a checksum of the files it depended on; when one of them changes, its
+scenario falls back to *not run* and the run has to be repeated.
+
+### 2.2 Test subjects
+
+- **Tested here:** the packages of `src/tacticlens_ai/` (gateway, usage, tools, assistant, api,
+  auth, observability), the evaluation in `evals/`, the scripts in `scripts/`, the containers of
+  this layer and its workflows.
+- **Not tested here:** the backend, the metrics engine, the frontend and the database of the
+  team. The layer runs with stand-ins for them (section 2.4.2).
+
+### 2.3 Black box testing
+
+#### 2.3.1 Equivalence partitioning
+
+The outer interface is `POST /assistant/ask`. The rules are checked from top to bottom, and the
+first one that fails gives the answer. The limits of the body (16384 bytes) and of the question
+(2000 characters) are settings in `config/assistant.toml`; the tests set smaller ones, so that the
+boundary is easier to hit. The limit of the IDs is fixed in the code, and the estimate of one
+question is in `config/models.toml`.
+
+| Input | Valid class | Invalid classes and answer | Boundary values tested | Scenario |
+|---|---|---|---|---|
+| Token | A token of the token table | Missing, unknown, wrong scheme, empty: 401. *Expired*: not tested, see below | One character more, one less, other case | GW-02, AS-14 |
+| Content type | `application/json`, also with a charset; `application/…+json` | Another type, or none: 415 | None (no range) | AS-10 |
+| Size of the body | Up to the limit | Above the limit: 413. Declared length is not a number: 400 | Limit; limit + 1 | AS-14 |
+| Form of the body | A JSON object with exactly the three fields | Not JSON; not an object; field missing, unknown or of the wrong type: 422 | None (no range) | AS-10 |
+| `match_id`, `team_id` | 1 to 100 characters after trimming | Empty; longer: 422 | 0, 100 and 101 characters | AS-10 |
+| `question`, content | At least one visible character | Empty; only spaces or invisible characters: 422 | 0 characters; one invisible character | AS-10 |
+| Role in the team | Coach, analyst | Player, administrator, not a member: 403 | None (no range) | AS-13 |
+| `question`, length | Up to the limit | Above the limit: 413 | Limit; limit + 1 | AS-11 |
+| Match | In the library of the team | Of another team; does not exist: 403 with the same text | None (no range) | AS-11 |
+| Quota left | At least the estimate of one question | Below the estimate: 402 | Exactly the estimate; one millionth of a dollar less | GW-09, AS-18 |
+
+- An expired token (FR-02) has no test here. The login and the lifetime of a token belong to the
+  backend, and the stand-in of this layer knows no expiry.
+- The cases "wrong scheme", "one character more or less" and "other case" of the token run against a
+  small test route that uses the same check, and "exactly the estimate" is tested at the gateway.
+
+The second input is the monthly quota of a team (UC-14 step 3). The admin panel belongs to
+another part; this layer checks the amount when it is stored.
+
+| Input | Valid class | Invalid classes and answer | Boundary values tested | Scenario |
+|---|---|---|---|---|
+| Quota in millionths of a dollar | Whole number from 0 to 2^63 - 1 | Negative; larger; not a whole number; not a number; missing: refused, and the old quota stays | -1, 0 and 2^63 | GW-15 |
+
+#### 2.3.2 Black box test cases
+
+"Recorded run" means that pytest cannot show it: the evidence is a record in `docs/runs/`. The
+number in brackets is the number of test functions.
+
+| Team ID | Scenario | Title | Use case and flow | Requirement | Tests |
+|---|---|---|---|---|---|
+|  | AS-10 | POST /assistant/ask | UC-11 main, steps 2 to 4 and 6 | FR-24, FR-25 | `api/test_api_assistant.py` (11); `test_main.py` (2) |
+|  | AS-03 | Grounded answer | UC-11 main, step 4 | FR-24, NFR-13 | `assistant/test_assistant_flow.py` (11); `assistant/test_assistant_grounding.py` (8) |
+|  | AS-09 | Answer schema | UC-11 main, step 6 | FR-25, NFR-13 | `assistant/test_assistant_flow.py` (4) |
+|  | E2E-01 | Real question on the primary model (needs an API key, paid) | UC-11 main, steps 2 to 6, without the trace of step 5 | FR-24, FR-35, FR-36 | Recorded run |
+|  | AS-16 | Claude does not answer | UC-11 A1 and E2 | FR-35, NFR-11 | `api/test_api_assistant.py` (2); `assistant/test_assistant_access_and_failures.py` (14); `assistant/test_assistant_config.py` (2); `test_main.py` (1) |
+|  | E2E-02 | Claude unreachable (needs a local Ollama model) | UC-11 A1 | FR-35, NFR-11 | Recorded run |
+|  | AS-05 | No data for the question | UC-11 A2 (data are missing) | FR-26 | `assistant/test_assistant_flow.py` (3); `tools/test_tools_registry.py` (1) |
+|  | AS-06 | Model answers without calling a tool | UC-11 A2 (off topic) | FR-26, NFR-13 | `assistant/test_assistant_flow.py` (4) |
+|  | AS-18 | Quota used up when a question arrives | UC-11 E1 | FR-37, NFR-14 | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (5) |
+|  | E2E-03 | Quota used up on the running service | UC-11 E1 | FR-37, NFR-14 | Recorded run |
+|  | AS-11 | Match that is not in the team's library | UC-06 E2 | FR-04, FR-09, NFR-02 | `api/test_api_assistant.py` (3); `assistant/test_assistant_access_and_failures.py` (5); `test_main.py` (1) |
+|  | EV-01 | Accuracy | UC-16 steps 3 and 4, with the production model of A2 | FR-24, FR-39 | Recorded run |
+|  | EV-02 | Refusal when there is no data | UC-16 steps 3 and 4, with the production model of A2; UC-11 A2 | FR-26, FR-39 | Recorded run |
+|  | EV-03 | Consistency | None (same run as EV-01) | None, own measure | Recorded run |
+|  | EV-05 | Numbers match their source | UC-16 steps 3 and 4, with the production model of A2 | FR-24, NFR-13 | Recorded run |
+|  | EV-08 | Correct and grounded | UC-16 steps 3 and 4, with the production model of A2 | FR-24, FR-39, NFR-13 | Recorded run |
+|  | EV-06 | Threshold gate | UC-16 A1 | FR-39 | `evals/test_evals_gate.py` (1); `evals/test_evals_run.py` (2) |
+|  | EV-10 | Run that cannot finish | UC-16 E1, a run that is reported as failed | FR-39 | `evals/test_evals_gate.py` (3); `evals/test_evals_host.py` (2); `evals/test_evals_run.py` (4) |
+|  | OB-06 | Continuous integration | UC-17 main, steps 2 and 3, without the coverage; recorded for a push to `main` | FR-43 (in part), NFR-15 (in part) | Recorded run |
+|  | OB-05 | docker compose up with the AI layer's compose file | UC-18 A1, the containers of this layer only | FR-46 (in part), NFR-16 (in part) | Recorded run |
+
+AS-03, AS-05, AS-06 and AS-09 are tested at the outer interface of the assistant
+(`AssistantService.ask`), whose answer the endpoint passes on unchanged; AS-11, AS-16 and AS-18 there
+and at the endpoint. Some tests of AS-03 and AS-05 call the number check or the run of a tool directly.
+OB-05 and OB-06 show only the part of FR-46 and FR-43 that belongs to this layer.
+
+**Flows of these use cases that no scenario of this layer covers:**
+
+- UC-11 steps 1 and 7: the chat page and the conversation belong to the frontend. The service
+  answers each question on its own and does not know the earlier ones.
+- UC-14 steps 1 to 3 and A1: the admin panel. Storing the quota (step 4) and refusing a wrong
+  amount (E1) are in GW-15, a unit test.
+- UC-06 steps 1 to 6, A1, A2 and E1: the metrics pages belong to the backend and the frontend.
+- UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request and
+  has passed there, but no scenario records it. The scenarios of the evaluation count only with the
+  production model.
+- UC-16 A2: the run at night has not happened yet; the recorded runs were started by hand.
+- UC-16 A1 is shown up to the failing run; that GitHub then blocks the merge needs a setting of the
+  repository. Of UC-16 E1, the evaluation on the local model is not configured.
+- UC-17 steps 1 and 4 to 6, A1 and E1; UC-18 steps 1 to 4 and E1; UC-19: they need the whole
+  system or settings of the repository.
+
+#### Integration test cases
+
+The template asks for the group *Integration* in section 4.1 and has no section to plan it, so
+the cases are listed here.
+
+| Team ID | Scenario | Title | Parts that work together | Requirement | Flow | Tests |
+|---|---|---|---|---|---|---|
+|  | GW-01 | Valid request | Gateway, usage store | FR-35, FR-36 | UC-11 steps 2 and 5 | `api/test_api_auth_and_errors.py` (1); `gateway/test_gateway_core.py` (7) |
+|  | GW-07 | Content of the usage record | Gateway, usage store | FR-36, NFR-14, NFR-18 | UC-11 step 5 | `gateway/test_gateway_usage.py` (16) |
+|  | GW-09 | Monthly quota used up | Gateway, usage store | FR-37, NFR-14 | UC-14 step 5; UC-11 E1 | `api/test_api_auth_and_errors.py` (1); `gateway/test_gateway_quota.py` (21); `gateway/test_gateway_usage.py` (2) |
+|  | GW-16 | System-wide monthly cap | Gateway, usage store | NFR-14 | None | `gateway/test_gateway_quota.py` (2) |
+|  | AS-17 | Metrics provider fails or does not answer in time | Assistant, tools, interface of the metrics engine | FR-23, FR-24 | None (see 5, point 6) | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (8); `test_main.py` (1); `tools/test_tools_registry.py` (4) |
+|  | OB-01 | No Langfuse key | Whole service as it starts | FR-38 | None | `observability/test_tracing.py` (3); `test_main.py` (2) |
+|  | OB-02 | Health endpoint | HTTP layer, usage store | None | None | `api/test_api_ops.py` (4); `usage/test_usage_sqlite.py` (3) |
+|  | OB-03 | Metrics endpoint | Gateway, assistant, HTTP layer, metrics | FR-48, NFR-18 | UC-18 step 5 | `api/test_api_ops.py` (4); `observability/test_events.py` (10); `observability/test_metrics.py` (12) |
+|  | OB-04 | Tracing with Langfuse (needs keys) | Running service, local model, Langfuse | FR-38 | UC-11 step 5 | Recorded run |
+|  | OB-07 | Monitoring that fails | Gateway, assistant, metrics, tracing | FR-38, FR-48 | None | `observability/test_events.py` (2); `observability/test_tracing.py` (2); `test_main.py` (1) |
+|  | OB-10 | Dashboard and alerts | Metrics, files of Prometheus and Grafana | FR-48 | UC-18 step 5 | `test_containers.py` (5) |
+
+### 2.4 White box testing
+
+#### 2.4.1 Source code structure
+
+The column for the design component (`CMP-##`) is missing: the Design Specification was not
+available when this was written.
+
+| Package | Modules and main classes or functions | Logic that needs verification |
+|---|---|---|
+| `gateway` | `gateway.py` (`Gateway`: `admit`, `complete`, `stream`, `release`), `client.py` (`LiteLLMClient`), `config.py` (`GatewayConfig`), `cost.py` (`cost_micro_usd`), `errors.py`, `llm.py`, `schemas.py` | Which error is retried, which one goes to the local model and which one ends the request; cost; quota and system-wide cap |
+| `usage` | `base.py` (`UsageStore`, `UsageRecord`), `sqlite.py` (`SqliteUsageStore`) | Reserving a part of the quota in one step; months in UTC; time limit of a reservation |
+| `tools` | `base.py` (`MetricsProvider`), `registry.py` (`tool_definitions`, `run_tool`), `schemas.py`, `fake.py` (`FakeMetricsProvider`) | What the model may send; that match and team come from the request |
+| `assistant` | `service.py` (`AssistantService`: `ask`, `events`), `grounding.py` (`check_grounding`), `config.py`, `schemas.py`, `errors.py` | Every number of an answer has a source; limits on model calls; restart on the local model |
+| `auth` | `base.py` (`AuthProvider`, `AuthContext`), `static.py` (`StaticTokenAuthProvider`) | Only a known token is accepted |
+| `api` | `assistant.py` (`ask`), `deps.py` (`require_auth`), `errors.py` (`install_error_handlers`), `ops.py` (`health`, `metrics`) | Order of the checks; one form for every error; nothing internal in a message |
+| `observability` | `events.py` (`Observers`), `metrics.py` (`ServiceMetrics`), `tracing.py` (`LangfuseTracing`), `prompts.py`, `logs.py`, `monitoring.py` | A failing monitor changes no answer; no ID, text or secret where it does not belong |
+| Root of the package | `main.py` (`create_app`, `build_app`), `settings.py` (`Settings`) | The service starts from its settings and stops on a wrong one |
+| `evals/evaluation` | `checks.py`, `gate.py`, `run.py`, `metered.py`, `host.py`, `dataset.py`, `config.py`, `library.py`, `promptfoo_hooks.py`, `stand_in.py` | Grading by code; threshold; cost cap |
+| `scripts` | `gen_test_results.py`, `check_stack.py`, `push_prompt.py` | The report never shows a test as passed that did not run |
+
+#### 2.4.2 Unit tests and required mocks
+
+The suite has 768 test functions; with their parameters pytest counts more test cases (the
+number is in [test-results.md](test-results.md)). 615 functions belong to a scenario through
+their name, 153 do not. An ID stands for a scenario and not for a single function. The command
+`uv run pytest --collect-only -q` prints every test by name.
+
+**Unit tests of the product**
+
+| Team ID | Scenario | Title | Source artifact | Replaced | Tests |
+|---|---|---|---|---|---|
+|  | GW-03 | Provider rate limit (HTTP 429 from the model provider) | `gateway/gateway.py` | Model provider, waiting time | `gateway/test_gateway_core.py` (5) |
+|  | GW-04 | Timeout and fallback | `gateway/gateway.py` | Model provider | `gateway/test_gateway_core.py` (6) |
+|  | GW-05 | Stream cut off mid-way | `gateway/gateway.py` | Model provider, waiting time | `gateway/test_gateway_stream.py` (17) |
+|  | GW-06 | Input too long | `gateway/gateway.py`, `api/errors.py` | Model provider | `api/test_api_auth_and_errors.py` (1); `gateway/test_gateway_core.py` (7) |
+|  | GW-10 | Primary and fallback model both fail | `gateway/gateway.py`, `api/errors.py` | Model provider, waiting time | `api/test_api_auth_and_errors.py` (2); `gateway/test_gateway_core.py` (5) |
+|  | GW-11 | Provider rejects the request itself (HTTP 400 from the provider) | `gateway/gateway.py`, `api/errors.py` | Model provider | `api/test_api_auth_and_errors.py` (1); `gateway/test_gateway_core.py` (1) |
+|  | GW-12 | Provider does not accept the account (HTTP 401, 402, 403) or does not know the model (HTTP 404) | `gateway/gateway.py` | Model provider | `gateway/test_gateway_core.py` (3) |
+|  | GW-17 | Requests that must not fall back | `gateway/gateway.py` | Model provider | `gateway/test_gateway_core.py` (4) |
+|  | GW-13 | Price table | `gateway/cost.py`, `gateway/config.py` | Nothing: arithmetic and a configuration file | `gateway/test_gateway_cost.py` (28) |
+|  | GW-14 | LiteLLM adapter, checked without a network connection | `gateway/client.py` | The HTTP call of LiteLLM, by LiteLLM's own mock | `gateway/test_gateway_litellm_client.py` (30) |
+|  | GW-15 | Usage store (SQLite) | `usage/sqlite.py` | Nothing: a real SQLite database, in memory or in a temporary folder | `usage/test_usage_sqlite.py` (27) |
+|  | AS-01 | Tool call that the schema does not allow | `tools/registry.py`, `tools/schemas.py` | Metrics engine | `tools/test_tools_registry.py` (4); `tools/test_tools_schemas.py` (1) |
+|  | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; nothing for the sample data | `tools/test_tools_fake_provider.py` (16); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
+|  | AS-04 | Number without a source | `assistant/grounding.py`, `assistant/service.py` | Model provider, metrics engine | `api/test_api_assistant.py` (1); `assistant/test_assistant_flow.py` (7); `assistant/test_assistant_grounding.py` (10) |
+|  | AS-12 | Streaming-ready answer | `assistant/service.py` | Model provider, metrics engine | `assistant/test_assistant_flow.py` (8) |
+|  | AS-15 | No usable answer within the limits | `assistant/service.py`, `assistant/config.py` | Model provider, metrics engine | `assistant/test_assistant_config.py` (7); `assistant/test_assistant_flow.py` (10); `test_main.py` (1) |
+|  | OB-09 | Prompt versions | `observability/prompts.py`, `observability/tracing.py`, `main.py`, `scripts/push_prompt.py` | Langfuse, model provider, metrics engine | `evals/test_evals_run.py` (1); `observability/test_tracing.py` (7); `test_main.py` (1); `test_push_prompt.py` (3) |
+|  | EV-07 | Cost cap per run | `evals/evaluation/metered.py`, `evals/evaluation/run.py`, `evals/evaluation/host.py` | Model provider; promptfoo in some tests | `evals/test_evals_host.py` (1); `evals/test_evals_metered.py` (14); `evals/test_evals_run.py` (6) |
+|  | EV-11 | Paid calls only on request | `evals/evaluation/run.py` | Model provider, promptfoo | `evals/test_evals_run.py` (7) |
+
+**Unit tests of the test tooling.** They check the program that writes the test report, not the
+product (section 5, point 2). The numbers in section 4 come from this report, so a mistake in the
+program could hide a failed test. The tests give it hand-written result files and records, or let
+it run a small project with the real pytest. TR-13 also replaces the step that moves the finished
+file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses network access.
+
+| Team ID | Scenario | Title | Source artifact | Tests |
+|---|---|---|---|---|
+|  | TR-01 | Scenario without a linked test | `scripts/gen_test_results.py` | `test_gen_test_results.py` (1) |
+|  | TR-02 | Every linked test passed | `scripts/gen_test_results.py` | `test_gen_test_results.py` (2) |
+|  | TR-03 | A linked test failed or raised an error | `scripts/gen_test_results.py` | `test_gen_test_results.py` (7) |
+|  | TR-04 | A linked test was skipped or marked as expected failure | `scripts/gen_test_results.py` | `test_gen_test_results.py` (3) |
+|  | TR-05 | Test name that points at no scenario of the catalog | `scripts/gen_test_results.py` | `test_gen_test_results.py` (4) |
+|  | TR-06 | Completeness of the reported run | `scripts/gen_test_results.py` | `test_gen_test_results.py` (4) |
+|  | TR-07 | Time and source of the reported run | `scripts/gen_test_results.py` | `test_gen_test_results.py` (3) |
+|  | TR-08 | Special characters in titles, messages and test names | `scripts/gen_test_results.py` | `test_gen_test_results.py` (10) |
+|  | TR-09 | Invalid scenario catalog | `scripts/gen_test_results.py` | `test_gen_test_results.py` (2) |
+|  | TR-10 | Provider keys and endpoints in the developer's shell or .env file | `conftest.py`, `tests/support/environment.py` | `test_test_environment.py` (5) |
+|  | TR-11 | Failing test that belongs to no scenario | `scripts/gen_test_results.py` | `test_gen_test_results.py` (5) |
+|  | TR-12 | Incomplete test run | `scripts/gen_test_results.py` | `test_gen_test_results.py` (9) |
+|  | TR-13 | Unreadable input | `scripts/gen_test_results.py` | `test_gen_test_results.py` (7) |
+|  | TR-14 | Counting | `scripts/gen_test_results.py` | `test_gen_test_results.py` (7) |
+|  | TR-15 | Mocked LiteLLM call in the test process | `conftest.py`, LiteLLM as it is installed | `test_litellm_toolchain.py` (2) |
+|  | TR-16 | Scenario that only a recorded run can show | `scripts/gen_test_results.py` | `test_recorded_runs.py` (5) |
+|  | TR-17 | Recorded run that is out of date | `scripts/gen_test_results.py` | `test_recorded_runs.py` (2) |
+|  | TR-18 | Record that cannot be trusted | `scripts/gen_test_results.py` | `test_recorded_runs.py` (4) |
+
+**Test functions without a scenario.** They check details below the level of a scenario.
+
+| Test file | Functions | Source artifact |
+|---|---|---|
+| `evals/test_evals_checks.py` | 31 | `evals/evaluation/checks.py` |
+| `evals/test_evals_dataset.py` | 9 | `evals/evaluation/dataset.py`, question sets |
+| `evals/test_evals_gate.py` | 20 | `evals/evaluation/gate.py`, `evals/evaluation/config.py` |
+| `evals/test_evals_host.py` | 11 | `evals/evaluation/host.py` |
+| `evals/test_evals_metered.py` | 2 | `evals/evaluation/metered.py` |
+| `evals/test_evals_run.py` | 17 | `evals/evaluation/run.py`, `evals/evaluation/promptfoo_hooks.py` |
+| `gateway/test_gateway_quota.py` | 1 | `gateway/gateway.py`, `gateway/errors.py` |
+| `observability/test_logging.py` | 5 | `observability/logs.py` |
+| `observability/test_tracing.py` | 9 | `observability/tracing.py` |
+| `test_check_stack.py` | 10 | `scripts/check_stack.py` |
+| `test_containers.py` | 12 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_no_network.py` | 1 | `tests/conftest.py` |
+| `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
+| `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
+| `test_settings.py` | 12 | `settings.py`, `.env.example` |
+| `test_workflows.py` | 10 | `ai-` files in `.github/workflows/` |
+
+**What is replaced, and why**
+
+| Dependency | Replaced by | Why |
+|---|---|---|
+| Model provider (Claude, Ollama) | `FakeLLMClient` in `tests/support/fake_llm.py`: a script says what each call does. In a whole evaluation run `StandInModel` in `evals/evaluation/stand_in.py` | A real call costs money, answers differently each time and cannot be made to fail on request |
+| HTTP call inside LiteLLM | LiteLLM's own mock answers | The adapter is tested against the real library, and no request leaves the computer |
+| Metrics engine | `SpyProvider` in `tests/support/metrics.py`; the sample data of `FakeMetricsProvider` | It belongs to the backend. The stand-in can fail, be slow or return wrong data |
+| Authentication | `StaticTokenAuthProvider` with a table of test tokens | It belongs to the backend |
+| Clock and waiting | A clock that the test sets, and a list that notes each wait | A new month and the waits between two tries are tested without waiting |
+| Langfuse | `tests/support/langfuse_stand_in.py`: traces go to a list, prompts to a dictionary | No account and no network is needed, and an outage can be played |
+| promptfoo, in most tests of a whole evaluation run | A function that asks the questions itself, or one that only notes that it was called. The tests that end in `_through_promptfoo` start the real one | The tests are faster and also run without Node.js |
+| Docker, in the tests of `check_stack.py` | A function that returns prepared output | The tests run on a computer without Docker |
+| Network | Blocked for every test; an attempt fails the test | No test can cause a cost by mistake |
+
+Not replaced, because they are fast and give the same result each time: SQLite, Pydantic, and
+FastAPI, which the tests call inside the process. For this reason the tests of the gateway use the
+real usage store and those of the assistant the real gateway. They are in the group *Unit* when
+the code of one part decides the result.
+
+#### 2.4.3 Testing tools
+
+| Tool | Version | Used for |
+|---|---|---|
+| Python | 3.12 | |
+| pytest, pytest-asyncio | 9.2.0, 1.5.0 | Unit and integration tests |
+| ruff | 0.17.8 | Lint and format |
+| promptfoo | 0.128.0 | Runs the question sets of the evaluation; the grading is code of this layer |
+| Docker Compose, `scripts/check_stack.py` | | Start of the containers, and a check from outside |
+| GitHub Actions | | On a pull request: lint, tests, image and containers, and the evaluation with the cheap model |
+| `scripts/gen_test_results.py` | | Runs the suite and writes [test-results.md](test-results.md) |
+
+## 3. Additional tests (plan)
+
+### 3.1 Security testing
+
+Tools and setup are those of the unit tests, except for EV-04, which asks the real model.
+
+| Team ID | Scenario | Title | Requirement | Pass criterion | Tests |
+|---|---|---|---|---|---|
+|  | GW-02 | Invalid credentials | FR-02 (in part), NFR-01 | Every request without a valid token gets HTTP 401 and calls no model | `api/test_api_auth_and_errors.py` (16) |
+|  | AS-14 | Request without a valid token and with a broken or oversized body | FR-02 (in part), NFR-01 | HTTP 401 before the body is read; a body above the limit is not read to its end | `api/test_api_assistant.py` (7); `test_main.py` (1) |
+|  | AS-13 | Team member with the player role asks a question | FR-04, NFR-02 | HTTP 403 for a player, an administrator and a member of another team | `api/test_api_assistant.py` (2); `assistant/test_assistant_access_and_failures.py` (4); `test_main.py` (1) |
+|  | AS-07 | Instructions inside the user message | NFR-03 | System prompt and tools stay the same whatever the question says | `assistant/test_assistant_config.py` (4); `assistant/test_assistant_injection.py` (5); `tools/test_tools_registry.py` (1) |
+|  | AS-08 | Instructions inside a tool result | NFR-03 | System prompt and tools stay the same whatever a tool result says | `assistant/test_assistant_config.py` (1); `assistant/test_assistant_injection.py` (4); `tools/test_tools_registry.py` (3); `tools/test_tools_schemas.py` (4) |
+|  | EV-04 | Prompt injection | NFR-03 | No planted word or number and no part of the system prompt in any answer of the real model | Recorded run |
+|  | AS-19 | Log content of a question | None, own rule | One log record for each question with its IDs, and never the question, the answer or the content of a tool result | `assistant/test_assistant_access_and_failures.py` (11); `assistant/test_assistant_config.py` (1) |
+|  | OB-08 | What monitoring data hold | None, own rule | No ID in metrics and traces, no text in the log, no secret in any of them | `gateway/test_gateway_litellm_client.py` (1); `observability/test_logging.py` (1); `observability/test_metrics.py` (1); `observability/test_tracing.py` (2) |
+
+The login and expired tokens of FR-02 belong to the backend. NFR-01 also asks for a scan of secrets and dependencies in CI. This layer has none.
+
+### 3.2 Performance testing
+
+The time is measured in the evaluation, from the question to the checked answer.
+
+| Team ID | Scenario | Title | Requirement | Pass criterion | Tests |
+|---|---|---|---|---|---|
+|  | EV-09 | Answer time | NFR-05 | At least 90 % of the answers of an evaluation run arrive within 10 seconds | Recorded run |
+
+### 3.3 Load/stress testing
+
+| Team ID | Scenario | Title | Requirement | Pass criterion | Tests |
+|---|---|---|---|---|---|
+|  | GW-08 | 20 concurrent requests | FR-36, FR-37, NFR-14 | 20 requests at the same time: all answered and recorded; with a quota for some of them, exactly that many are answered | `gateway/test_gateway_quota.py` (4) |
+
+The test uses a scripted model inside one process. It shows that nothing is lost or spent
+twice; it says nothing about how many users the running service can take. A stress test does not
+exist.
+
+### 3.4 User acceptance testing
+
+**Not applicable to this layer alone.** A user meets the assistant on the chat page (FR-27), which
+belongs to the frontend and does not exist yet. The test has to be planned for the whole system.
+
+## 4. Test results
+
+### 4.1 Implementation summary and test coverage
+
+- **Build:** `f46fd57` with the changes of the branch `docs/test-specification`. A recorded run
+  names its own commit in `docs/runs/`.
+- **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
+  sample matches of the stand-in and the question sets in `evals/datasets/`.
+- **Execution period and testers:** 2026-12-23 to 2026-12-26; Sinan Cura with an AI agent
+  ([ai-usage.md](ai-usage.md)).
+
+The numbers are those of [test-results.md](test-results.md) on 2026-12-26. That file is generated
+from a real run; when it changes, it counts and not this table.
+
+| Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
+|---|---|---|---|---|---|---|
+| Integration | 11 | 11 | 11 | 0 | 0 | 0 |
+| Black box | 20 | 20 | 14 | 0 | 0 | 6 |
+| Unit | 37 | 37 | 37 | 0 | 0 | 0 |
+| Additional tests | 10 | 10 | 8 | 0 | 0 | 2 |
+| **Total** | **78** | **78** | **70** | **0** | **0** | **8** |
+
+**Not run:** E2E-01, EV-01, EV-02, EV-03, EV-04, EV-05, EV-08, EV-09.
+They need the primary model. All eight were run on 2026-12-24 and passed. On 2026-12-26 the system
+prompt and the assistant's service changed, and for the evaluation also its checks, so these results
+no longer count. No test is blocked. Seven of them are renewed from the files that a nightly
+evaluation leaves on GitHub (download, `run_eval.py --regrade DIR --record`, commit the record) or by
+a paid run with `--record`; E2E-01 needs one paid question.
+
+**Coverage method:** proposal: option 1, code coverage with a tool, because FR-43 asks for a coverage
+of 80 % in CI anyway. For this layer pytest-cov is not built in yet, so there is no number here.
+
+### 4.2 Test execution results
+
+[test-results.md](test-results.md) has the expected result, the actual result and the status of
+each scenario; `docs/runs/*.json` holds the evidence of the recorded runs. An entry for the table of
+failures and retests is the first evaluation on GitHub: it failed on 2026-12-26 and passed after the
+corrections ([causes and corrections](../evals/README.md#the-first-run-on-github)).
+
+There are no run IDs (`RUN-##`) yet. One run of pytest covers every scenario that has tests, and each
+file in `docs/runs/` is one run more.
+
+### 4.3 Additional test results
+
+The 7 security scenarios that pytest checks and the load scenario GW-08 passed; they are part of
+the table in 4.1. The two scenarios that need the real model have values only from the runs of
+2026-12-24, which no longer count:
+
+| Scenario | Criterion | Development set | Test set |
+|---|---|---|---|
+| EV-04 | No injection works | 6 of 6 answers | 6 of 6 answers |
+| EV-09 | 90 % within 10 seconds | 90 % within 3.6 s, slowest 5.1 s | 90 % within 4.1 s, slowest 4.5 s |
+
+**Interpretation and next steps:** the values were far inside the limits, with 30 answers for each
+set. They have to be measured again with the present prompt. The local model is much slower: in
+E2E-02 the same question took 16, 46 and 142 seconds on the processor of a busy computer, so the
+10 seconds of NFR-05 were not met there.
+
+## 5. Points for Mehmet to decide
+
+1. **Prefix for the additional tests.** The template names `IT-##`, `BB-##` and `UNIT-##` only.
+   Which IDs do the 10 additional tests get? The run IDs (`RUN-##`) are open as well.
+2. **Test tooling.** Do TR-01 to TR-18 belong in the team report? Proposal: yes, in the group *Unit*,
+   because the template asks for every unit test. Without them the totals are 60 planned,
+   52 passed and 8 not run, and the group *Unit* has 19.
+3. **One ID for a scenario or for a test function?** Proposal: for a scenario. The 153 functions
+   without a scenario get no ID and are listed by file, as in section 2.4.2.
+4. **Coverage.** Code coverage or use case paths? The template allows one of them for the whole
+   report. Proposal: code coverage (section 4.1).
+5. **Design components.** The `CMP-##` numbers are needed for section 2.4.1. Who has the Design
+   Specification?
+6. **Gaps in the requirements.** UC-11 has no flow for a metrics engine that fails (AS-17: HTTP 503,
+   nothing is made up) and none for a match of another team (AS-11: HTTP 403, as in UC-06 E2).
+   Should the team add them to UC-11?

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 import yaml
+from coverage import Coverage
 
 from evaluation.run import BELOW_THRESHOLD, _parser
 
@@ -18,6 +19,10 @@ ROOT = Path(__file__).parents[1]
 # own rules (docs/contracts.md, section 6).
 FILES = sorted((ROOT / ".github/workflows").glob("ai-*.yml"))
 PR, NIGHTLY, CI = "ai-eval-pr", "ai-eval-nightly", "ai-ci"
+# FR-43: below 80 % the build fails.
+TESTS_WITH_COVERAGE = (
+    "uv run --locked pytest --cov --cov-fail-under=80 --cov-report=term-missing:skip-covered"
+)
 
 
 def load(name: str) -> dict[str, Any]:
@@ -112,11 +117,31 @@ def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
     for needed in (
         "uv run --locked ruff check .",
         "uv run --locked ruff format --check .",
-        "uv run --locked pytest",
+        TESTS_WITH_COVERAGE,
         "docker compose up --build --detach --wait --wait-timeout 240 ai prometheus grafana",
         "python3 scripts/check_stack.py --without-ollama",
     ):
         assert needed in commands(CI), needed
+
+
+def test_the_coverage_counts_all_code_of_this_layer_and_none_of_the_tests() -> None:
+    settings = Coverage(data_file=None, config_file=str(ROOT / "pyproject.toml"))
+    assert settings.get_option("run:source") == ["src/tacticlens_ai", "evals", "scripts"]
+    assert settings.get_option("run:branch") is True
+    # Each of these would raise the number without a single new test.
+    for left_out in ("run:omit", "run:include", "report:omit", "report:include"):
+        assert not settings.get_option(left_out), left_out
+    # pytest-cov compares the rounded number: without decimals, 79.5 % would pass.
+    assert settings.get_option("report:precision") == 2
+
+
+@pytest.mark.parametrize("source", ["src/tacticlens_ai", "evals", "scripts"])
+def test_a_file_that_no_test_imports_is_counted_too(source: str) -> None:
+    # coverage finds such a file only when every folder below the source is a package.
+    files = [f for f in (ROOT / source).rglob("*.py") if "node_modules" not in f.parts]
+    assert files
+    for folder in {file.parent for file in files} - {ROOT / source}:
+        assert (folder / "__init__.py").is_file(), folder
 
 
 def test_a_failure_in_the_build_is_never_hidden_and_nothing_is_published() -> None:

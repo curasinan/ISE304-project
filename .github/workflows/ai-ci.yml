@@ -44,7 +44,10 @@ jobs:
       - run: uv sync --locked
       - working-directory: evals
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: uv run --locked pytest
+      # What is measured is set in pyproject.toml. Below 80 % this step fails (FR-43).
+      - run: >-
+          uv run --locked pytest --cov --cov-fail-under=80
+          --cov-report=term-missing:skip-covered
 
   image:
     name: Image and containers

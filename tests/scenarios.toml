@@ -497,7 +497,7 @@ evidence = "run"
 id = "OB-06"
 section = "D"
 title = "Continuous integration"
-expected = "GitHub Actions runs lint, tests and the image build without any API key."
+expected = "GitHub Actions runs lint, the tests with a coverage of at least 80 % and the image build without any API key."
 evidence = "run"
 
 [[scenario]]

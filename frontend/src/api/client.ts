@@ -31,6 +31,11 @@ const NETWORK_ERROR: ApiErrorBody = {
   message: 'The server cannot be reached. Check your connection and try again.',
 }
 
+const TIMEOUT_ERROR: ApiErrorBody = {
+  code: 'timeout',
+  message: 'The server did not answer in time. Please try again.',
+}
+
 const UNKNOWN_ERROR: ApiErrorBody = {
   code: 'unknown_error',
   message: 'Something went wrong. Please try again.',
@@ -38,8 +43,10 @@ const UNKNOWN_ERROR: ApiErrorBody = {
 
 export function toApiError(error: unknown): ApiErrorBody {
   if (!(error instanceof AxiosError)) return UNKNOWN_ERROR
-  if (!error.response) return NETWORK_ERROR
-  const body = error.response.data as Partial<ApiErrorBody> | undefined
+  if (!error.response) return error.code === AxiosError.ECONNABORTED ? TIMEOUT_ERROR : NETWORK_ERROR
+  const data = error.response.data as (Partial<ApiErrorBody> & { error?: Partial<ApiErrorBody> }) | undefined
+  // The assistant service puts the same two fields inside "error".
+  const body = data?.error ?? data
   if (body && typeof body.code === 'string' && typeof body.message === 'string') {
     return body as ApiErrorBody
   }

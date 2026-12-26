@@ -1,4 +1,5 @@
-import { NavLink, Navigate, Outlet, useParams } from 'react-router-dom'
+import { Sparkles } from 'lucide-react'
+import { Link, NavLink, Navigate, Outlet, useParams } from 'react-router-dom'
 import { useMatch } from '../../api/matches'
 import { useTeam } from '../../auth/TeamContext'
 import { QueryError } from '../../components/ui/QueryError'
@@ -40,6 +41,15 @@ export function MatchLayout() {
           {match.match_date} · {match.season_label}
         </span>
         <SampleBadge source={match.source} />
+        {membership?.role !== 'player' && (
+          <Link
+            to={`/analyst?match=${encodeURIComponent(match.match_id)}`}
+            className="ml-auto flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold hover:bg-canvas"
+          >
+            <Sparkles size={16} aria-hidden className="text-brand-600" />
+            Ask the AI analyst
+          </Link>
+        )}
       </header>
       <nav aria-label="Match" className="mt-3 mb-4 flex overflow-x-auto border-b border-line text-sm">
         {tabs.map(({ path, label }) => (

@@ -52,6 +52,36 @@ export interface ApiErrorBody {
   field?: string
 }
 
+export interface AssistantQuestion {
+  team_id: string
+  match_id: string
+  question: string
+}
+
+/** One statistic an answer is based on (FR-25). */
+export interface UsedStat {
+  id: string
+  name: string
+  value: number
+  unit: string
+  match_id: string
+  team: string | null
+  player: string | null
+}
+
+export interface AssistantAnswer {
+  request_id: string
+  /** Plain text: never render it as Markdown or HTML. */
+  answer: string
+  status: 'answered' | 'no_data' | 'refused'
+  used_stats: UsedStat[]
+  used_tools: string[]
+  /** `sample` is only used by the mock API. */
+  model: string
+  /** True when the local model wrote the answer (UC-11 A1). */
+  fallback_used: boolean
+}
+
 /** `sample` is only used by the mock API. */
 export type MatchSource = 'statsbomb' | 'metrica' | 'idsse' | 'upload' | 'sample'
 

@@ -2,7 +2,7 @@ import type { HeatmapData, HeatmapFilter, MatchDetail, MatchPlayer, Shot, Side }
 
 /** Invented sample matches. The first one has the numbers of screen UI-05 in the Requirements Analysis. */
 
-interface MockMatch {
+export interface MockMatch {
   team_id: string
   season_id: string
   detail: MatchDetail

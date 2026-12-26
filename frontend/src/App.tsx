@@ -1,7 +1,9 @@
+import type { ReactNode } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { RequireAccess, RequireAuth, StartPageRedirect } from './auth/guards'
 import { AppLayout } from './components/layout/AppLayout'
 import { NAV_ITEMS } from './components/layout/navigation'
+import { AnalystPage } from './pages/analyst/AnalystPage'
 import { AuthLayout } from './pages/auth/AuthLayout'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { InvitationPage } from './pages/auth/InvitationPage'
@@ -15,6 +17,12 @@ import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
 import { ShotsPage } from './pages/matches/ShotsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { CreateTeamPage } from './pages/team/CreateTeamPage'
+
+/** The pages of the menu that exist already. */
+const PAGES: Record<string, ReactNode> = {
+  '/matches': <MatchesPage />,
+  '/analyst': <AnalystPage />,
+}
 
 export function App() {
   return (
@@ -32,7 +40,7 @@ export function App() {
           <Route path="/teams/new" element={<CreateTeamPage />} />
           {NAV_ITEMS.map(({ path, label, allow }) => (
             <Route key={path} element={<RequireAccess allow={allow} />}>
-              <Route path={path} element={path === '/matches' ? <MatchesPage /> : <ComingSoonPage title={label} />} />
+              <Route path={path} element={PAGES[path] ?? <ComingSoonPage title={label} />} />
             </Route>
           ))}
           <Route element={<RequireAccess allow={['coach', 'analyst', 'player']} />}>

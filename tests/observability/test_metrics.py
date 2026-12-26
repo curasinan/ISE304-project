@@ -21,6 +21,7 @@ from tacticlens_ai.gateway.schemas import MonthBudget
 from tacticlens_ai.observability.events import RequestFinished
 from tacticlens_ai.observability.metrics import ERROR_KINDS, OUTCOMES, ServiceMetrics
 from tacticlens_ai.tools.base import MetricsUnavailable
+from tacticlens_ai.usage import UsageRecord
 
 MODELS = (PRIMARY, CHEAP, LOCAL)
 
@@ -104,6 +105,21 @@ async def test_ob03_a_refusal_by_the_limit_of_all_teams_is_counted_as_such() -> 
 
     refusals = "tacticlens_llm_quota_refusals_total"
     assert value(metrics, refusals, purpose="assistant", scope="system") == 1
+
+
+async def test_ob03_a_lost_usage_record_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The alert UsageRecordsLost watches this number.
+    metrics = ServiceMetrics(MODELS)
+    h = make_gateway(observers=[metrics])
+
+    async def fail(row: UsageRecord) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(h.store, "record", fail)
+
+    await h.gateway.complete(ask())
+
+    assert value(metrics, "tacticlens_usage_records_lost_total") == 1
 
 
 def test_ob03_what_can_happen_is_zero_before_it_happens() -> None:

@@ -139,6 +139,8 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         raise AssertionError("promptfoo was started")
 
     monkeypatch.setattr(run, "start_promptfoo", note)
+    # So that these tests do not need promptfoo, which is never started here.
+    monkeypatch.setattr(run, "promptfoo_command", lambda: ["promptfoo"])
     return attempts
 
 

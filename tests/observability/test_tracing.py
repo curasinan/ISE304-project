@@ -33,9 +33,9 @@ from support.langfuse_stand_in import (
     sent,
     tracing,
 )
-from support.metrics import COACH, MATCH, TEAM
+from support.metrics import COACH, MATCH, OUTSIDER, TEAM
 from support.waiting import until
-from tacticlens_ai.assistant.errors import UngroundedAnswer
+from tacticlens_ai.assistant.errors import Forbidden, UngroundedAnswer
 from tacticlens_ai.observability.prompts import publish_prompt
 from tacticlens_ai.observability.tracing import build_tracing, trace_id
 
@@ -180,6 +180,16 @@ async def test_an_answer_that_was_held_back_is_marked() -> None:
     assert shown(question, "observation.level") == "ERROR"
     assert shown(question, "observation.status_message") == "ungrounded_answer"
     assert len(calls) == 3
+
+
+async def test_a_question_refused_before_any_model_call_leaves_no_trace() -> None:
+    exporter = InMemorySpanExporter()
+    with tracing(exporter=exporter) as traces:
+        rig = make_assistant(observers=[traces])
+        with pytest.raises(Forbidden):
+            await ask_assistant(rig, ctx=OUTSIDER)
+
+        assert sent(traces, exporter) == []
 
 
 async def test_a_call_outside_of_a_question_is_a_trace_of_its_own() -> None:

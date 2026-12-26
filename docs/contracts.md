@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.11 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
+**Status: proposal v0.12 (2026-12-26). Only section 6 is agreed, with Mehmet; the rest is not.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -14,7 +14,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.11 records in section 6
+yet is in the status table in `README.md`. Version 0.12 records in section 6 that
+the coverage is measured. Version 0.11 records there
 the team IDs of the scenarios, the settings on GitHub and the start of the review.
 Version 0.10 records there that the branches are joined and that the proposal for the
 test plan is written. Version 0.9
@@ -909,8 +910,8 @@ below hold in any case:
 
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
   image build and a start of the containers), `ai-eval-pr.yml` and
-  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub
-  (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
+  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, before it measured the
+  coverage (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
   (`evals/README.md`); the nightly one has not run yet. They do not change or
   replace any workflow Mehmet owns.
@@ -953,8 +954,10 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    tooling have none and stay out of the team report. Mehmet's other decisions on the test
    plan are in section 5 of that file.*
 2. **Coverage (FR-43).** The AI layer has a threshold of 80 % of its own, measured with
-   pytest-cov in `ai-ci.yml`. *Not built yet.* Mehmet measured 99 % on `main`; that
-   was not repeated here.
+   pytest-cov in `ai-ci.yml`. *Done:* lines and branches together, for `src/tacticlens_ai/`,
+   `evals/` and `scripts/`. On 2026-12-26 it was 98 % for all three and 99 % for the
+   service alone; Mehmet had measured 99 % on `main`. The numbers are in section 4.1 of
+   [test-specification-ai-layer.md](test-specification-ai-layer.md).
 3. **Required check.** `ai-eval-pr.yml` becomes a required check after the secret
    `ANTHROPIC_API_KEY` is set and the check has passed on one pull request. Both are
    done, and the rule on GitHub is set since 2026-12-26. The way for a pull request from a

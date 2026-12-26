@@ -26,6 +26,7 @@ dev = [
     "httpx2>=2.18,<3",
     "ruff>=0.17.8,<0.18",
     "pyyaml>=6.0.5,<7",  # reads the question sets of the evaluation and the workflow files
+    "pytest-cov>=7.1,<8",  # the threshold of 80 % is in .github/workflows/ai-ci.yml
 ]
 
 [build-system]
@@ -65,3 +66,12 @@ filterwarnings = [
     # this project. Do not give a TypedDict of this project ReadOnly fields.
     "ignore:.*`ReadOnly` qualifier.*:UserWarning:pydantic",
 ]
+
+[tool.coverage.run]
+# All code of this layer: the service, the evaluation and the scripts, also files that no
+# test imports. Code that only runs in another process counts as not covered.
+source = ["src/tacticlens_ai", "evals", "scripts"]
+branch = true
+
+[tool.coverage.report]
+precision = 2  # the threshold is compared with the rounded number; without this 79.5 % passes

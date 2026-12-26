@@ -11,7 +11,7 @@ here.
 | A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on a processor that took 16 to 142 seconds. Not yet reviewed by a teammate |
 | B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). A teammate has reviewed only the changes of 2026-12-26 |
 | C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets with the prompt of 2026-12-24 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). The nightly one has not run. A teammate has reviewed only the changes of 2026-12-26 |
-| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the image and started everything on one computer, and all 13 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests and image passed on GitHub ([record](docs/runs/ob-06.json)). Not yet reviewed by a teammate |
+| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the image and started everything on one computer, and all 13 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests and image passed on GitHub ([record](docs/runs/ob-06.json), from before the coverage was measured there). Not yet reviewed by a teammate |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
@@ -30,6 +30,7 @@ proposal; so far only its section on tests and CI is agreed, with Mehmet.
 ```bash
 uv sync --locked
 uv run pytest
+uv run pytest --cov   # the same with the coverage; on GitHub the tests fail below 80 %
 uv run ruff check .
 uv run ruff format --check .
 ```

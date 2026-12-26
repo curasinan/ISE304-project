@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       // Used when the mock API is switched off (see .env.development).
       '/api': 'http://localhost:8000',
+      '/assistant': 'http://localhost:8100',
     },
   },
   test: {

@@ -13,7 +13,7 @@ function fail(status: number, code: string, message: string, field?: string) {
 
 const unauthorized = () => fail(401, 'invalid_token', 'Sign in to continue.')
 
-function currentUser(request: Request) {
+export function currentUser(request: Request) {
   const token = request.headers.get('Authorization')?.replace('Bearer ', '') ?? ''
   if (!token.startsWith(TOKEN_PREFIX)) return undefined
   return db.users.find((user) => user.user_id === token.slice(TOKEN_PREFIX.length))

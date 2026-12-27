@@ -1,4 +1,4 @@
-# The web client behind nginx, which also passes /api on to the services (nginx.conf).
+# The web client behind nginx, which also passes the paths of the services on (nginx.conf).
 # Build it with "docker compose build frontend"; the context is the root of the repository.
 
 FROM node:22.24.0-alpine AS build
@@ -10,6 +10,9 @@ COPY frontend ./
 # "true" builds the sample data and the sample accounts in (frontend/README.md).
 ARG VITE_ENABLE_MOCKS=false
 ARG VITE_MOCK_ASSISTANT=true
+# The dashboards that the admin panel links to; empty: "Not connected yet".
+ARG VITE_GRAFANA_URL=
+ARG VITE_LANGFUSE_URL=
 RUN npm run build
 
 # Runs as the user "nginx" and listens on 8080.

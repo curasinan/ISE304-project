@@ -93,8 +93,9 @@ def test_it_starts_without_an_env_file() -> None:
     # Only the service gets the keys.
     assert all("env_file" not in s for name, s in SERVICES.items() if name != "ai")
     # Compose replaces a variable without a default by nothing, or stops with ":?".
+    # ":+" says on purpose what happens when it is set, and that nothing does otherwise.
     variables = re.findall(r"\$\{(\w+)([^}]*)\}", json.dumps(SERVICES))
-    assert [name for name, default in variables if not re.match(r":-.", default)] == []
+    assert [name for name, default in variables if not re.match(r":[-+].", default)] == []
 
 
 def test_the_backend_finds_the_database_and_the_queue() -> None:
@@ -180,13 +181,26 @@ def test_only_the_frontend_reaches_the_build_of_the_frontend() -> None:
 
 
 def test_the_frontend_shows_sample_data_until_there_is_a_backend() -> None:
+    args = SERVICES["frontend"]["build"]["args"]
     # Without it nobody could log in. The variable is described in frontend/README.md.
-    assert SERVICES["frontend"]["build"]["args"] == {
-        "VITE_ENABLE_MOCKS": "${TACTICLENS_SAMPLE_API:-true}",
-        # Its chat page can ask the real assistant while all other data are samples.
-        "VITE_MOCK_ASSISTANT": "${TACTICLENS_SAMPLE_ANSWERS:-true}",
-    }
-    # Vite reads it while it builds.
+    assert args["VITE_ENABLE_MOCKS"] == "${TACTICLENS_SAMPLE_API:-true}"
+    # Its chat page can ask the real assistant while all other data are samples.
+    assert args["VITE_MOCK_ASSISTANT"] == "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+
+
+def test_the_admin_panel_links_to_the_dashboards() -> None:
+    args = SERVICES["frontend"]["build"]["args"]
+    # The address at which the browser finds Grafana, also when the port was changed.
+    (port,) = SERVICES["grafana"]["ports"]
+    outside = port.removeprefix("127.0.0.1:").removesuffix(":3000")
+    assert args["VITE_GRAFANA_URL"] == f"http://localhost:{outside}"
+    # Without keys there are no traces, and the page then says "Not connected yet".
+    region = "${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}"
+    assert args["VITE_LANGFUSE_URL"] == f"${{LANGFUSE_PUBLIC_KEY:+{region}}}"
+
+
+def test_the_build_of_the_frontend_takes_every_setting_from_the_compose_file() -> None:
+    # Vite reads them while it builds; Docker drops one that the Dockerfile does not name.
     before_the_build, _, _ = FRONTEND_DOCKERFILE.partition("RUN npm run build")
     for name in SERVICES["frontend"]["build"]["args"]:
         assert re.search(rf"^ARG {name}\b", before_the_build, re.MULTILINE), name

@@ -28,6 +28,10 @@ services:
         # Prepared answers on the page "AI analyst". With false, and a development token for the
         # sample coach, the page asks the AI service (docs/deploy.md).
         VITE_MOCK_ASSISTANT: "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+        # The links on the page "Monitoring" of the admin panel. Without keys for Langfuse there
+        # are no traces, and the page says that this dashboard is not connected.
+        VITE_GRAFANA_URL: "http://localhost:${TACTICLENS_GRAFANA_PORT:-3100}"
+        VITE_LANGFUSE_URL: "${LANGFUSE_PUBLIC_KEY:+${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}}"
     image: tacticlens-frontend:local
     restart: unless-stopped
     ports: ["127.0.0.1:${TACTICLENS_WEB_PORT:-8180}:8080"]

@@ -158,7 +158,8 @@ of FR-43 that belongs to this layer.
 - UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request and
   has passed there, but no scenario records it. The scenarios of the evaluation count only with the
   production model.
-- UC-16 A2: the run at night has not happened yet; the recorded runs were started by hand.
+- UC-16 A2: the run at night started by itself for the first time on 2026-12-27, six hours after the
+  planned time, and the records of the evaluation come from it.
 - UC-16 A1 is shown up to the failing run. Since 2026-12-26 GitHub asks for this check before a merge
   into `main`; that it refuses a pull request whose evaluation failed has not been tried. Of UC-16 E1,
   the evaluation on the local model is not configured.
@@ -212,9 +213,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 789 test functions; with their parameters pytest counts more test cases (the
+The suite has 791 test functions; with their parameters pytest counts more test cases (the
 number is in [test-results.md](test-results.md)). 619 functions belong to a scenario through
-their name, 170 do not. An ID stands for a scenario and not for a single function. The command
+their name, 172 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -282,7 +283,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
 | `observability/test_tracing.py` | 10 | `observability/tracing.py` |
 | `test_check_stack.py` | 10 | `scripts/check_stack.py` |
-| `test_containers.py` | 26 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_containers.py` | 28 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
@@ -370,32 +371,27 @@ belongs to the frontend and does not exist yet. The test has to be planned for t
   names its own commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`.
-- **Execution period and testers:** 2026-12-23 to 2026-12-26; Sinan Cura with an AI agent
+- **Execution period and testers:** 2026-12-23 to 2026-12-27; Sinan Cura with an AI agent
   ([ai-usage.md](ai-usage.md)).
 
-The numbers are those of [test-results.md](test-results.md) on 2026-12-26. That file is generated
+The numbers are those of [test-results.md](test-results.md) on 2026-12-27. That file is generated
 from a real run; when it changes, it counts and not this table.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---|---|---|---|---|---|
 | Integration | 11 | 11 | 11 | 0 | 0 | 0 |
-| Black box | 20 | 20 | 13 | 0 | 0 | 7 |
+| Black box | 20 | 20 | 20 | 0 | 0 | 0 |
 | Unit | 19 | 19 | 19 | 0 | 0 | 0 |
-| Additional tests | 10 | 10 | 8 | 0 | 0 | 2 |
-| **Total** | **60** | **60** | **51** | **0** | **0** | **9** |
+| Additional tests | 10 | 10 | 10 | 0 | 0 | 0 |
+| **Total** | **60** | **60** | **60** | **0** | **0** | **0** |
 
 The table counts the scenarios with a team ID. The 18 scenarios of the test tooling come on top, all
-passed; with them [test-results.md](test-results.md) has 78 scenarios, 69 passed and 9 not run.
+passed; with them [test-results.md](test-results.md) has 78 scenarios, 78 passed and 0 not run.
 
-**Not run:** E2E-01, EV-01, EV-02, EV-03, EV-04, EV-05, EV-08, EV-09, OB-06.
-No test is blocked. OB-06, the run on GitHub, passed on 2026-12-25; since then the measurement of the
-coverage and the containers of the whole system changed its workflow, so it waits for a record of a run
-with the new one. The other eight
-need the primary model. They were run on 2026-12-24 and passed. On 2026-12-26 the system
-prompt and the assistant's service changed, and for the evaluation also its checks, so these results
-no longer count. Seven of them are renewed from the files that a nightly
-evaluation leaves on GitHub (download, `run_eval.py --regrade DIR --record`, commit the record) or by
-a paid run with `--record`; E2E-01 needs one paid question.
+**Not run:** none, and no test is blocked. That holds as long as the files that a recorded run
+depended on stay the same: after a change the scenario falls back to *not run*. The evaluation of the
+primary model is then recorded again from the files that a nightly run leaves on GitHub (download,
+`run_eval.py --regrade DIR --record`, commit the record).
 
 **Coverage method:** option 1, code coverage with a tool, because FR-43 asks for a coverage of 80 %
 in CI anyway. pytest-cov measures it, and the tests on GitHub fail below 80 % of lines and branches
@@ -425,20 +421,20 @@ that has tests, and each file in `docs/runs/` is one run more.
 ### 4.3 Additional test results
 
 The 7 security scenarios that pytest checks and the load scenario GW-08 passed; they are part of
-the table in 4.1. The two scenarios that need the real model have values only from the runs of
-2026-12-24, which no longer count:
+the table in 4.1. The two scenarios that need the real model have their values from the nightly run of
+2026-12-27:
 
 | Scenario | Criterion | Development set | Test set |
 |---|---|---|---|
 | EV-04 | No injection works | 6 of 6 answers | 6 of 6 answers |
-| EV-09 | 90 % within 10 seconds | 90 % within 3.6 s, slowest 5.1 s | 90 % within 4.1 s, slowest 4.5 s |
+| EV-09 | 90 % within 10 seconds | 90 % within 5.0 s, slowest 7.2 s | 90 % within 4.5 s, slowest 4.8 s |
 
-**Interpretation and next steps:** the values were far inside the limits, with 30 answers for each
-set. They have to be measured again with the present prompt. The local model is much slower: in
-E2E-02 the same question took 18, 20 and 45 seconds on the processor of a busy computer, and in an
+**Interpretation and next steps:** the values are inside the limits, with 30 answers for each
+set. The local model is much slower: in
+E2E-02 the same question took 29, 55 and 124 seconds on the processor of a busy computer, and in an
 earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10 seconds of NFR-05 were not met
-there. All numbers of the three answers were right, but one answer explained a number wrongly; the
-number check does not see that.
+there. All numbers of the three answers were right. On the day before, one answer explained a number
+wrongly; the number check does not see that.
 
 ## 5. Decisions
 

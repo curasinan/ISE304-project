@@ -54,6 +54,115 @@ jobs:
         working-directory: backend
         run: pytest --cov=. --cov-fail-under=80
 
+  security:
+    name: Security scans (secrets, dependencies)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks reads the commits of the pull request, not the whole history
+      # NFR-01: no key or password may be committed. Fails when gitleaks finds one.
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # NFR-01: known vulnerabilities in the packages that backend/requirements.txt lists. Their own
+      # dependencies, uv.lock and evals/package-lock.json are not scanned.
+      - name: Python dependencies (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt --no-deps --disable-pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Web client dependencies (npm audit, high and critical)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: End-to-end test dependencies (npm audit, high and critical)
+        working-directory: e2e
+        run: npm audit --audit-level=high
+
+  api-contract:
+    name: API contract tests (real backend, PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: tacticlens
+          POSTGRES_PASSWORD: tacticlens-ci
+          POSTGRES_DB: tacticlens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tacticlens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://tacticlens:tacticlens-ci@localhost:5432/tacticlens
+      LOG_EMAIL_LINKS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install the backend
+        working-directory: backend
+        run: pip install -r requirements.txt
+      # The secret and the demo password exist only in this run.
+      - name: Make the secrets of this run
+        run: |
+          JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')
+          # The suffix keeps the password rule of the backend (a letter and a digit) true for every value.
+          DEMO_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(24) + "-1a")')
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DEMO_PASSWORD"
+          echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
+          echo "DEMO_PASSWORD=$DEMO_PASSWORD" >> "$GITHUB_ENV"
+      - name: Migrate and seed the database
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          python -m app.seed
+      - name: Start the backend
+        working-directory: backend
+        run: |
+          nohup uvicorn --factory app.main:create_app --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8000/api/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "The backend did not start:"
+          cat "$RUNNER_TEMP/backend.log"
+          exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - run: npm ci
+        working-directory: e2e
+      - name: API contract tests (BB-06 to BB-26)
+        working-directory: e2e
+        env:
+          API_URL: http://localhost:8000
+        run: npx playwright test api-contract
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: api-contract-backend-log
+          path: ${{ runner.temp }}/backend.log
+          retention-days: 7
+
   e2e:
     name: End-to-end tests (Playwright)
     runs-on: ubuntu-latest

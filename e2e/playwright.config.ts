@@ -14,10 +14,13 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   // Starts the web client with the mock API (see frontend/.env.development).
-  webServer: {
-    command: `npm run dev --prefix ../frontend -- --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  // Not needed when API_URL is set: the API contract tests only talk to the real backend.
+  webServer: process.env.API_URL
+    ? undefined
+    : {
+        command: `npm run dev --prefix ../frontend -- --port ${PORT} --strictPort`,
+        url: `http://localhost:${PORT}`,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 })

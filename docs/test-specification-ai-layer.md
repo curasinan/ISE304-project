@@ -78,7 +78,8 @@ scenario falls back to *not run* and the run has to be repeated.
   layer, and the containers of the whole system: that they start and reach each other.
 - **Not tested here:** what the backend, the metrics engine and the frontend of the team do. The
   tests run with stand-ins for them (section 2.4.2). Only the containers (OB-05) run with the real
-  backend: that it starts, that it can be reached, and that the AI layer asks it about a token.
+  backend: that it starts, that it can be reached, and that the AI layer asks it about a token. The
+  questions of E2E-02 and E2E-03 are asked there too, about a match of the backend.
 
 ### 2.3 Black box testing
 
@@ -135,7 +136,7 @@ number in brackets is the number of test functions.
 | BB-34 | AS-06 | Model answers without calling a tool | UC-11 A2 (off topic) | FR-26, NFR-13 | `assistant/test_assistant_flow.py` (4) |
 | BB-35 | AS-18 | Quota used up when a question arrives | UC-11 E1 | FR-37, NFR-14 | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (5) |
 | BB-36 | E2E-03 | Quota used up on the running service | UC-11 E1 | FR-37, NFR-14 | Recorded run |
-| BB-37 | AS-11 | Match that is not in the team's library | UC-06 E2 | FR-04, FR-09, NFR-02 | `api/test_api_assistant.py` (3); `assistant/test_assistant_access_and_failures.py` (5); `test_main.py` (1) |
+| BB-37 | AS-11 | Match that is not in the team's library | UC-06 E2 | FR-04, FR-09, NFR-02 | `api/test_api_assistant.py` (3); `assistant/test_assistant_access_and_failures.py` (5); `test_main.py` (1); `tools/test_tools_backend_provider.py` (6) |
 | BB-38 | EV-01 | Accuracy | UC-16 steps 3 and 4, with the production model of A2 | FR-24, FR-39 | Recorded run |
 | BB-39 | EV-02 | Refusal when there is no data | UC-16 steps 3 and 4, with the production model of A2; UC-11 A2 | FR-26, FR-39 | Recorded run |
 | BB-40 | EV-03 | Consistency | None (same run as EV-01) | None, own measure | Recorded run |
@@ -188,7 +189,7 @@ the cases are listed here.
 | IT-02 | GW-07 | Content of the usage record | Gateway, usage store | FR-36, NFR-14, NFR-18 | UC-11 step 5 | `gateway/test_gateway_usage.py` (16); `test_main.py` (2) |
 | IT-03 | GW-09 | Monthly quota used up | Gateway, usage store | FR-37, NFR-14 | UC-14 step 5; UC-11 E1 | `api/test_api_auth_and_errors.py` (1); `gateway/test_gateway_quota.py` (21); `gateway/test_gateway_usage.py` (2) |
 | IT-04 | GW-16 | System-wide monthly cap | Gateway, usage store | NFR-14 | None | `gateway/test_gateway_quota.py` (2); `usage/test_usage_postgres.py` (1) |
-| IT-05 | AS-17 | Metrics provider fails or does not answer in time | Assistant, tools, interface of the metrics engine | FR-23, FR-24 | None (see the note in 2.3.2) | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (8); `test_main.py` (1); `tools/test_tools_registry.py` (4) |
+| IT-05 | AS-17 | Metrics provider fails or does not answer in time | Assistant, tools, interface of the metrics engine | FR-23, FR-24 | None (see the note in 2.3.2) | `api/test_api_assistant.py` (1); `assistant/test_assistant_access_and_failures.py` (8); `test_main.py` (1); `tools/test_tools_backend_provider.py` (7); `tools/test_tools_registry.py` (4) |
 | IT-06 | OB-01 | No Langfuse key | Whole service as it starts | FR-38 | None | `observability/test_tracing.py` (3); `test_main.py` (2) |
 | IT-07 | OB-02 | Health endpoint | HTTP layer, usage store | None | None | `api/test_api_ops.py` (5); `usage/test_usage_postgres.py` (3); `usage/test_usage_sqlite.py` (3) |
 | IT-08 | OB-03 | Metrics endpoint | Gateway, assistant, HTTP layer, metrics | FR-48, NFR-18 | UC-18 step 5 | `api/test_api_ops.py` (4); `observability/test_events.py` (10); `observability/test_metrics.py` (13) |
@@ -207,7 +208,7 @@ available. Mehmet asks the team who has it.
 |---|---|---|---|
 |  | `gateway` | `gateway.py` (`Gateway`: `admit`, `complete`, `stream`, `release`), `client.py` (`LiteLLMClient`), `config.py` (`GatewayConfig`), `cost.py` (`cost_micro_usd`), `errors.py`, `llm.py`, `schemas.py` | Which error is retried, which one goes to the local model and which one ends the request; cost; quota and system-wide cap |
 |  | `usage` | `base.py` (`UsageStore`, `UsageRecord`), `postgres.py` (`PostgresUsageStore`), `sqlite.py` (`SqliteUsageStore`) | Reserving a part of the quota in one step; months in UTC; time limit of a reservation |
-|  | `tools` | `base.py` (`MetricsProvider`), `registry.py` (`tool_definitions`, `run_tool`), `schemas.py`, `fake.py` (`FakeMetricsProvider`) | What the model may send; that match and team come from the request |
+|  | `tools` | `base.py` (`MetricsProvider`), `registry.py` (`tool_definitions`, `run_tool`), `schemas.py`, `fake.py` (`FakeMetricsProvider`), `backend.py` (`BackendMetricsProvider`) | What the model may send; that match and team come from the request; that a failure of the backend never looks like missing data |
 |  | `assistant` | `service.py` (`AssistantService`: `ask`, `events`), `grounding.py` (`check_grounding`), `config.py`, `schemas.py`, `errors.py` | Every number of an answer has a source; limits on model calls; restart on the local model |
 |  | `auth` | `base.py` (`AuthProvider`, `AuthContext`), `backend.py` (`BackendAuthProvider`), `static.py` (`StaticTokenAuthProvider`) | Only a known token is accepted; a backend that gives no answer is not a wrong token |
 |  | `api` | `assistant.py` (`ask`), `deps.py` (`require_auth`), `errors.py` (`install_error_handlers`), `ops.py` (`health`, `metrics`) | Order of the checks; one form for every error; nothing internal in a message |
@@ -218,9 +219,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 829 test functions; with their parameters pytest counts more test cases (the
-number is in [test-results.md](test-results.md)). 648 functions belong to a scenario through
-their name, 181 do not. An ID stands for a scenario and not for a single function. The command
+The suite has 858 test functions; with their parameters pytest counts more test cases (the
+number is in [test-results.md](test-results.md)). 676 functions belong to a scenario through
+their name, 182 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -239,7 +240,7 @@ their name, 181 do not. An ID stands for a scenario and not for a single functio
 | UNIT-10 | GW-14 | LiteLLM adapter, checked without a network connection | `gateway/client.py` | The HTTP call of LiteLLM, by LiteLLM's own mock | `gateway/test_gateway_litellm_client.py` (30) |
 | UNIT-11 | GW-15 | Usage store (PostgreSQL and SQLite) | `usage/postgres.py`, `usage/sqlite.py` | Nothing: a real PostgreSQL, and a real SQLite database in memory or in a temporary folder | `usage/test_usage_postgres.py` (14); `usage/test_usage_sqlite.py` (28) |
 | UNIT-12 | AS-01 | Tool call that the schema does not allow | `tools/registry.py`, `tools/schemas.py` | Metrics engine | `tools/test_tools_registry.py` (4); `tools/test_tools_schemas.py` (1) |
-| UNIT-13 | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; nothing for the sample data | `tools/test_tools_fake_provider.py` (18); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
+| UNIT-13 | AS-02 | Fake metrics provider | `tools/fake.py`, `tools/backend.py`, `tools/base.py`, `tools/registry.py`, `tools/schemas.py` | Metrics engine for the registry; the answers of the backend; nothing for the sample data | `tools/test_tools_backend_provider.py` (14); `tools/test_tools_fake_provider.py` (18); `tools/test_tools_registry.py` (6); `tools/test_tools_schemas.py` (9) |
 | UNIT-14 | AS-04 | Number without a source | `assistant/grounding.py`, `assistant/service.py` | Model provider, metrics engine | `api/test_api_assistant.py` (1); `assistant/test_assistant_flow.py` (7); `assistant/test_assistant_grounding.py` (10) |
 | UNIT-15 | AS-12 | Streaming-ready answer | `assistant/service.py` | Model provider, metrics engine | `assistant/test_assistant_flow.py` (8) |
 | UNIT-16 | AS-15 | No usable answer within the limits | `assistant/service.py`, `assistant/config.py` | Model provider, metrics engine | `assistant/test_assistant_config.py` (7); `assistant/test_assistant_flow.py` (10); `test_main.py` (1) |
@@ -288,7 +289,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
 | `observability/test_tracing.py` | 10 | `observability/tracing.py` |
 | `test_check_stack.py` | 11 | `scripts/check_stack.py` |
-| `test_containers.py` | 35 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_containers.py` | 36 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
@@ -301,7 +302,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 |---|---|---|
 | Model provider (Claude, Ollama) | `FakeLLMClient` in `tests/support/fake_llm.py`: a script says what each call does. In a whole evaluation run `StandInModel` in `evals/evaluation/stand_in.py` | A real call costs money, answers differently each time and cannot be made to fail on request |
 | HTTP call inside LiteLLM | LiteLLM's own mock answers | The adapter is tested against the real library, and no request leaves the computer |
-| Metrics engine | `SpyProvider` in `tests/support/metrics.py`; the sample data of `FakeMetricsProvider` | It belongs to the backend. The stand-in can fail, be slow or return wrong data |
+| Metrics engine | `SpyProvider` in `tests/support/metrics.py`; the sample data of `FakeMetricsProvider`; for `BackendMetricsProvider` scripted answers of the backend | It belongs to the backend. The stand-in can fail, be slow or return wrong data |
 | Authentication | `StaticTokenAuthProvider` with a table of test tokens; for `BackendAuthProvider` a scripted answer of the backend | It belongs to the backend |
 | Clock and waiting | A clock that the test sets, and a list that notes each wait | A new month and the waits between two tries are tested without waiting |
 | Langfuse | `tests/support/langfuse_stand_in.py`: traces go to a list, prompts to a dictionary | No account and no network is needed, and an outage can be played |
@@ -335,7 +336,7 @@ Tools and setup are those of the unit tests, except for EV-04, which asks the re
 
 | Team ID | Scenario | Title | Requirement | Pass criterion | Tests |
 |---|---|---|---|---|---|
-| SEC-01 | GW-02 | Invalid credentials | FR-02 (in part), NFR-01 | Every request without a valid token gets HTTP 401 and calls no model | `api/test_api_auth_and_errors.py` (24) |
+| SEC-01 | GW-02 | Invalid credentials | FR-02 (in part), NFR-01 | Every request without a valid token gets HTTP 401 and calls no model | `api/test_api_auth_and_errors.py` (25) |
 | SEC-02 | AS-14 | Request without a valid token and with a broken or oversized body | FR-02 (in part), NFR-01 | HTTP 401 before the body is read; a body above the limit is not read to its end | `api/test_api_assistant.py` (7); `test_main.py` (1) |
 | SEC-03 | AS-13 | Team member with the player role asks a question | FR-04, NFR-02 | HTTP 403 for a player, an administrator and a member of another team | `api/test_api_assistant.py` (2); `assistant/test_assistant_access_and_failures.py` (4); `test_main.py` (1) |
 | SEC-04 | AS-07 | Instructions inside the user message | NFR-03 | System prompt and tools stay the same whatever the question says | `assistant/test_assistant_config.py` (4); `assistant/test_assistant_injection.py` (5); `tools/test_tools_registry.py` (1) |
@@ -405,10 +406,10 @@ together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on
 
 | Code | Lines | Branches | Both together |
 |---|---|---|---|
-| The service, `src/tacticlens_ai/` | 99.6 % (2290 of 2300) | 97.7 % (463 of 474) | 99.2 % |
+| The service, `src/tacticlens_ai/` | 99.7 % (2431 of 2439) | 98.2 % (499 of 508) | 99.4 % |
 | The evaluation, `evals/` | 97.8 % (1095 of 1120) | 94.7 % (320 of 338) | 97.1 % |
 | The scripts, `scripts/` | 97.2 % (547 of 563) | 95.9 % (186 of 194) | 96.8 % |
-| **All code of the AI layer** | **98.7 % (3932 of 3983)** | **96.3 % (969 of 1006)** | **98.2 %** |
+| **All code of the AI layer** | **98.8 % (4073 of 4122)** | **96.6 % (1005 of 1040)** | **98.4 %** |
 
 Code that runs only in another process counts as not covered, although a test starts it. The number
 says which code the tests run, not that its results are right; the scenarios show that. The answers of
@@ -437,10 +438,10 @@ the table in 4.1. The two scenarios that need the real model have their values f
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
 set. The local model is much slower: in
-E2E-02 the same question took 29, 56 and 102 seconds on the processor of a busy computer, and in an
+E2E-02 the same question took 42, 55 and 131 seconds on the processor of a busy computer, and in an
 earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10 seconds of NFR-05 were not met
-there. All numbers of the three answers were right. In a try before that, one answer explained a number
-wrongly; the number check does not see that.
+there. All numbers of the three answers were right. One sentence explained a number wrongly: a value
+below that of the opponent was "in our favour". The number check does not see that.
 
 ## 5. Decisions
 

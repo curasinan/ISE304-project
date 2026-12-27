@@ -227,7 +227,10 @@ ON_THE_WAY = {  # the code that a question passes before a model is asked, or re
 WITH_A_MODEL = {f"{SOURCE}/gateway/{file}.py" for file in ("client", "llm")} | {
     f"{SOURCE}/tools/{file}.py" for file in ("base", "fake", "registry", "schemas")
 }
-WITH_THE_BACKEND = {f"{SOURCE}/auth/backend.py", f"{SOURCE}/usage/postgres.py"}
+WITH_THE_BACKEND = {
+    f"{SOURCE}/{file}.py"
+    for file in ("auth/backend", "auth/base", "tools/backend", "usage/postgres")
+}
 
 
 @pytest.mark.parametrize(

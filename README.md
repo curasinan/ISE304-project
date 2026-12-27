@@ -8,16 +8,16 @@ backend ([backend/](backend/README.md)) and the end-to-end tests (`e2e/`).
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 29 to 102 seconds. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
-| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 42 to 131 seconds. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)), from sample data. Since 2026-12-27 it reads the matches of the backend; so far only the local model has answered from them ([record](docs/runs/e2e-02.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 | C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets in the first nightly run on GitHub, on 2026-12-27 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 | D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose for the whole system with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the images and started everything, the backend included, on one computer, and all 22 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests with coverage, images and containers passed on GitHub ([record](docs/runs/ob-06.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
 interfaces in [docs/contracts.md](docs/contracts.md); its first lines say which sections are
-agreed or in use. The login and the usage records run on the backend. The match statistics of
-the assistant do not yet: they come from sample data.
+agreed or in use. The login, the usage records and the match statistics of the assistant come
+from the backend.
 
 ## Requirements
 
@@ -154,9 +154,10 @@ How a question is answered:
 2. The model gets the question and four tools: `team_metrics`, `shots`,
    `player_summary` and `compare_teams`. It cannot name a match or a team: the
    tools always run for the match and the team of the request. Match statistics
-   come from a `MetricsProvider`; the default one returns fixed sample data
-   (`m-001` to `m-003` for team `t-01`). The real one is one setting:
-   `TACTICLENS_METRICS_PROVIDER=module:Class`.
+   come from a `MetricsProvider`. The default one returns fixed sample data
+   (`m-001` to `m-003` for team `t-01`). The other one reads the metrics of the
+   backend with the token of the user; `docker-compose.yml` chooses it with
+   `TACTICLENS_METRICS_PROVIDER`.
 3. The answer is checked in code: every number in it has to be a value of the
    tool results of this answer. An answer with any other number is not
    returned; the model is asked once to write it again, and after that the
@@ -258,7 +259,8 @@ src/tacticlens_ai/   the package
   main.py            the HTTP service (create_app)
   api/               POST /assistant/ask, /health, /metrics, token check, the format of the HTTP errors
   assistant/         one question: checks, tool loop, number check (grounding.py), answer schema
-  tools/             tool schemas, the MetricsProvider interface, a stand-in with sample data
+  tools/             tool schemas, the MetricsProvider interface, the metrics of the backend,
+                     and a stand-in with sample data
   gateway/           the single entry point to the models; client.py is the only LiteLLM import
   usage/             usage records and quotas: interface, PostgreSQL (the backend's database) and SQLite
   auth/              who sends a token: interface, question to the backend, and a development stand-in

@@ -247,7 +247,7 @@ expected = "The tool is not executed and the model receives a tool error: an unk
 id = "AS-02"
 section = "B"
 title = "Fake metrics provider"
-expected = "The four tools return fixed sample data through the interface the real provider will implement; the provider is chosen by one configuration value."
+expected = "The four tools return fixed sample data through the interface that the provider for the backend implements too, with the same IDs, names and differences; the provider is chosen by one configuration value."
 
 [[scenario]]
 id = "AS-03"

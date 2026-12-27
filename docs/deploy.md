@@ -176,19 +176,15 @@ two would not see each other's questions ([contracts.md](contracts.md), section 
 
 ### Before the first deployment
 
-The system must not be reachable from the internet before the first two points are settled:
+The system must not be reachable from the internet before the first point is settled:
 
 1. **Accounts.** Everybody can read the e-mail addresses of the demo accounts in this
    repository, and one of them is the administrator. Leave `DEMO_PASSWORD` out, or give it a
    value as strong as a key.
-2. **Match data.** The assistant still answers from fixed sample data, also for the demo team:
-   a match that the backend has imported is not in its library and ends with HTTP 403. Set
-   `TACTICLENS_METRICS_PROVIDER` to the real provider ([contracts.md](contracts.md), section
-   3), which is open.
-3. **Budget.** Create an API key for this deployment alone and give it a monthly spend limit
+2. **Budget.** Create an API key for this deployment alone and give it a monthly spend limit
    in the Claude Console. The limit in `config/models.toml` is 45 US dollars a month for all
    teams together and can be passed when many requests arrive in the same moment.
-4. **Personal data.** Decide with the team whether questions and answers may be sent to
+3. **Personal data.** Decide with the team whether questions and answers may be sent to
    Langfuse, or set `TACTICLENS_TRACE_CONTENT=false`.
 
 ### Steps

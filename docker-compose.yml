@@ -125,6 +125,8 @@ services:
     environment:  # wins over .env
       TACTICLENS_BACKEND_URL: http://backend:8000
       TACTICLENS_DATABASE_URL: *database
+      # The metrics of the backend. The default is the sample data of the evaluation.
+      TACTICLENS_METRICS_PROVIDER: tacticlens_ai.tools.backend:BackendMetricsProvider
       TACTICLENS_OLLAMA_URL: http://ollama:11434
       TACTICLENS_GATEWAY_CONFIG: config/models.toml
       TACTICLENS_ASSISTANT_CONFIG: config/assistant.toml

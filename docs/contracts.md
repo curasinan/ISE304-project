@@ -1,7 +1,7 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.14 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
-chat page from section 5 and answered its questions. Sections 1, 2 and 8 are built on
+**Status: v0.15 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
+chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
 Each section names the teammate who owns the other side; a contract counts as
@@ -17,7 +17,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.14 joins this layer with the backend: the
+yet is in the status table in `README.md`. Version 0.15 lets the assistant read the metrics of
+the backend (section 3), with the token of the user (section 1). Version 0.14 joins this layer with the backend: the
 login (section 1), the usage records and quotas in its database (section 2), a new error
 (section 5) and all containers (section 8). Version 0.13 changes the format of the errors
 (section 5) to the one that the web client reads, records Mert's answers to the questions of
@@ -55,7 +56,7 @@ when this was written, so the numbers must be re-checked against them.
 |---|---|---|---|
 | 1 | Authentication | Zeynep (WBS-1.2, WBS-1.3) | None any more; static development tokens for a start without the backend |
 | 2 | Usage records and quotas | Zeynep (WBS-1.1, WBS-10.1) | None any more; a SQLite store for the evaluation, the tests and a start without the backend |
-| 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2), served through the metrics API (WBS-3.3, Zeynep) | `FakeMetricsProvider` with fixed sample data |
+| 3 | Metrics provider (assistant tools) | Zeynep's metrics API (WBS-3.3), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2); the connection to it (WBS-6.1) went from Zeynep to Sinan | None any more; `FakeMetricsProvider` with fixed sample data for the evaluation, the tests and a start without the backend |
 | 4 | Gateway for other LLM features | Zeynep (WBS-7.1) | None needed |
 | 5 | Assistant HTTP API | Mert (WBS-6.3) | None needed |
 | 6 | Tests and CI | Mehmet (WBS-11.1, 11.3, 11.4) | None needed |
@@ -76,15 +77,22 @@ D-01; WBS-1.2). The AI layer never checks passwords or issues tokens. For every
 request it turns the bearer token into an identity:
 
 ```python
+class Season(BaseModel):  # frozen
+    season_id: str  # not empty
+
+
 class Membership(BaseModel):  # frozen
     team_id: str  # not empty
     role: str  # not empty; role names are defined by the backend
+    team_name: str | None = None  # None: not said, as for a development token
+    seasons: tuple[Season, ...] | None = None
 
 
 class AuthContext(BaseModel):  # frozen
     user_id: str  # not empty
     memberships: tuple[Membership, ...] = ()
     is_admin: bool = False
+    token: SecretStr | None = None  # in no dump and in no text of this object
 
 
 class AuthProvider(Protocol):
@@ -98,7 +106,8 @@ so that code handling one request cannot alter what a later request sees.
 
 **Who sends a token** is a question to the backend: `BackendAuthProvider` sends
 `GET /api/auth/me` with the token of the request to `TACTICLENS_BACKEND_URL` and reads
-`user_id`, `is_admin`, and `team_id` and `role` of every membership. Other fields are ignored.
+`user_id`, `is_admin`, and of every membership `team_id`, `role`, `team_name` and the IDs of the
+`seasons`. Other fields are ignored.
 
 - It asks for every question and keeps no answer. So a changed role or a deactivated user
   counts from the next question on (UC-15), and this layer does not need the key that signs the
@@ -108,7 +117,9 @@ so that code handling one request cannot alter what a later request sees.
   status, a body that does not fit) is `AuthUnavailable`, and the request ends with HTTP 503
   `auth_unavailable`. It is not a 401, because the web client ends the session of the user at
   a 401, and a backend that starts again must not log everybody out.
-- The token goes to this one address, not through a proxy of the environment, and into no log.
+- The token goes to this one address, not through a proxy of the environment, and into no log
+  and no trace. The identity keeps it while the question is answered, because the metrics are
+  read with it (section 3).
 
 How the AI layer uses the identity:
 
@@ -155,9 +166,9 @@ all IDs are strings.
 **In short.** The tables belong to the backend: its migration makes `ai_usage`, and
 `teams.monthly_ai_quota_micro_usd` holds the quota of a team. The AI layer adds rows to the
 first and reads the second (`PostgresUsageStore`, address in `TACTICLENS_DATABASE_URL`); it
-creates and changes no table. The administrator sets a quota in the admin API, and it counts
-from the next question of that team on. The admin API reads the use from `ai_usage`; the page for
-it is pull request 11 and not merged yet.
+creates and changes no table. The administrator sets a quota in the admin panel of the web client
+(WBS-10.2), and it counts from the next question of that team on. The panel shows the use from
+`ai_usage`.
 
 Both sides touch this data. The Project Plan puts an "AI usage" table into the
 database schema (WBS-1.1, Zeynep) and the admin API (WBS-10.1, Zeynep) on the
@@ -369,15 +380,13 @@ the reserved team ID and user ID `evaluation`, and no real team gets this ID (th
 random ones). It does not: a live run writes to the SQLite file; on GitHub Actions that is an
 empty one that is not kept. So the admin API does not show the evaluation.
 
-## 3. Metrics provider for the assistant tools (needed from: Zeynep, on top of Asaf's metrics)
+## 3. Metrics provider for the assistant tools (needed from: Zeynep, on top of Asaf's metrics) *(implemented)*
 
-The assistant answers only from tool results (FR-23, FR-24). According to the
-Project Plan, the backend tool functions (WBS-6.1, Zeynep) implement the
-Pydantic tool schemas agreed in the assistant work item (WBS-6.2, Sinan), and
-the assistant is built against stub tools until the real ones exist. The AI
-layer therefore proposes the schemas, and the backend owns the functions behind
-them. The schemas are implemented in `tacticlens_ai.tools.schemas`, the
-interface in `tacticlens_ai.tools.base`.
+The assistant answers only from tool results (FR-23, FR-24). In the Project Plan the
+functions behind the tools (WBS-6.1) belong to Zeynep. That work went to Sinan: they are
+written here and read Zeynep's metrics API over HTTP; see "The metrics of the backend" below. The
+schemas are implemented in `tacticlens_ai.tools.schemas`, the interface in
+`tacticlens_ai.tools.base`.
 
 ```python
 class MetricsProvider(Protocol):
@@ -392,7 +401,7 @@ class MetricsProvider(Protocol):
     ) -> CompareTeamsOutput: ...
 ```
 
-| Tool | Input, besides `match_id` and `team_id` | Statistic IDs of the stand-in |
+| Tool | Input, besides `match_id` and `team_id` | Statistic IDs |
 |---|---|---|
 | `team_metrics` | `team`: `"own"` or `"opponent"` | `possession`, `passing_accuracy`, `ppda`, `field_tilt` |
 | `shots` | `team`: `"own"` or `"opponent"` | `shots`, `shots_on_target`, `goals`, `xg` |
@@ -406,8 +415,7 @@ model sees do not contain them, and a call of the model that carries one of
 them is not run. The model therefore cannot name a match or a team at all; it
 only chooses `"own"` (the team of `team_id`: we, us, our team) or `"opponent"`
 (the other team of the match), or names a player. This replaces the earlier
-proposal ("the model names a match and the code refuses any other"), and it is
-the proposed answer to open question 4 below. A call of an unknown tool, or with
+proposal ("the model names a match and the code refuses any other"). A call of an unknown tool, or with
 arguments that do not fit the schema, is not run either; the model gets an error
 result that repeats nothing it sent, and can correct itself. A call whose
 arguments are not a JSON object at all cannot be sent back to the provider; it
@@ -561,12 +569,54 @@ answer that names the team "Kartal 2" or a player "Emre 10" fails, and so does
 two Claude models, 2026-12-23) no answer was lost this way. Two drafts repeated a
 number of the question; they were held back, and the second attempt was accepted.
 
+### The metrics of the backend
+
+`tacticlens_ai.tools.backend:BackendMetricsProvider` answers the tools from the backend at
+`TACTICLENS_BACKEND_URL`, with the token of the user who asks. So the backend decides what this
+user may see. It keeps nothing between two calls.
+
+| Request | Used for |
+|---|---|
+| `GET /api/matches?season_id=`, one for each season of the team until the match is found | Is the match in the library of the team? The names of the two teams |
+| `GET /api/matches/{id}/metrics` | The values of both teams and of all players |
+| `GET /api/matches/{id}`, for `player_summary` only | The names and the sides of the players |
+
+- **Whose match.** The backend shows a user the matches of all of their teams, and
+  `GET /api/matches/{id}` does not say to which team a match belongs. The seasons of the team do.
+  Without this check a member of two teams could ask about a match of one team with the quota of
+  the other. With a `team_id` in that answer one request would be enough; Zeynep has been asked
+  for it.
+- **Whose side.** `"own"` is the side whose name is the name of the team, without regard to case,
+  as in the reports of the backend. Only when no side has that name, the marks of Turkish letters
+  do not matter either. When the team did not play in the match, `team_metrics`, `shots` and
+  `compare_teams` have no data. `player_summary` needs no side and answers.
+- **Rounding.** The backend rounds: percentages and PPDA to 1 decimal, xG to 2. Its database
+  holds the raw values. Nothing is rounded here, so an answer has the numbers of the match page.
+  A difference is calculated from the rounded values, as a reader of the page would do it.
+- **No data.** `null` is a value that cannot be computed (xG while the model has not run): it is
+  left out. A match in which neither team has a pass or a shot has no events, and no tool has
+  data for it: the metrics API counts 0 shots and 0 goals there. A 404 with the code
+  `match_not_found` is a match that was deleted since the list was read.
+- **A failure.** Every other answer than the agreed one ends the question with HTTP 503
+  `metrics_unavailable`: no connection, nothing within 5 seconds, another status, a field that is
+  missing. That includes a login that does not say the name and the seasons of the team; it is
+  seen before a model is paid.
+- **The same code.** The values are handed to the code of the stand-in. So the IDs, the names,
+  the search for a player and the differences are those of the evaluation.
+- **Names** have up to 200 characters in the backend. A tool result takes 80, on one line. The
+  rest is cut off, and a player is not found by it.
+
+On 2026-12-27 all values of the four tools for the three demo matches (503, every player
+included) were compared with the metrics API, and the 46 values of `compare_teams` for single
+teams with the comparison page of the three matches in a browser: no difference.
+
 ### Configuration and stand-in
 
-Switching from the stand-in to the real provider is one configuration value:
+The provider is one configuration value. `docker-compose.yml` sets it to the metrics of the
+backend:
 
 ```
-TACTICLENS_METRICS_PROVIDER=tacticlens_backend.assistant_tools:BackendMetricsProvider
+TACTICLENS_METRICS_PROVIDER=tacticlens_ai.tools.backend:BackendMetricsProvider
 ```
 
 The value is `module:Class`. The class is created without arguments when the
@@ -574,8 +624,8 @@ service starts, and a value that cannot work (module not importable, no such
 class, a method of the interface missing, not `async` or with other arguments)
 stops the start with a message that names the setting.
 
-Stand-in (implemented): `tacticlens_ai.tools.fake:FakeMetricsProvider`, the
-default. It reads fixed sample data from
+Stand-in: `tacticlens_ai.tools.fake:FakeMetricsProvider`, the default. The evaluation and the
+tests use it, and a start without the backend. It reads fixed sample data from
 `src/tacticlens_ai/tools/fixtures/matches.json`: match `m-001` with all
 statistics and five players, `m-002` without shot data and without players,
 `m-003` whose team and player names carry instructions (for the injection
@@ -600,21 +650,19 @@ points are open decisions of the owner:
   UC-06 step 3 shows them, but the owner's list for the team tool does not
   contain them. `player_summary` returns them per player (FR-12).
 
-Open questions for Zeynep and Asaf:
+Questions to Zeynep and Asaf that are settled:
 
-1. Will the real provider be called in-process (Python import) or over HTTP? If
-   over HTTP: how is the user's identity passed on, by forwarding the user's
-   token or with a service credential plus the user ID?
-2. The notes below FR-10 to FR-13 define the metrics. Still open: the rounding
-   and the unit as the UI shows them (54.3 % or 54 %), because the number check
-   compares against exactly that representation.
-3. Format of match, team and player IDs. This proposal: `Stat.team` and
-   `Stat.player` are display names, because the model writes them into the
-   answer.
-4. How does a tool call name a team and a player? This proposal: `"own"` or
-   `"opponent"` for a team, because the request already names the team that
-   asks, and for a player the full name, or the first name or the surname
-   alone. Can the backend resolve both that way?
+1. *In-process or over HTTP, and with whose identity?* Over HTTP, with the token of the user.
+2. *Rounding and unit?* As in the metrics API, which the pages show too: percentages and PPDA
+   with 1 decimal, xG with 2.
+3. *Format of the IDs?* All IDs are strings. `Stat.team` and `Stat.player` are display names,
+   because the model writes them into the answer.
+4. *How does a tool call name a team and a player?* `"own"` or `"opponent"` for a team; for a
+   player the full name, or the first name or the surname alone. The backend does not have to
+   know this, the AI layer finds both in its answers.
+
+Still open:
+
 5. Which team and player names contain digits? Rule 2 of the number check knows
    a founding year, an age group and a number in front of the name. A second
    team called "Kartal 2", or a shirt number inside a player name, makes every
@@ -926,11 +974,12 @@ the mark of the local model where it had answered.
 On 2026-12-27 the page was tried in a browser with a login of the backend, against all
 containers: a question with a used-up quota, and one that the local model answered.
 
-The three matches of the demo team `team-itu` (`match-kadikoy`, `match-moda`,
-`match-galata`) are in the sample data of the service, with the numbers that Mert's sample data
-show. The backend computes its numbers from events. They agree but for field tilt in all three
-matches and PPDA in two (`match-moda`, `match-galata`), so there an answer and the page of the
-match differ until the real metrics provider is used (section 3).
+The assistant reads the matches of the backend, as the page of a match does (section 3), so an
+answer and the page have the same numbers. In a start without the backend it answers from its
+sample data. The three matches of the demo team `team-itu` (`match-kadikoy`, `match-moda`,
+`match-galata`) are there too, with the numbers of Mert's sample data. The backend computes its
+numbers from events: field tilt is another one in all three matches, and PPDA in two
+(`match-moda`, `match-galata`).
 
 To develop the web client with its sample accounts (`npm run dev`) and the real assistant,
 start the assistant without containers: the one in `docker-compose.yml` asks the backend, and
@@ -1013,9 +1062,9 @@ below hold in any case:
 - `tests/scenarios.toml` lists the scenarios and `docs/test-results.md` is
   generated from a real test run. Both can be used as input for the team's
   Software Test Report.
-- Tests of the backend tool functions (WBS-6.1) and the assistant tests
-  (WBS-11.3) need the field lists of the tool schemas. They are in section 3
-  and in `tacticlens_ai.tools.schemas`.
+- Tests of the backend tool functions (WBS-6.1) are in
+  `tests/tools/test_tools_backend_provider.py`. The assistant tests (WBS-11.3) need the field
+  lists of the tool schemas. They are in section 3 and in `tacticlens_ai.tools.schemas`.
 - Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
@@ -1132,9 +1181,6 @@ What the proxy asks of the backend:
 
 ### Open
 
-- FR-49 and NFR-12 ask for pre-loaded demo data. The backend loads its own; the assistant reads
-  the same three matches from its fixture file, until it reads them from the backend (section
-  3).
 - WBS-12.3 asks for application dashboards and LLM dashboards. This repository
   has metrics, alerts and a Grafana dashboard for the AI layer only. Another
   service can be added to the same Prometheus with one entry in

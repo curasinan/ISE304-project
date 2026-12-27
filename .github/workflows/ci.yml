@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # gitleaks also reads the history
+          fetch-depth: 0 # gitleaks reads the commits of the pull request, not the whole history
       # NFR-01: no key or password may be committed. Fails when gitleaks finds one.
       - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
@@ -72,7 +72,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # NFR-01: known vulnerabilities in the pinned dependencies.
+      # NFR-01: known vulnerabilities in the packages that backend/requirements.txt lists. Their own
+      # dependencies, uv.lock and evals/package-lock.json are not scanned.
       - name: Python dependencies (pip-audit)
         run: |
           pip install pip-audit
@@ -121,7 +122,8 @@ jobs:
       - name: Make the secrets of this run
         run: |
           JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')
-          DEMO_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
+          # The suffix keeps the password rule of the backend (a letter and a digit) true for every value.
+          DEMO_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(24) + "-1a")')
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DEMO_PASSWORD"
           echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"

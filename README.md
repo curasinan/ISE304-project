@@ -277,7 +277,7 @@ docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs
 
 ## Documents
 
-- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (section 6 is agreed; sections 1, 2, 5 and 8 are in use)
+- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (section 6 is agreed; sections 1, 2, 3, 5 and 8 are in use)
 - [docs/deploy.md](docs/deploy.md): everything on one computer, monitoring, and the steps for a server in a cloud
 - [docs/test-results.md](docs/test-results.md): scenario ID, expected, actual, status
 - [docs/test-specification-ai-layer.md](docs/test-specification-ai-layer.md): the scenarios in the groups of the course's test specification, with the team's IDs

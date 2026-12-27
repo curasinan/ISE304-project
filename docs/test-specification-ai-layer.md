@@ -219,9 +219,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 858 test functions; with their parameters pytest counts more test cases (the
+The suite has 863 test functions; with their parameters pytest counts more test cases (the
 number is in [test-results.md](test-results.md)). 676 functions belong to a scenario through
-their name, 182 do not. An ID stands for a scenario and not for a single function. The command
+their name, 187 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -294,7 +294,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
 | `test_settings.py` | 12 | `settings.py`, `.env.example` |
-| `test_workflows.py` | 13 | `ai-` files in `.github/workflows/` |
+| `test_workflows.py` | 18 | `ai-` files in `.github/workflows/` |
 
 **What is replaced, and why**
 
@@ -325,7 +325,7 @@ the code of one part decides the result.
 | ruff | 0.17.8 | Lint and format |
 | promptfoo | 0.128.0 | Runs the question sets of the evaluation; the grading is code of this layer |
 | Docker Compose, `scripts/check_stack.py` | | Start of the containers, and a check from outside |
-| GitHub Actions | | On a pull request: lint, tests, image and containers, and the evaluation with the cheap model |
+| GitHub Actions | | On a pull request: lint, tests, image and containers, the dependency audit (`uv audit` of uv 0.12.22, `npm audit`), and the evaluation with the cheap model |
 | `scripts/gen_test_results.py` | | Runs the suite and writes [test-results.md](test-results.md) |
 
 ## 3. Additional tests (plan)
@@ -345,7 +345,7 @@ Tools and setup are those of the unit tests, except for EV-04, which asks the re
 | SEC-07 | AS-19 | Log content of a question | None, own rule | One log record for each question with its IDs, and never the question, the answer or the content of a tool result | `assistant/test_assistant_access_and_failures.py` (11); `assistant/test_assistant_config.py` (1) |
 | SEC-08 | OB-08 | What monitoring data hold | None, own rule | No ID in metrics and traces, no text in the log, no secret in any of them | `gateway/test_gateway_litellm_client.py` (1); `observability/test_logging.py` (1); `observability/test_metrics.py` (1); `observability/test_tracing.py` (2) |
 
-The login and expired tokens of FR-02 belong to the backend. NFR-01 also asks for a scan of secrets and dependencies in CI. This layer has none.
+The login and expired tokens of FR-02 belong to the backend. NFR-01 also asks for a scan of secrets and dependencies in CI. `ai-audit.yml` does the second part for this layer, for every pull request and every night: it fails for any known vulnerability in the locked packages of the service, and for a high or critical one in those of the evaluation. It is a check and not a scenario, and it does not look into the images of the containers. The scan for secrets comes with Mehmet's pull request 18 (`ci.yml`) and reads the new commits of a pull request.
 
 ### 3.2 Performance testing
 

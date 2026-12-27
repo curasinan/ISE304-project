@@ -279,7 +279,7 @@ first model call, and the estimate is held until the request has ended.
   request" as the estimate. A request that costs less than its estimate leaves
   the difference in the quota; one that costs more takes the quota below zero
   by the difference, and the next request is refused.
-- **Known limit, open decision of the owner.** The hold is an estimate and not
+- **Known limit, accepted by the owner for the demo (2026-12-26).** The hold is an estimate and not
   the largest amount a request can cost, so the quota is a soft limit when
   requests arrive at the same time: every request that is admitted in the same
   moment can cost more than it holds. With the shipped configuration an
@@ -291,7 +291,9 @@ first model call, and the estimate is held until the request has ended.
   amount instead would refuse the second request of the FR-37 acceptance test
   far too early. What can limit it: higher estimates or lower output limits in
   the configuration, a limit on requests per team at the same time (backend),
-  and a spend limit in the provider's console as the last line.
+  and a spend limit in the provider's console as the last line. The owner says that such a
+  limit is set for the workspace of the key on GitHub (2026-12-26); a key for a server needs
+  one of its own.
 - **How the 100 USD of NFR-14 are divided** *(proposal)*: all teams together 45
   (`system_monthly_usd`), the evaluation on GitHub Actions up to 45.20 (every
   night 1.20, every push to a pull request 0.08, calculated with 100 pushes),
@@ -896,8 +898,9 @@ word by word. If the endpoint is added, the event names are written here first.
 ### The chat page (WBS-6.3)
 
 Mert's chat page (pull request 8) was built from version 0.12 of this section. It was tried
-in a browser against the service of this repository and the proxy, with the local model: the
-answer, the table of the statistics and the mark of the local model were on the page.
+in a browser against the service of this repository and the proxy, with the local model and,
+on 2026-12-26, with Claude: the answer and the table of the statistics were on the page, and
+the mark of the local model where it had answered.
 
 The sample coach and the sample matches of the web client can be used before there is a
 backend. The three matches of the team `team-itu` (`match-kadikoy`, `match-moda`,
@@ -951,10 +954,10 @@ below hold in any case:
 
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
   image build and a start of the containers of the whole system), `ai-eval-pr.yml` and
-  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, before it measured the
-  coverage (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
+  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, with the
+  coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
-  (`evals/README.md`); the nightly one has not run yet. They do not change or
+  (`evals/README.md`); the nightly one ran for the first time on 2026-12-27 and passed. They do not change or
   replace any workflow Mehmet owns.
 - State of the team repository on 2026-12-26: `main` holds the AI layer and the
   frontend (`frontend/`, `e2e/`, Mehmet's `ci.yml`). A pull request to `main` starts
@@ -1016,7 +1019,8 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    went through its findings and did not read the code line by line. No defect was found.
    Three open points were raised, on the held amount of a question (section 2), on what the
    number check compares (section 3) and on `used_stats` of an answer without a number
-   (section 5). So no teammate has read the whole code of this layer; whether this is enough
+   (section 5). The operator answered them in the pull request: all three are accepted for the
+   demo. So no teammate has read the whole code of this layer; whether this is enough
    for R-10 is for the team to decide.*
 6. **Join.** The branch `chore/join-frontend` joined `fix/workflow-test-scope` with
    `feature/wbs-5.2-pitch-maps`, which contains the other two `feature/` branches.

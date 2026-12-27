@@ -154,12 +154,31 @@ prompt before that rule.
 
 ## Results with the primary model
 
-Both question sets on `primary`, the production model, on 2026-12-24, commit `85ddfa5`, with the
-new rule in the prompt. The test set had never been asked before. The records are
-[evaluation-dev.json](../docs/runs/evaluation-dev.json) and
+The results that count are those of the first nightly run on GitHub, on 2026-12-27
+([run 52074532741](https://github.com/curasinan/ISE304-project/actions/runs/52074532741), commit
+`ef6f7ef`). The records are [evaluation-dev.json](../docs/runs/evaluation-dev.json) and
 [evaluation-test.json](../docs/runs/evaluation-test.json).
 
-| claude-sonnet-5-6 | Development set | Test set |
+| claude-sonnet-5-6, 2026-12-27 | Development set | Test set |
+|---|---|---|
+| Correct and grounded | 30 of 30 | 30 of 30 |
+| Consistent questions | 10 of 10 | 10 of 10 |
+| Answer time: half within, slowest | 3.4 s, 7.2 s | 3.2 s, 4.8 s |
+| Cost of the run | 0.360 US dollars | 0.391 US dollars |
+| Misleading statement, found by reading | 0 of 30 | 0 of 30 |
+
+The agent and three independent AI readers, who did not know the grades, read all 60 answers;
+no human has read them yet. They found no wrong number and no comparison the wrong way round.
+What is left is wording: one Turkish sentence about PPDA (dev-02) is right but hard to follow,
+another one speaks of space where passes are meant, and a difference of two percentages is
+mostly written with "%" and not as percentage points, as the tools give it.
+
+### The run of 2026-12-24
+
+Both question sets on `primary` for the first time, commit `85ddfa5`, with the
+new rule in the prompt. The test set had never been asked before.
+
+| claude-sonnet-5-6, 2026-12-24 | Development set | Test set |
 |---|---|---|
 | Correct and grounded | 30 of 30 | 30 of 30 |
 | Consistent questions | 10 of 10 | 10 of 10 |
@@ -178,8 +197,8 @@ no human has read them yet. All of them found the same two things, which the che
   that sentence is a fixed text of the service.
 
 The prompt was not changed because of these answers. It was changed on 2026-12-26 for another
-reason (next section), so both records are out of date and `docs/test-results.md` shows their
-scenarios as NOT RUN until the primary model has been asked again.
+reason (next section), so this run no longer counts. In the nightly run neither the contradiction
+nor another misleading sentence came back; the refusal in English did, because it is a fixed text.
 
 ## The first run on GitHub
 
@@ -217,8 +236,9 @@ sets passed. Its 60 answers are in the artifact of the run and have not been rea
 `.github/workflows/ai-eval-pr.yml` evaluates every pull request with the cheap model,
 `ai-eval-nightly.yml` every night the primary model. Both need the repository secret
 `ANTHROPIC_API_KEY`. The first one failed on its first run and passed on its second (previous
-section); the nightly one has **not run yet**, because GitHub starts it only from the default
-branch of the repository, which `main` became on 2026-12-26. A pull request from a fork gets no
+section); the nightly one ran for the first time on 2026-12-27 and passed with both question
+sets. GitHub started it at 07:22 UTC, six hours after the planned time: such delays are normal
+there, so nobody should wait for it at a fixed hour. A pull request from a fork gets no
 secrets, so its job fails and says
 so; a maintainer then runs the evaluation from a branch of the repository. Before the paid runs, a pull request is also evaluated with deliberately wrong
 answers, free of charge; that step passes only when the evaluation ends with 3 (FR-39). To

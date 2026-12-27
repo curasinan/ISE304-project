@@ -29,7 +29,7 @@ is there, only the fallback to the local model fails. A later `docker compose up
 
 | Container | Address | What it is |
 |---|---|---|
-| `frontend` | <http://localhost:8180> | The web client, and behind `/api` the services. The sample accounts are in `frontend/src/mocks/db.ts` |
+| `frontend` | <http://localhost:8180> | The web client; behind `/assistant/` the AI service, and behind `/api/` the backend. The sample accounts are in `frontend/src/mocks/db.ts` |
 | `db` | `localhost:15432` | PostgreSQL; database, user: `tacticlens`, password: `tacticlens-local` |
 | `redis` | `localhost:16379` | The queue of the background jobs |
 | `ai` | <http://localhost:8100/docs> | The AI service: `POST /assistant/ask`, `GET /health`, `GET /metrics` |
@@ -56,8 +56,15 @@ TACTICLENS_SAMPLE_ANSWERS=false
 DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}
 ```
 
-Then log in as Murat Kaya, the sample coach. With a key for Claude, every question costs about
-two cents. Anybody can guess this token: never use it on a server.
+Then log in as Murat Kaya, the sample coach. The service knows no other sample account: a
+question of one ends with HTTP 401, and the web client then logs that user out. With a key for
+Claude, every question costs about two cents. Anybody can guess this token: never use it on a
+server.
+
+The page "Monitoring" of the admin panel (pull request 11) links to Grafana at
+`http://localhost:3100`, or at the port of `TACTICLENS_GRAFANA_PORT`, and to Langfuse when its
+keys are in `.env`. These addresses, too, are built into the image. On a server the link to
+Grafana works only for somebody who has opened the tunnel of the section below.
 
 What to put into `.env` (every name is explained in `.env.example`):
 

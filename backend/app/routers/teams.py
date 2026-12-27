@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from app.deps import Config, CurrentUser, Db, team_membership
 from app.errors import ApiError
 from app.invitations import accept, open_invitation
 from app.mail import send_link
+from app.members import change_role, keep_a_coach
 from app.models import Invitation, Membership, Player, Season, Team, User, now
 from app.schemas import (
     ChangeMemberRequest,
@@ -158,26 +159,14 @@ def _member(db: Session, team_id: str, membership_id: str) -> Membership:
     return member
 
 
-def _keep_a_coach(db: Session, member: Membership) -> None:
-    """Refuses to take away the last coach. The lock makes two such requests wait in line."""
-    if member.role != "coach":
-        return
-    db.execute(select(Team.team_id).filter_by(team_id=member.team_id).with_for_update())
-    coaches = select(func.count()).select_from(Membership)
-    if db.scalar(coaches.filter_by(team_id=member.team_id, role="coach")) == 1:
-        raise ApiError(409, "last_coach", "A team needs at least one coach.")
-
-
 @router.patch("/teams/{team_id}/members/{membership_id}")
 def change_member(
     team_id: str, membership_id: str, body: ChangeMemberRequest, user: CurrentUser, db: Db
 ) -> MembershipOut:
     team_membership(db, user, team_id, "coach")
     member = _member(db, team_id, membership_id)
-    if body.role and body.role != member.role:
-        _keep_a_coach(db, member)
-        member.role = body.role
-        member.linked_player_id = None
+    if body.role:
+        change_role(db, member, body.role)
     if "linked_player_id" in body.model_fields_set:
         if body.linked_player_id is not None:
             if member.role != "player":
@@ -204,7 +193,7 @@ def change_member(
 def remove_member(team_id: str, membership_id: str, user: CurrentUser, db: Db) -> None:
     team_membership(db, user, team_id, "coach")
     member = _member(db, team_id, membership_id)
-    _keep_a_coach(db, member)
+    keep_a_coach(db, member)
     db.delete(member)
     db.commit()
 

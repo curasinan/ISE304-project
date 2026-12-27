@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models import Membership, User
 
@@ -268,3 +268,57 @@ class ReportSummary(BaseModel):
 class ReportOut(ReportSummary):
     match_ids: list[str]
     sections: ReportSections
+
+
+class AdminMembershipOut(BaseModel):
+    membership_id: str
+    team_id: str
+    team_name: str
+    role: Role
+
+
+class AdminUserOut(BaseModel):
+    user_id: str
+    name: str
+    email: str
+    is_admin: bool
+    is_active: bool
+    memberships: list[AdminMembershipOut]
+
+
+class ChangeUserRequest(BaseModel):
+    is_admin: bool | None = None
+    is_active: bool | None = None
+
+
+class RoleRequest(BaseModel):
+    role: Role
+
+
+class QuotaRequest(BaseModel):
+    # Strict: true and "5" are not amounts of money.
+    monthly_quota_usd: float = Field(strict=True, allow_inf_nan=False)
+
+
+class CoachOut(BaseModel):
+    name: str
+    email: str
+
+
+class TeamUsageOut(BaseModel):
+    team_id: str
+    name: str
+    coaches: list[CoachOut]
+    members: int
+    matches: int
+    storage_bytes: int
+    requests: int
+    tokens: int
+    cost_usd: float
+    monthly_quota_usd: float
+
+
+class PlatformUsageOut(BaseModel):
+    active_users: int
+    monthly_budget_usd: float
+    teams: list[TeamUsageOut]

@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     reset_link_minutes: int = Field(default=60, gt=0)
     invitation_days: int = Field(default=7, gt=0)
 
+    # The same amounts as in config/models.toml of the AI layer and in NFR-14.
+    ai_default_quota_usd: float = Field(default=5, ge=0)
+    ai_monthly_budget_usd: float = Field(default=100, ge=0)
+
     web_url: str = "http://localhost:5173"
     smtp_host: str = ""
     smtp_port: int = 587

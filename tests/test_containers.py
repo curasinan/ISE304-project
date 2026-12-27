@@ -4,11 +4,16 @@ That everything starts is scenario OB-05 and needs a real run.
 """
 
 import json
+import os
 import re
+import subprocess
+import sys
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 import check_stack
@@ -45,14 +50,9 @@ def test_one_file_names_the_containers_of_the_whole_system() -> None:
     assert set(SERVICES) == parts | {"ai", "ollama", "ollama-pull", "prometheus", "grafana"}
 
 
-def test_everything_but_the_backend_starts_with_one_command() -> None:
-    # A service without a profile starts with "docker compose up". There is no backend/ yet,
-    # and a folder that is missing would stop the start of all the others.
-    waiting = {name for name, service in SERVICES.items() if "profiles" in service}
-    assert waiting == {"backend"}
-    assert SERVICES["backend"]["profiles"] == ["backend"]
-    for name in SERVICES.keys() - waiting:
-        assert "backend" not in SERVICES[name].get("depends_on", {}), name
+def test_everything_starts_with_one_command() -> None:
+    # A service with a profile is left out of "docker compose up".
+    assert [name for name, service in SERVICES.items() if "profiles" in service] == []
 
 
 def test_every_image_has_a_fixed_version() -> None:
@@ -89,23 +89,31 @@ def test_nothing_is_published_beyond_this_computer() -> None:
 
 
 def test_it_starts_without_an_env_file() -> None:
-    assert SERVICES["ai"]["env_file"] == [{"path": ".env", "required": False}]
-    # Only the service gets the keys.
-    assert all("env_file" not in s for name, s in SERVICES.items() if name != "ai")
+    # Each service gets its own secrets and not those of the other: the key for Claude is not
+    # in the backend, and the key that signs the logins is not in the AI service.
+    assert {name: s["env_file"] for name, s in SERVICES.items() if "env_file" in s} == {
+        "ai": [{"path": ".env", "required": False}],
+        "backend": [{"path": "backend/.env", "required": False}],
+    }
+    secrets = ("JWT_SECRET", "DEMO_PASSWORD", "SMTP_PASSWORD", "ANTHROPIC_API_KEY")
+    named = [n for s in SERVICES.values() for n in s.get("environment", {}) if n in secrets]
+    assert named == []
     # Compose replaces a variable without a default by nothing, or stops with ":?".
     # ":+" says on purpose what happens when it is set, and that nothing does otherwise.
     variables = re.findall(r"\$\{(\w+)([^}]*)\}", json.dumps(SERVICES))
     assert [name for name, default in variables if not re.match(r":[-+].", default)] == []
 
 
+def address_of_the_database() -> str:
+    values = SERVICES["db"]["environment"]
+    login = f"{values['POSTGRES_USER']}:{values['POSTGRES_PASSWORD']}"
+    return f"postgresql://{login}@db:5432/{values['POSTGRES_DB']}"
+
+
 def test_the_backend_finds_the_database_and_the_queue() -> None:
     database, backend = SERVICES["db"], SERVICES["backend"]
-    values = database["environment"]
-    login = f"{values['POSTGRES_USER']}:{values['POSTGRES_PASSWORD']}"
-    assert backend["environment"] == {
-        "DATABASE_URL": f"postgresql://{login}@db:5432/{values['POSTGRES_DB']}",
-        "REDIS_URL": "redis://redis:6379/0",
-    }
+    assert backend["environment"]["DATABASE_URL"] == address_of_the_database()
+    assert backend["environment"]["REDIS_URL"] == "redis://redis:6379/0"
     # It starts when both can answer, not when their containers exist.
     assert backend["depends_on"] == {
         "db": {"condition": "service_healthy"},
@@ -116,13 +124,109 @@ def test_the_backend_finds_the_database_and_the_queue() -> None:
     assert "-h 127.0.0.1" in " ".join(database["healthcheck"]["test"])
 
 
+def test_the_links_in_the_mails_lead_to_the_web_client() -> None:
+    (port,) = SERVICES["frontend"]["ports"]
+    outside = port.removeprefix("127.0.0.1:").removesuffix(":8080")
+    address = f"${{TACTICLENS_WEB_URL:-http://localhost:{outside}}}"
+    assert SERVICES["backend"]["environment"]["WEB_URL"] == address
+
+
+def test_the_admin_panel_shows_the_limits_that_the_gateway_applies() -> None:
+    # The backend shows them for a team without a quota and for all teams (UC-14); the gateway
+    # reads them from config/models.toml, which the backend does not see.
+    quota = load_gateway_config(ROOT / "config/models.toml").quota
+    shown = SERVICES["backend"]["environment"]
+    assert Decimal(shown["AI_DEFAULT_QUOTA_USD"]) == quota.default_team_monthly_usd
+    assert Decimal(shown["AI_MONTHLY_BUDGET_USD"]) == quota.system_monthly_usd
+
+
+def start_of_the_backend(folder: Path, **variables: str) -> tuple[int, list[str]]:
+    """Run the command of the backend with stand-ins for its programs; the lines they wrote."""
+    log = folder / "started.txt"
+    log.write_text("", "utf-8")
+    programs = {
+        "alembic": 'echo "alembic $*" >> "$LOG"; exit "${MIGRATION:-0}"',
+        "uvicorn": 'echo "uvicorn $* key=$JWT_SECRET" >> "$LOG"',
+        "python": f'[ "$1" = -c ] && exec "{sys.executable}" "$@"; echo "python $*" >> "$LOG"',
+    }
+    for name, script in programs.items():
+        (folder / name).write_text(f"#!/bin/sh\n{script}\n", "utf-8")
+        (folder / name).chmod(0o755)
+    # Compose reads "$$" as one "$".
+    command = [part.replace("$$", "$") for part in SERVICES["backend"]["command"]]
+    path = f"{folder}{os.pathsep}{os.environ['PATH']}"
+    done = subprocess.run(  # noqa: S603 - the command of docker-compose.yml
+        command,
+        env={"PATH": path, "LOG": str(log), **variables},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    # The key signs every login. What the container prints is kept in its log.
+    key = log.read_text("utf-8").rpartition("key=")[2].strip()
+    assert not key or key not in done.stdout + done.stderr
+    return done.returncode, log.read_text("utf-8").splitlines()
+
+
+SERVE = "uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --no-access-log key="
+
+
+def test_the_backend_makes_its_tables_and_the_demo_data_before_it_answers(tmp_path: Path) -> None:
+    # NFR-12, FR-49: the accounts exist as soon as their password is in backend/.env.
+    key = "k" * 40
+    code, lines = start_of_the_backend(tmp_path, JWT_SECRET=key, DEMO_PASSWORD="x")  # noqa: S106
+    assert (code, lines) == (0, ["alembic upgrade head", "python -m app.seed", SERVE + key])
+
+
+@pytest.mark.parametrize("empty", [{}, {"JWT_SECRET": "", "DEMO_PASSWORD": ""}])
+def test_the_backend_starts_without_any_secret_and_never_with_a_known_one(
+    tmp_path: Path, empty: dict[str, str]
+) -> None:
+    # The backend refuses a key of less than 32 characters. One that stands in this file would
+    # let everybody sign a login as the administrator.
+    starts = [start_of_the_backend(tmp_path, **empty) for _ in range(2)]
+    keys = set()
+    for code, lines in starts:
+        assert (code, lines[:-1]) == (0, ["alembic upgrade head"])  # no demo accounts either
+        assert lines[-1].startswith(SERVE)
+        keys.add(lines[-1].removeprefix(SERVE))
+    assert len(keys) == 2
+    assert all(len(key) >= 32 for key in keys)
+
+
+def test_the_backend_does_not_answer_with_tables_that_are_not_as_it_needs_them(
+    tmp_path: Path,
+) -> None:
+    code, lines = start_of_the_backend(tmp_path, MIGRATION="1", DEMO_PASSWORD="x")  # noqa: S106
+    assert (code, lines) == (1, ["alembic upgrade head"])
+
+
+def test_the_service_asks_the_backend_and_shares_its_database() -> None:
+    ai = SERVICES["ai"]
+    assert ai["environment"]["TACTICLENS_BACKEND_URL"] == "http://backend:8000"
+    assert ai["environment"]["TACTICLENS_DATABASE_URL"] == address_of_the_database()
+    # The backend makes the tables. It is healthy after that, not as soon as it exists.
+    assert ai["depends_on"] == {"backend": {"condition": "service_healthy"}}
+
+
+def test_one_process_serves_all_questions() -> None:
+    # What the questions in flight hold of a quota is kept in the process (usage/postgres.py).
+    assert "--workers" not in DOCKERFILE + json.dumps(SERVICES["ai"])
+    assert "WEB_CONCURRENCY" not in DOCKERFILE + json.dumps(SERVICES["ai"])
+    assert not {"command", "deploy", "scale"} & SERVICES["ai"].keys()
+
+
 def test_the_data_of_the_team_outlive_the_containers() -> None:
     # PostgreSQL 18 keeps its data one folder higher than older versions did.
     assert SERVICES["db"]["image"].startswith("postgres:18.")
     assert SERVICES["db"]["volumes"] == ["db:/var/lib/postgresql"]
     assert SERVICES["redis"]["volumes"] == ["redis:/data"]
     assert SERVICES["redis"]["command"] == ["redis-server", "--appendonly", "yes"]
-    assert {"db", "redis", "usage"} <= set(COMPOSE["volumes"])
+    assert {"db", "redis"} <= set(COMPOSE["volumes"])
+    # The usage records are in the database now. A second place would only look like one.
+    assert "volumes" not in SERVICES["ai"]
+    assert "VOLUME" not in DOCKERFILE
 
 
 def test_the_variables_of_the_service_are_settings_of_the_service() -> None:
@@ -180,12 +284,13 @@ def test_only_the_frontend_reaches_the_build_of_the_frontend() -> None:
     assert left_out == {"frontend/node_modules", "frontend/dist", "frontend/.env*"}
 
 
-def test_the_frontend_shows_sample_data_until_there_is_a_backend() -> None:
+def test_the_frontend_shows_the_data_of_the_backend() -> None:
     args = SERVICES["frontend"]["build"]["args"]
-    # Without it nobody could log in. The variable is described in frontend/README.md.
-    assert args["VITE_ENABLE_MOCKS"] == "${TACTICLENS_SAMPLE_API:-true}"
-    # Its chat page can ask the real assistant while all other data are samples.
-    assert args["VITE_MOCK_ASSISTANT"] == "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+    # The sample data inside the browser are still there for a look without any service.
+    assert args["VITE_ENABLE_MOCKS"] == "${TACTICLENS_SAMPLE_API:-false}"
+    # The real assistant knows no token of a sample account: every question would end with
+    # 401, and the web client ends the session then.
+    assert "MOCK_ASSISTANT" not in json.dumps(COMPOSE) + FRONTEND_DOCKERFILE
 
 
 def test_the_admin_panel_links_to_the_dashboards() -> None:
@@ -212,10 +317,13 @@ def test_the_service_does_not_run_as_root() -> None:
 
 
 def test_a_container_that_is_open_to_the_browser_can_change_nothing() -> None:
-    for name in ("ai", "frontend"):
+    for name in ("ai", "backend", "frontend"):
         assert SERVICES[name]["read_only"] is True, name
+        assert SERVICES[name]["tmpfs"] == ["/tmp"], name  # noqa: S108
         assert SERVICES[name]["cap_drop"] == ["ALL"], name
         assert SERVICES[name]["security_opt"] == ["no-new-privileges:true"], name
+        assert not {"user", "privileged", "cap_add"} & SERVICES[name].keys(), name
+        assert SERVICES[name]["restart"] == "unless-stopped", name
     # This image of nginx runs without root and listens on 8080.
     assert re.search(r"^FROM nginxinc/nginx-unprivileged:", FRONTEND_DOCKERFILE, re.MULTILINE)
 
@@ -252,7 +360,7 @@ def test_a_file_that_is_too_large_is_refused_by_the_backend_and_not_by_the_proxy
     assert 50 < int(limit) <= 64
 
 
-def test_the_proxy_starts_without_the_backend() -> None:
+def test_the_proxy_starts_before_the_services() -> None:
     # nginx looks up a name in proxy_pass when it starts, and ends when it does not exist. A
     # name in a variable is looked up at every request, by the name server of Docker.
     assert "resolver 127.0.0.11 " in PROXY
@@ -295,6 +403,8 @@ def test_no_token_in_an_address_is_written_down() -> None:
     # /invitations/<token> and /reset-password/<token> are pages of the web client.
     assert re.findall(r"access_log .*;", PROXY) == ["access_log off;"]
     assert "add_header Referrer-Policy no-referrer always;" in PROXY
+    # The backend would write down /api/invitations/<token>.
+    assert "--no-access-log" in SERVICES["backend"]["command"][-1]
     # A location with a header of its own loses the ones above it.
     assert all("add_header" not in location(p) for p in ("/assistant/", "/api/", "/", "/assets/"))
 

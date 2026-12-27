@@ -33,7 +33,7 @@ tests:
           - exp_labels: {severity: critical}
             exp_annotations:
               summary: The usage records cannot be read or written, so every question fails.
-              description: No part of a quota can be held. Look at the volume with the usage database (full, read-only, locked).
+              description: No part of a quota can be held. Look at PostgreSQL (container db) and at whether the backend has made its tables.
       - {eval_time: 4m, alertname: MonthBudgetNearlyUsed, exp_alerts: []}
 
   - name: one usage record is lost

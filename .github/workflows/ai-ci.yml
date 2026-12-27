@@ -32,6 +32,17 @@ jobs:
     name: Tests (mocked models)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      # Without it the tests of the usage store on PostgreSQL would be skipped. The version is
+      # the one of docker-compose.yml.
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_PASSWORD: only-for-the-tests
+        ports: ["15499:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +56,9 @@ jobs:
       - working-directory: evals
         run: npm ci --ignore-scripts --no-audit --no-fund
       # What is measured is set in pyproject.toml. Below 80 % this step fails (FR-43).
-      - run: >-
+      - env:
+          TEST_POSTGRES_URL: postgresql://postgres:only-for-the-tests@127.0.0.1:15499/postgres
+        run: >-
           uv run --locked pytest --cov --cov-fail-under=80
           --cov-report=term-missing:skip-covered
 
@@ -65,7 +78,7 @@ jobs:
       - name: Build the images and start the system
         run: >-
           docker compose up --build --detach --wait --wait-timeout 240
-          frontend db redis ai prometheus grafana
+          frontend backend db redis ai prometheus grafana
       - name: Look at the running containers from outside
         run: python3 scripts/check_stack.py --without-ollama
       - name: Logs of the containers

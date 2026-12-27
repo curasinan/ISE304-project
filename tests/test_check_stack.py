@@ -22,6 +22,7 @@ ROOT = Path(__file__).parents[1]
 Change = Callable[[dict[Any, Any]], Any]
 RULES = '{"data": {"groups": [{"rules": [{"health": "ok"}, {"health": "ok"}]}]}}'
 SOURCE = "/api/datasources/uid/tacticlens-prometheus/health"
+HEALTH = '{"status": "ok", "login": "backend", "tracing": "off"}'
 REFUSAL = '{"code": "invalid_credentials", "message": "A valid bearer token is required."}'
 
 
@@ -41,15 +42,17 @@ def healthy_stack() -> dict[Any, Any]:
             container("frontend"),
             container("db"),
             container("redis"),
+            container("backend"),
         ],
         ("frontend", "/"): (200, '<!doctype html><div id="root"></div>'),
         ("frontend", "/matches/m-001"): (200, '<!doctype html><div id="root"></div>'),
         ("frontend", "/assistant/ask"): (401, REFUSAL),
-        ("frontend", "/api/auth/me"): (503, '{"code": "service_unavailable", "message": "x"}'),
+        ("frontend", "/assistant/ask", "unknown"): (401, REFUSAL),
+        ("frontend", "/api/auth/me"): (401, '{"code": "invalid_token", "message": "x"}'),
         ("frontend", "/metrics"): (200, '<!doctype html><div id="root"></div>'),
-        ("frontend", "/api/metrics"): (503, "{}"),
+        ("frontend", "/api/metrics"): (404, "{}"),
         ("frontend", "/assistant/../metrics"): (503, "{}"),
-        ("ai", "/health"): (200, '{"status": "ok", "tracing": "off"}'),
+        ("ai", "/health"): (200, HEALTH),
         ("ai", "/assistant/ask"): (401, "{}"),
         ("ai", "/metrics"): (200, "tacticlens_usage_store_up 1.0\n"),
         ("prometheus", "/api/v1/targets"): (
@@ -67,7 +70,11 @@ def healthy_stack() -> dict[Any, Any]:
 def stack(monkeypatch: pytest.MonkeyPatch) -> dict[Any, Any]:
     values = healthy_stack()
     monkeypatch.setattr(check_stack, "containers", lambda: values["containers"])
-    monkeypatch.setattr(check_stack, "ask", lambda service, path, **_: values[service, path])
+
+    def ask(service: str, path: str, *, token: str | None = None, **_: Any) -> tuple[int, str]:
+        return values[service, path] if token is None else values[service, path, "unknown"]
+
+    monkeypatch.setattr(check_stack, "ask", ask)
     monkeypatch.setattr(check_stack, "PATIENCE_SECONDS", 0)
     return values
 
@@ -134,7 +141,48 @@ def test_a_stack_that_works_passes(
             lambda s: s.update({("frontend", "/assistant/ask"): (401, '{"error": {"code": "x"}}')}),
             "reaches the assistant",
         ),
-        (lambda s: s.update({("frontend", "/api/auth/me"): (502, "<html>")}), "backend"),
+        (lambda s: s["containers"][8].update(Health="unhealthy"), "container backend"),
+        (
+            lambda s: s.update({("frontend", "/api/auth/me"): (502, "<html>")}),
+            "reaches the backend",
+        ),
+        # What the proxy says when the backend is not there. It was a good answer until there
+        # was a backend.
+        (
+            lambda s: s.update(
+                {
+                    ("frontend", "/api/auth/me"): (
+                        503,
+                        '{"code": "service_unavailable", "message": "x"}',
+                    )
+                }
+            ),
+            "reaches the backend",
+        ),
+        # The assistant works, but it cannot ask the backend who sends a token.
+        (
+            lambda s: s.update(
+                {
+                    ("frontend", "/assistant/ask", "unknown"): (
+                        503,
+                        '{"code": "auth_unavailable", "message": "x"}',
+                    )
+                }
+            ),
+            "the assistant asks the backend",
+        ),
+        # A service without the address of the backend, and one of an older version: both refuse
+        # every token by themselves.
+        (
+            lambda s: s.update(
+                {("ai", "/health"): (200, HEALTH.replace("backend", "development"))}
+            ),
+            "login of the backend",
+        ),
+        (
+            lambda s: s.update({("ai", "/health"): (200, '{"status": "ok"}')}),
+            "login of the backend",
+        ),
         (
             lambda s: s.update({("frontend", "/metrics"): (200, "tacticlens_usage_store_up 1.0")}),
             "stay inside",
@@ -199,6 +247,8 @@ def test_only_a_whole_stack_becomes_a_record(
     inputs = json.loads((tmp_path / "ob-05.json").read_text("utf-8"))["inputs"]
     assert {"Dockerfile", "docker-compose.yml", "uv.lock"} <= set(inputs)
     assert {"ops/frontend/Dockerfile", "ops/frontend/nginx.conf"} <= set(inputs)
+    source = "src/tacticlens_ai"
+    assert {f"{source}/auth/backend.py", f"{source}/usage/postgres.py"} <= set(inputs)
     assert ".env" not in inputs
 
 
@@ -232,6 +282,24 @@ def test_the_containers_are_the_ones_that_docker_names_ended_ones_too(
 
     assert [c["Service"] for c in check_stack.containers()] == ["ai", "ollama-pull"]
     assert commands == [["docker", "compose", "ps", "--all", "--format", "json"]]
+
+
+def test_a_token_goes_into_the_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    ai = container("ai")
+    ai["Publishers"] = [{"TargetPort": 8000, "PublishedPort": 18100}]
+    monkeypatch.setattr(check_stack, "containers", lambda: [ai])
+    sent: list[str | None] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> None:
+        sent.append(request.get_header("Authorization"))
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(check_stack.urllib.request, "urlopen", urlopen)
+
+    check_stack.ask("ai", "/assistant/ask", token="abc")  # noqa: S106
+    check_stack.ask("ai", "/assistant/ask")
+
+    assert sent == ["Bearer abc", None]
 
 
 def published(monkeypatch: pytest.MonkeyPatch, answer: Exception) -> list[str]:

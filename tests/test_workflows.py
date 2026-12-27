@@ -7,6 +7,7 @@ import re
 import shlex
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -119,10 +120,31 @@ def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
         "uv run --locked ruff format --check .",
         TESTS_WITH_COVERAGE,
         "docker compose up --build --detach --wait --wait-timeout 240 "
-        "frontend db redis ai prometheus grafana",
+        "frontend backend db redis ai prometheus grafana",
         "python3 scripts/check_stack.py --without-ollama",
     ):
         assert needed in commands(CI), needed
+
+
+def test_the_tests_that_need_a_database_are_not_skipped_in_the_build() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))
+    job = load(CI)["jobs"]["test"]
+    database = job["services"]["postgres"]
+    # The version that the system runs with.
+    assert database["image"] == compose["services"]["db"]["image"]
+    # The steps start when it answers. While it prepares itself it answers on its socket only.
+    assert "--health-cmd" in database["options"]
+    assert "-h 127.0.0.1" in database["options"]
+
+    (step,) = [s for s in job["steps"] if "pytest" in s.get("run", "")]
+    address = urlsplit(step["env"]["TEST_POSTGRES_URL"])
+    assert (address.scheme, address.hostname, address.username) == (
+        "postgresql",
+        "127.0.0.1",
+        "postgres",
+    )
+    assert address.password == database["env"]["POSTGRES_PASSWORD"]
+    assert database["ports"] == [f"{address.port}:5432"]
 
 
 def test_the_coverage_counts_all_code_of_this_layer_and_none_of_the_tests() -> None:

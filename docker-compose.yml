@@ -2,14 +2,14 @@
 #
 #   docker compose up --build
 #
-# Then open http://localhost:8180. The backend is not in the repository yet: until it is, the
-# web client shows sample data, and PostgreSQL and Redis wait for it (docs/contracts.md,
-# section 8).
+# Then open http://localhost:8180. For the demo accounts, write a DEMO_PASSWORD into
+# backend/.env first (docs/deploy.md).
 #
 # The first start downloads the local model, about 4.9 GB. The AI service does not wait for
 # it; until it is there, only the fallback to the local model fails.
 #
-# "docker compose config" prints the values of .env, keys included. Use it with --quiet.
+# "docker compose config" prints the values of .env and backend/.env, keys included. Use it
+# with --quiet.
 
 name: tacticlens-ai
 
@@ -17,17 +17,17 @@ x-logging: &logging
   driver: json-file
   options: {max-size: 10m, max-file: "3"}
 
+x-database: &database "postgresql://tacticlens:${TACTICLENS_DB_PASSWORD:-tacticlens-local}@db:5432/tacticlens"
+
 services:
   frontend:  # the pages and the way to the services: the only address the browser needs
     build:
       context: .
       dockerfile: ops/frontend/Dockerfile
       args:
-        # Sample accounts and matches inside the browser. Set it to false with a backend.
-        VITE_ENABLE_MOCKS: "${TACTICLENS_SAMPLE_API:-true}"
-        # Prepared answers on the page "AI analyst". With false, and a development token for the
-        # sample coach, the page asks the AI service (docs/deploy.md).
-        VITE_MOCK_ASSISTANT: "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+        # With true: sample accounts, matches and answers inside the browser, and no service is
+        # asked for anything.
+        VITE_ENABLE_MOCKS: "${TACTICLENS_SAMPLE_API:-false}"
         # The links on the page "Monitoring" of the admin panel. Without keys for Langfuse there
         # are no traces, and the page says that this dashboard is not connected.
         VITE_GRAFANA_URL: "http://localhost:${TACTICLENS_GRAFANA_PORT:-3100}"
@@ -41,20 +41,42 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
-  backend:
-    # Remove this line as soon as backend/Dockerfile is in main; docs/contracts.md, section 8,
-    # names what else changes then. Until then the service is left out, because a folder that
-    # is missing would stop the start of everything.
-    profiles: [backend]
+  backend:  # accounts, teams, matches, metrics and reports
     build: ./backend
     image: tacticlens-backend:local
     restart: unless-stopped
-    environment:
-      DATABASE_URL: "postgresql://tacticlens:${TACTICLENS_DB_PASSWORD:-tacticlens-local}@db:5432/tacticlens"
+    # JWT_SECRET, DEMO_PASSWORD and the mail server (docs/deploy.md). It starts without the file.
+    env_file: [{path: backend/.env, required: false}]
+    environment:  # wins over backend/.env
+      DATABASE_URL: *database
       REDIS_URL: redis://redis:6379/0
+      # For the links in the mails.
+      WEB_URL: "${TACTICLENS_WEB_URL:-http://localhost:${TACTICLENS_WEB_PORT:-8180}}"
+      # What the admin panel shows. The limits that count are in config/models.toml.
+      AI_DEFAULT_QUOTA_USD: "5"
+      AI_MONTHLY_BUDGET_USD: "45"
+    # Without JWT_SECRET, the key that signs the logins is a new one at every start. There is no
+    # fixed one here: whoever reads it could log in as anybody.
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -z "$$JWT_SECRET" ]; then
+          echo "JWT_SECRET is not set: everybody has to log in again after a new start."
+          JWT_SECRET=$$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+          export JWT_SECRET
+        fi
+        alembic upgrade head
+        if [ -n "$$DEMO_PASSWORD" ]; then python -m app.seed; fi
+        # Without the list of all requests: the address of an invitation holds its token.
+        exec uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --no-access-log
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   db:
@@ -101,11 +123,12 @@ services:
     # no key for Claude means that the local model answers, no Langfuse keys no tracing.
     env_file: [{path: .env, required: false}]
     environment:  # wins over .env
-      TACTICLENS_USAGE_DB: /app/data/usage.sqlite3
+      TACTICLENS_BACKEND_URL: http://backend:8000
+      TACTICLENS_DATABASE_URL: *database
       TACTICLENS_OLLAMA_URL: http://ollama:11434
       TACTICLENS_GATEWAY_CONFIG: config/models.toml
       TACTICLENS_ASSISTANT_CONFIG: config/assistant.toml
-    volumes: ["usage:/app/data"]
+    depends_on: {backend: {condition: service_healthy}}  # it makes the tables of the database
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -196,6 +219,5 @@ services:
 volumes:
   db:
   redis:
-  usage:
   ollama:
   prometheus:

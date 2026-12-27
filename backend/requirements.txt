@@ -1,0 +1,10 @@
+alembic==1.20.1
+argon2-cffi==25.1.0
+fastapi==0.169.0
+httpx==0.29.0  # only for the tests (TestClient); ci.yml installs nothing but this file for them
+psycopg[binary]==3.3.11
+pydantic-settings==2.16.4
+pyjwt==2.15.1
+python-multipart==0.0.37
+sqlalchemy==2.1.10
+uvicorn[standard]==0.58.0

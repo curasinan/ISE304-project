@@ -1,0 +1,77 @@
+[project]
+name = "tacticlens-ai"
+version = "0.1.0"
+description = "AI platform layer of TacticLens: LLM gateway, analyst assistant, evaluation and observability."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.168,<0.169",
+    "uvicorn>=0.58,<0.59",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    # Pinned exactly: three PyPI releases of this package, in two incidents, were
+    # compromised in 2026 (1.82.7 and 1.82.8; 1.107.0). Upgrade deliberately, never by
+    # range. At the next deliberate re-lock, add an upload-age limit for all packages
+    # ([tool.uv] exclude-newer = "7 days"); adding it now would reject this pin, which
+    # was 3 days old when the lock was taken on 2026-12-22.
+    "litellm==1.114.2",
+    "langfuse>=5.3,<6",
+    "prometheus-client>=0.27,<0.28",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.5,<2",
+    "httpx2>=2.18,<3",
+    "ruff>=0.17.8,<0.18",
+    "pyyaml>=6.0.5,<7",  # reads the question sets of the evaluation and the workflow files
+    "pytest-cov>=7.1,<8",  # the threshold of 80 % is in .github/workflows/ai-ci.yml
+]
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "scripts", "evals"]
+
+[tool.ruff.lint]
+# Explicit selection: since ruff 0.16 the default set is ~400 rules and changes
+# between releases, which would make lint results depend on the ruff version.
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "ASYNC", "PT", "S", "RUF"]
+
+# Turkish text (names in the sample data, answers in the tests) uses the dotless i.
+allowed-confusables = ["ı"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # pytest assertions
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["scripts", "tests", "evals"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+strict_xfail = true
+filterwarnings = [
+    "error",
+    # litellm 1.114.2 builds a pydantic schema for a TypedDict with ReadOnly fields on its
+    # first call. LiteLLM silences this warning itself; "error" above would bring it back
+    # and fail every test that calls LiteLLM. Re-check on the next LiteLLM upgrade.
+    # The exemption is wider than LiteLLM: it also hides this warning for a TypedDict of
+    # this project. Do not give a TypedDict of this project ReadOnly fields.
+    "ignore:.*`ReadOnly` qualifier.*:UserWarning:pydantic",
+]
+
+[tool.coverage.run]
+# All code of this layer: the service, the evaluation and the scripts, also files that no
+# test imports. Code that only runs in another process counts as not covered.
+source = ["src/tacticlens_ai", "evals", "scripts"]
+branch = true
+
+[tool.coverage.report]
+precision = 2  # the threshold is compared with the rounded number; without this 79.5 % passes

@@ -1,0 +1,166 @@
+"""The GitHub workflows of the AI layer, as far as a file can be checked without GitHub.
+
+That a workflow runs at all is a scenario of its own and needs a real run on GitHub.
+"""
+
+import re
+import shlex
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from coverage import Coverage
+
+from evaluation.run import BELOW_THRESHOLD, _parser
+
+ROOT = Path(__file__).parents[1]
+# Only the files of the AI layer: a teammate's workflow can lie beside them and follows its
+# own rules (docs/contracts.md, section 6).
+FILES = sorted((ROOT / ".github/workflows").glob("ai-*.yml"))
+PR, NIGHTLY, CI = "ai-eval-pr", "ai-eval-nightly", "ai-ci"
+# FR-43: below 80 % the build fails.
+TESTS_WITH_COVERAGE = (
+    "uv run --locked pytest --cov --cov-fail-under=80 --cov-report=term-missing:skip-covered"
+)
+
+
+def load(name: str) -> dict[str, Any]:
+    # BaseLoader: YAML 1.1 would read the key "on" as true.
+    text = (ROOT / f".github/workflows/{name}.yml").read_text("utf-8")
+    return yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506 - it builds only texts
+
+
+def steps(name: str) -> list[dict[str, Any]]:
+    (job,) = load(name)["jobs"].values()
+    return job["steps"]
+
+
+def evaluations(name: str) -> list[Any]:
+    """The command lines of run_eval.py in a workflow, read by its own parser."""
+    commands = [line for step in steps(name) for line in step.get("run", "").splitlines()]
+    lines = [shlex.split(line.split("||")[0]) for line in commands if "run_eval.py" in line]
+    return [_parser().parse_args(line[line.index("evals/run_eval.py") + 1 :]) for line in lines]
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda path: path.stem)
+def test_a_workflow_uses_fixed_actions_and_few_rights(path: Path) -> None:
+    text = path.read_text("utf-8")
+    used = re.findall(r"uses: (.+)", text)
+    assert used
+    for action in used:
+        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", action), action
+    workflow = load(path.stem)
+    assert workflow["permissions"] == {"contents": "read"}
+    # It would hand the secrets to the code of a stranger's pull request.
+    assert "pull_request_target" not in workflow["on"]
+    assert all("timeout-minutes" in job for job in workflow["jobs"].values())
+
+
+def test_a_pull_request_is_evaluated_with_the_cheap_model() -> None:
+    assert set(load(PR)["on"]) == {"pull_request"}
+    # With a path filter the check would be skipped, and GitHub counts skipped as passed.
+    assert not load(PR)["on"]["pull_request"]
+    paid = [e for e in evaluations(PR) if e.live]
+    assert [(e.split, e.model) for e in paid] == [("dev", "cheap"), ("test", "cheap")]
+
+
+def test_every_night_the_production_model_is_evaluated() -> None:
+    assert set(load(NIGHTLY)["on"]) == {"schedule", "workflow_dispatch"}
+    paid = [e for e in evaluations(NIGHTLY) if e.live]
+    assert [(e.split, e.model) for e in paid] == [("dev", "primary"), ("test", "primary")]
+
+
+@pytest.mark.parametrize("name", [PR, NIGHTLY])
+def test_only_the_paid_steps_get_the_key_and_none_may_fail_in_silence(name: str) -> None:
+    for step in steps(name):
+        paid = "--live" in step.get("run", "")
+        assert ("ANTHROPIC_API_KEY" in step.get("env", {})) == paid
+        assert "continue-on-error" not in step
+        if paid:
+            assert "||" not in step["run"]
+            # The second set is asked also when the first one was below its threshold.
+            assert step["if"] == "${{ !cancelled() }}"
+            assert "secrets" not in step["if"]
+
+
+def test_every_pull_request_shows_that_wrong_answers_fail_the_build() -> None:
+    (fault,) = [e for e in evaluations(PR) if e.fault]
+    assert (fault.fault, fault.live) == ("wrong-answer", False)
+    (script,) = [step["run"] for step in steps(PR) if "--fault" in step.get("run", "")]
+    # Exactly "below the threshold": with 1, the code of a program that breaks, or with 2
+    # the step would prove nothing.
+    assert script.splitlines()[-1] == f'test "$code" -eq {BELOW_THRESHOLD}'
+
+
+@pytest.mark.parametrize("name", [PR, NIGHTLY])
+def test_an_evaluation_never_installs_other_versions_than_the_locked_ones(name: str) -> None:
+    lines = [line for step in steps(name) for line in step.get("run", "").splitlines()]
+    started = [line.strip() for line in lines if "uv run" in line]
+    assert started
+    assert all(line.startswith("uv run --locked ") for line in started)
+
+
+# --- lint, tests and image --------------------------------------------------------------
+
+
+def commands(name: str) -> list[str]:
+    jobs = load(name)["jobs"].values()
+    return [line.strip() for j in jobs for s in j["steps"] for line in s.get("run", "").split("\n")]
+
+
+def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
+    text = (ROOT / f".github/workflows/{CI}.yml").read_text("utf-8")
+    assert "secrets" not in text
+    # For the pull request, and for main after it was merged.
+    assert load(CI)["on"] == {"pull_request": "", "push": {"branches": ["main"]}}
+    for needed in (
+        "uv run --locked ruff check .",
+        "uv run --locked ruff format --check .",
+        TESTS_WITH_COVERAGE,
+        "docker compose up --build --detach --wait --wait-timeout 240 "
+        "frontend db redis ai prometheus grafana",
+        "python3 scripts/check_stack.py --without-ollama",
+    ):
+        assert needed in commands(CI), needed
+
+
+def test_the_coverage_counts_all_code_of_this_layer_and_none_of_the_tests() -> None:
+    settings = Coverage(data_file=None, config_file=str(ROOT / "pyproject.toml"))
+    assert settings.get_option("run:source") == ["src/tacticlens_ai", "evals", "scripts"]
+    assert settings.get_option("run:branch") is True
+    # Each of these would raise the number without a single new test.
+    for left_out in ("run:omit", "run:include", "report:omit", "report:include"):
+        assert not settings.get_option(left_out), left_out
+    # pytest-cov compares the rounded number: without decimals, 79.5 % would pass.
+    assert settings.get_option("report:precision") == 2
+
+
+@pytest.mark.parametrize("source", ["src/tacticlens_ai", "evals", "scripts"])
+def test_a_file_that_no_test_imports_is_counted_too(source: str) -> None:
+    # coverage finds such a file only when every folder below the source is a package.
+    files = [f for f in (ROOT / source).rglob("*.py") if "node_modules" not in f.parts]
+    assert files
+    for folder in {file.parent for file in files} - {ROOT / source}:
+        assert (folder / "__init__.py").is_file(), folder
+
+
+def test_a_failure_in_the_build_is_never_hidden_and_nothing_is_published() -> None:
+    text = "\n".join(commands(CI))
+    assert "||" not in text
+    assert "docker push" not in text
+    assert "--push" not in text
+    assert "continue-on-error" not in (ROOT / f".github/workflows/{CI}.yml").read_text("utf-8")
+
+
+def test_the_alerts_are_tested_with_the_prometheus_that_is_shipped() -> None:
+    (line,) = [line for line in commands(CI) if "promtool" in line]
+    assert line == (
+        "docker compose run --rm --no-deps --entrypoint promtool prometheus "
+        "test rules /etc/prometheus/alerts.test.yml"
+    )
+
+
+def test_the_tests_that_need_promptfoo_are_not_skipped_in_the_build() -> None:
+    installed = [line for line in commands(CI) if line.startswith("npm ")]
+    assert installed == [line for line in commands(PR) if line.startswith("npm ")]

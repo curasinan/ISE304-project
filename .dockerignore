@@ -1,0 +1,8 @@
+# Nothing reaches the build but what is named here: no .env, no PDF, no local data.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!config
+**/__pycache__

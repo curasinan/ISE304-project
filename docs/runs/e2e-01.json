@@ -1,0 +1,31 @@
+{
+  "title": "One question to the real primary model",
+  "recorded_at": "2026-12-26T21:47:46+03:00",
+  "commit": "ef6f7ef",
+  "command": "one question that the operator typed on the chat page of the web client, with the containers of docker-compose.yml, the sample match match-kadikoy and the real API key",
+  "inputs": {
+    "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
+    "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
+    "config/prompts/assistant_system.md": "ac2e87694d7b6e47c5b1f8736000adc80bef35777f3e560df74db9be04a202d0",
+    "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
+    "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
+    "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
+    "src/tacticlens_ai/gateway/client.py": "d1d4d39a58a5623048433538c0cd18d861ecd61ce60e0cc4498e464ecb13ab74",
+    "src/tacticlens_ai/gateway/config.py": "4c7ce607a76ea63d790a6259716dfd6c504c5857e4401315a37505fd4eae24d3",
+    "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
+    "src/tacticlens_ai/gateway/gateway.py": "c7c71821e2be38df4591cc0bfe2431ef3aaf3da2623087707f6129005347e31b",
+    "src/tacticlens_ai/gateway/llm.py": "58454417418a0b06e838e8d3cbb6fa265c32e145a71b74f14e6538a0fe30d9ef",
+    "src/tacticlens_ai/tools/base.py": "c0b53412196f6b73ea3212f531b0ad9192f5900daf530f1377d441a3cd638b16",
+    "src/tacticlens_ai/tools/fake.py": "a0770d902eb3c7f5d3f3ef9e02d9cebc5fc86ea355a3877fa6dcd9cd62dfecb8",
+    "src/tacticlens_ai/tools/fixtures/matches.json": "605015dbbf7b6bb2097b1b21fd9b1cd9eef1d6ed1b531a25e1e1270e3208c877",
+    "src/tacticlens_ai/tools/registry.py": "a982da411ef3510be9a2698b61aa9e5a74232d9d8c16716f6f5553a55d1faec7",
+    "src/tacticlens_ai/tools/schemas.py": "a947a8a910a22f6b0babbcdeef1b1dcb015566a0bb39e10a7d873d1a6981ab5e",
+    "src/tacticlens_ai/usage/sqlite.py": "11fe726a942441c4ef6aa52b4f6855afe2e262ec0db4b00d92e724166c330ad3"
+  },
+  "scenarios": {
+    "E2E-01": {
+      "status": "PASS",
+      "actual": "HTTP 200 from claude-sonnet-5-6 after about 4.8 s, no fallback, two model calls and one tool; all 16 numbers of the answer checked against the match data, value and team right; usage records with 6033 input and 458 output tokens, 0.016646 US dollars"
+    }
+  }
+}

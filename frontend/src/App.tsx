@@ -1,7 +1,9 @@
+import type { ReactNode } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { RequireAccess, RequireAuth, StartPageRedirect } from './auth/guards'
 import { AppLayout } from './components/layout/AppLayout'
 import { NAV_ITEMS } from './components/layout/navigation'
+import { AnalystPage } from './pages/analyst/AnalystPage'
 import { AuthLayout } from './pages/auth/AuthLayout'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { InvitationPage } from './pages/auth/InvitationPage'
@@ -9,8 +11,20 @@ import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
+import { ComparePage } from './pages/matches/ComparePage'
+import { HeatmapsPage } from './pages/matches/HeatmapsPage'
+import { MatchesPage } from './pages/matches/MatchesPage'
+import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
+import { PassingPage } from './pages/matches/PassingPage'
+import { ShotsPage } from './pages/matches/ShotsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { CreateTeamPage } from './pages/team/CreateTeamPage'
+
+/** The pages of the menu that exist already. */
+const PAGES: Record<string, ReactNode> = {
+  '/matches': <MatchesPage />,
+  '/analyst': <AnalystPage />,
+}
 
 export function App() {
   return (
@@ -28,9 +42,21 @@ export function App() {
           <Route path="/teams/new" element={<CreateTeamPage />} />
           {NAV_ITEMS.map(({ path, label, allow }) => (
             <Route key={path} element={<RequireAccess allow={allow} />}>
-              <Route path={path} element={<ComingSoonPage title={label} />} />
+              <Route path={path} element={PAGES[path] ?? <ComingSoonPage title={label} />} />
             </Route>
           ))}
+          <Route element={<RequireAccess allow={['coach', 'analyst', 'player']} />}>
+            <Route path="/matches/:matchId" element={<MatchLayout />}>
+              <Route index element={<MatchStart />} />
+              <Route path="overview" element={<ComingSoonPage title="Overview" />} />
+              <Route element={<RequireAccess allow={['coach', 'analyst']} />}>
+                <Route path="shots" element={<ShotsPage />} />
+                <Route path="heatmaps" element={<HeatmapsPage />} />
+                <Route path="passing" element={<PassingPage />} />
+                <Route path="compare" element={<ComparePage />} />
+              </Route>
+            </Route>
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />

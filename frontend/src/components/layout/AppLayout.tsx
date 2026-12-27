@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { useTeam } from '../../auth/TeamContext'
+import { ChatProvider } from '../../pages/analyst/ChatProvider'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -17,7 +18,9 @@ export function AppLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
         <main className="flex-1 p-4 lg:p-6">
-          <Outlet />
+          <ChatProvider>
+            <Outlet />
+          </ChatProvider>
         </main>
       </div>
     </div>

@@ -1,0 +1,201 @@
+# TacticLens on one computer, started with one command:
+#
+#   docker compose up --build
+#
+# Then open http://localhost:8180. The backend is not in the repository yet: until it is, the
+# web client shows sample data, and PostgreSQL and Redis wait for it (docs/contracts.md,
+# section 8).
+#
+# The first start downloads the local model, about 4.9 GB. The AI service does not wait for
+# it; until it is there, only the fallback to the local model fails.
+#
+# "docker compose config" prints the values of .env, keys included. Use it with --quiet.
+
+name: tacticlens-ai
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+services:
+  frontend:  # the pages and the way to the services: the only address the browser needs
+    build:
+      context: .
+      dockerfile: ops/frontend/Dockerfile
+      args:
+        # Sample accounts and matches inside the browser. Set it to false with a backend.
+        VITE_ENABLE_MOCKS: "${TACTICLENS_SAMPLE_API:-true}"
+        # Prepared answers on the page "AI analyst". With false, and a development token for the
+        # sample coach, the page asks the AI service (docs/deploy.md).
+        VITE_MOCK_ASSISTANT: "${TACTICLENS_SAMPLE_ANSWERS:-true}"
+        # The links on the page "Monitoring" of the admin panel. Without keys for Langfuse there
+        # are no traces, and the page says that this dashboard is not connected.
+        VITE_GRAFANA_URL: "http://localhost:${TACTICLENS_GRAFANA_PORT:-3100}"
+        VITE_LANGFUSE_URL: "${LANGFUSE_PUBLIC_KEY:+${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}}"
+    image: tacticlens-frontend:local
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_WEB_PORT:-8180}:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  backend:
+    # Remove this line as soon as backend/Dockerfile is in main; docs/contracts.md, section 8,
+    # names what else changes then. Until then the service is left out, because a folder that
+    # is missing would stop the start of everything.
+    profiles: [backend]
+    build: ./backend
+    image: tacticlens-backend:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgresql://tacticlens:${TACTICLENS_DB_PASSWORD:-tacticlens-local}@db:5432/tacticlens"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    logging: *logging
+
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_DB_PORT:-15432}:5432"]
+    environment:
+      POSTGRES_DB: tacticlens
+      POSTGRES_USER: tacticlens
+      # Good enough for a database that only this computer can reach. A server gets its own
+      # in .env, before the first start: PostgreSQL reads it only for a new volume. Letters
+      # and digits only, because it is a part of DATABASE_URL.
+      POSTGRES_PASSWORD: "${TACTICLENS_DB_PASSWORD:-tacticlens-local}"
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, tacticlens, -d, tacticlens]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  redis:  # the queue of the background jobs
+    image: redis:8.12.2-alpine
+    restart: unless-stopped
+    # Every job is written to the disk: an import that waits survives a new start.
+    command: [redis-server, --appendonly, "yes"]
+    ports: ["127.0.0.1:${TACTICLENS_REDIS_PORT:-16379}:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging: *logging
+
+  ai:
+    build: .
+    image: tacticlens-ai:local
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_AI_PORT:-8100}:8000"]
+    # The keys. Without the file, or with empty lines in it, everything still starts:
+    # no key for Claude means that the local model answers, no Langfuse keys no tracing.
+    env_file: [{path: .env, required: false}]
+    environment:  # wins over .env
+      TACTICLENS_USAGE_DB: /app/data/usage.sqlite3
+      TACTICLENS_OLLAMA_URL: http://ollama:11434
+      TACTICLENS_GATEWAY_CONFIG: config/models.toml
+      TACTICLENS_ASSISTANT_CONFIG: config/assistant.toml
+    volumes: ["usage:/app/data"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s  # an answer that is being written may finish
+    logging: *logging
+
+  ollama:
+    image: ollama/ollama:0.40.25
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      # The instructions, the tools and their results need several thousand tokens. The default
+      # on a computer without a large GPU would cut them off without a word.
+      OLLAMA_CONTEXT_LENGTH: "16384"
+      # By default one thread for each core. They wait for each other, so on a computer that
+      # does anything else at the same time every answer would time out.
+      LLAMA_ARG_THREADS: "${TACTICLENS_OLLAMA_THREADS:-4}"
+    volumes: ["ollama:/root/.ollama"]
+    healthcheck:
+      test: [CMD, ollama, list]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging: *logging
+
+  ollama-pull:  # downloads the local model when it is not there, then ends
+    image: ollama/ollama:0.40.25
+    restart: on-failure:3
+    environment: {OLLAMA_HOST: "http://ollama:11434"}
+    # The model of config/models.toml. "ollama pull" asks the registry also for a model that
+    # is there, and fails on a computer that is not connected.
+    entrypoint: [sh, -c]
+    command: ["ollama show llama3.1:8b || ollama pull llama3.1:8b"]
+    depends_on: {ollama: {condition: service_healthy}}
+    logging: *logging
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    ports: ["127.0.0.1:${TACTICLENS_PROMETHEUS_PORT:-9190}:9090"]
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+    healthcheck:
+      test: [CMD, promtool, check, healthy]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    ports: ["127.0.0.1:${TACTICLENS_GRAFANA_PORT:-3100}:3000"]
+    environment:
+      # Whoever can open the page may look, and nobody can change anything: there is no
+      # account at all, so there is no default password either. The dashboard is a file.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/tacticlens/dashboards/ai-layer.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./ops/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./ops/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./ops/grafana/dashboards:/var/lib/tacticlens/dashboards:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+volumes:
+  db:
+  redis:
+  usage:
+  ollama:
+  prometheus:

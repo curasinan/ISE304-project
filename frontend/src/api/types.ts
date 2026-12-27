@@ -51,3 +51,133 @@ export interface ApiErrorBody {
   message: string
   field?: string
 }
+
+export interface AssistantQuestion {
+  team_id: string
+  match_id: string
+  question: string
+}
+
+/** One statistic an answer is based on (FR-25). */
+export interface UsedStat {
+  id: string
+  name: string
+  value: number
+  unit: string
+  match_id: string
+  team: string | null
+  player: string | null
+}
+
+export interface AssistantAnswer {
+  request_id: string
+  /** Plain text: never render it as Markdown or HTML. */
+  answer: string
+  status: 'answered' | 'no_data' | 'refused'
+  used_stats: UsedStat[]
+  used_tools: string[]
+  /** `sample` is only used by the mock API. */
+  model: string
+  /** True when the local model wrote the answer (UC-11 A1). */
+  fallback_used: boolean
+}
+
+/** `sample` is only used by the mock API. */
+export type MatchSource = 'statsbomb' | 'metrica' | 'idsse' | 'upload' | 'sample'
+
+export type Side = 'home' | 'away'
+
+export interface MatchSummary {
+  match_id: string
+  match_date: string
+  home_team: string
+  away_team: string
+  home_score: number
+  away_score: number
+  source: MatchSource
+  has_tracking: boolean
+}
+
+export interface MatchPlayer {
+  player_id: string
+  name: string
+  side: Side
+  position: string
+  shirt_number: number | null
+}
+
+export interface MatchDetail extends MatchSummary {
+  season_label: string
+  /** 1 and 2 are the halves, 3 and 4 the halves of extra time. */
+  periods: number[]
+  /** In line-up order, home team first. */
+  players: MatchPlayer[]
+}
+
+export interface Shot {
+  event_id: string
+  side: Side
+  player_id: string
+  player_name: string
+  period: number
+  minute: number
+  /** Metres on a 105 x 68 pitch; the team of the shot attacks towards x = 105 and y = 0 is on its left. */
+  x: number
+  y: number
+  body_part: 'right_foot' | 'left_foot' | 'head' | 'other'
+  situation: 'open_play' | 'corner' | 'free_kick' | 'penalty' | 'other'
+  outcome: 'goal' | 'saved' | 'blocked' | 'post' | 'off_target'
+  /** Null until the xG model has run. */
+  xg: number | null
+}
+
+/** Number of actions in each cell of a grid over the pitch: `counts[row][column]`, same axes as `Shot`. */
+export interface HeatmapData {
+  events: number
+  counts: number[][]
+}
+
+/** One team, or one of its players. */
+export interface HeatmapFilter {
+  side: Side
+  player_id?: string
+  period?: number
+}
+
+export interface PassNetworkFilter {
+  side: Side
+  period?: number
+  /** Only the passes before the first substitution of the team. */
+  until_substitution?: boolean
+}
+
+export interface PassNetworkData {
+  /** Minute of the first substitution of the team; null when it made none. */
+  first_substitution: number | null
+  /** Average position of the actions and number of completed passes; same axes as `Shot`. */
+  nodes: { player_id: string; x: number; y: number; passes: number }[]
+  /** Completed passes between two players, in both directions; every pair is listed once. */
+  links: { player_a: string; player_b: string; passes: number }[]
+}
+
+export type MetricId =
+  | 'possession'
+  | 'minutes'
+  | 'passes'
+  | 'passing_accuracy'
+  | 'progressive_passes'
+  | 'shots'
+  | 'shots_on_target'
+  | 'goals'
+  | 'xg'
+  | 'ppda'
+  | 'field_tilt'
+
+/** Percentages are numbers from 0 to 100. Null or missing: not available. */
+export type MetricValues = Partial<Record<MetricId, number | null>>
+
+export interface MatchMetrics {
+  teams: Record<Side, MetricValues>
+  /** By player ID. */
+  players: Record<string, MetricValues>
+}

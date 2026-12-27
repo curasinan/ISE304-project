@@ -1,0 +1,26 @@
+{
+  "title": "Run of ai-ci.yml on GitHub Actions",
+  "recorded_at": "2026-12-27T16:07:03+03:00",
+  "commit": "7f95a5a",
+  "command": "pull request 12; https://github.com/curasinan/ISE304-project/actions/runs/52112930375",
+  "inputs": {
+    ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
+    ".github/workflows/ai-ci.yml": "199ac9cda58af37837da595360db7725faf2da2ce6131c5c0b4e08864791be14",
+    "Dockerfile": "4e07fa7844a258e6aec6e509f381dcdfbbae89406ef966c701f26c5eca9bc5ba",
+    "docker-compose.yml": "1c3093c11706d6941c4edb1a8ebe7f85eab5df5ab89684a4942e6d07fec61028",
+    "evals/package-lock.json": "cbc01295b612247643495075a0ed4f71bf5093d99b9d8298e343dd14954f7e11",
+    "evals/package.json": "02597ca675ee519778cab615ffac9d6f3db9828a38094f66baf5598a8c6143d7",
+    "ops/prometheus/alerts.test.yml": "154566dcbe4a84114b9341d99f7e357f41ef6baaa55f6c75725e308e737d1ae3",
+    "ops/prometheus/alerts.yml": "0c27daf65cb929c4663e2f2c77454023b92fbfbd8d40dbfcad72966161d7bc58",
+    "ops/prometheus/prometheus.yml": "9fa94ff3884a6166b418085b9f4e5727fb9eeac1a589a3d03d3dc440c4285872",
+    "pyproject.toml": "dba9a599f6ca28c1f0b42a3147a0aaf40be883d4f4cbae12130c27b8a28bf594",
+    "scripts/check_stack.py": "4db1149eba18090d1ea6972a95af57f6208742357ec98b0e81378685d739abc5",
+    "uv.lock": "b0585727adc4900042b89330c49bd76c906004625776c1523a3b64e28284d99e"
+  },
+  "scenarios": {
+    "OB-06": {
+      "status": "PASS",
+      "actual": "All three jobs succeeded: lint, tests with mocked models and the coverage threshold of 80 %, and the build of the images with a start of the containers (without Ollama). The workflow names no secret"
+    }
+  }
+}

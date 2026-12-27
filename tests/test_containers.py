@@ -25,6 +25,8 @@ from tacticlens_ai.gateway import load_gateway_config
 from tacticlens_ai.observability.events import RequestFinished
 from tacticlens_ai.observability.metrics import ServiceMetrics
 from tacticlens_ai.settings import Settings
+from tacticlens_ai.tools import load_metrics_provider
+from tacticlens_ai.tools.backend import BackendMetricsProvider
 
 ROOT = Path(__file__).parents[1]
 OPS = ROOT / "ops"
@@ -208,6 +210,17 @@ def test_the_service_asks_the_backend_and_shares_its_database() -> None:
     assert ai["environment"]["TACTICLENS_DATABASE_URL"] == address_of_the_database()
     # The backend makes the tables. It is healthy after that, not as soon as it exists.
     assert ai["depends_on"] == {"backend": {"condition": "service_healthy"}}
+
+
+def test_the_assistant_reads_the_metrics_of_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without this setting it would answer from the sample data, whatever match is asked about.
+    environment = SERVICES["ai"]["environment"]
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    monkeypatch.setenv("TACTICLENS_BACKEND_URL", environment["TACTICLENS_BACKEND_URL"])
+
+    provider = load_metrics_provider(environment["TACTICLENS_METRICS_PROVIDER"])
+
+    assert isinstance(provider, BackendMetricsProvider)
 
 
 def test_one_process_serves_all_questions() -> None:

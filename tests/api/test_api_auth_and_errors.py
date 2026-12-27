@@ -8,6 +8,7 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
+from pydantic import SecretStr
 
 from support.fake_llm import LOCAL, PRIMARY, Fail
 from support.gateway_factory import Harness, ask, make_gateway
@@ -22,6 +23,7 @@ from tacticlens_ai.auth import (
     StaticTokenAuthProvider,
     build_auth_provider,
 )
+from tacticlens_ai.auth.base import Season
 from tacticlens_ai.settings import Settings
 
 GOOD_TOKEN = "unit-test-token-coach"  # noqa: S105
@@ -388,7 +390,16 @@ async def test_gw02_the_backend_says_who_sends_the_token() -> None:
     context = await provider(answer).authenticate(JWT)
 
     assert context == AuthContext(
-        user_id="user-murat", memberships=(Membership(team_id="team-itu", role="coach"),)
+        user_id="user-murat",
+        memberships=(
+            Membership(
+                team_id="team-itu",
+                role="coach",
+                team_name="ITU",
+                seasons=(Season(season_id="s-1"),),
+            ),
+        ),
+        token=SecretStr(JWT),
     )
     (request,) = asked
     assert (request.method, str(request.url)) == ("GET", f"{BACKEND}/api/auth/me")
@@ -407,9 +418,22 @@ async def test_gw02_a_changed_role_counts_from_the_next_request_on() -> None:
     asks = provider(lambda _: next(answers))
 
     assert (await asks.authenticate(JWT)).memberships[0].role == "coach"
-    assert await asks.authenticate(JWT) == AuthContext(user_id="user-murat", is_admin=True)
+    assert await asks.authenticate(JWT) == AuthContext(
+        user_id="user-murat", is_admin=True, token=SecretStr(JWT)
+    )
     with pytest.raises(InvalidCredentials):
         await asks.authenticate(JWT)
+
+
+async def test_gw02_the_token_stays_out_of_everything_that_shows_an_identity() -> None:
+    # The metrics are read with it (docs/contracts.md, section 3). Nobody else needs it.
+    context = await provider(lambda _: httpx.Response(200, json=MURAT)).authenticate(JWT)
+
+    assert context.token is not None
+    assert context.token.get_secret_value() == JWT
+    assert "token" not in context.model_dump()
+    for shown in (repr(context), str(context), context.model_dump_json(), f"{context.token}"):
+        assert JWT not in shown
 
 
 @pytest.mark.parametrize("token", ["", "jeton-ğ", "two\nlines", "\x7f"])

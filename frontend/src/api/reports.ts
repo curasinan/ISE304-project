@@ -50,9 +50,9 @@ export function useDeleteReport() {
 
 /** The PDF needs the token of the user, so a plain link to it does not work. */
 export async function downloadReport(reportId: string) {
-  const { data, headers } = await api.get<Blob>(`${pathOf(reportId)}/pdf`, { responseType: 'blob' })
+  const { data, headers } = await api.get<ArrayBuffer>(`${pathOf(reportId)}/pdf`, { responseType: 'arraybuffer' })
   const name = /filename="([^"]+)"/.exec(String(headers['content-disposition']))?.[1]
-  const url = URL.createObjectURL(data)
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
   const link = document.createElement('a')
   link.href = url
   link.download = name ?? 'tacticlens-report.pdf'

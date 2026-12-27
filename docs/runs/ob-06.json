@@ -1,13 +1,13 @@
 {
   "title": "Run of ai-ci.yml on GitHub Actions",
-  "recorded_at": "2026-12-26T21:45:23+03:00",
-  "commit": "ef6f7ef",
-  "command": "push of main; https://github.com/curasinan/ISE304-project/actions/runs/51991829054",
+  "recorded_at": "2026-12-27T16:07:03+03:00",
+  "commit": "7f95a5a",
+  "command": "pull request 12; https://github.com/curasinan/ISE304-project/actions/runs/52112930375",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
     ".github/workflows/ai-ci.yml": "199ac9cda58af37837da595360db7725faf2da2ce6131c5c0b4e08864791be14",
     "Dockerfile": "4e07fa7844a258e6aec6e509f381dcdfbbae89406ef966c701f26c5eca9bc5ba",
-    "docker-compose.yml": "6dd4602230e53d446d659bc45f80d5ee3f1ed9d13404cf4978adfd864deab110",
+    "docker-compose.yml": "1c3093c11706d6941c4edb1a8ebe7f85eab5df5ab89684a4942e6d07fec61028",
     "evals/package-lock.json": "cbc01295b612247643495075a0ed4f71bf5093d99b9d8298e343dd14954f7e11",
     "evals/package.json": "02597ca675ee519778cab615ffac9d6f3db9828a38094f66baf5598a8c6143d7",
     "ops/prometheus/alerts.test.yml": "154566dcbe4a84114b9341d99f7e357f41ef6baaa55f6c75725e308e737d1ae3",

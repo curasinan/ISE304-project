@@ -47,12 +47,21 @@ test.describe('UC-06 View match metrics, UC-08 View shot map and heatmap with xG
     await page.getByRole('link', { name: 'Shots & xG' }).click()
 
     await expect(page).toHaveURL(/\/matches\/match-kadikoy\/shots$/)
+    // The shot map has one marker for every shot of the match; the totals below add up to the same number.
+    await expect(page.getByRole('group', { name: 'Shot map' }).getByRole('button')).toHaveCount(25)
     const totals = page.getByRole('table').filter({ hasText: 'Shots (on target)' })
     await expect(totals.getByRole('columnheader', { name: 'ITU Football' })).toBeVisible()
     await expect(totals.getByRole('columnheader', { name: 'Kadıköy United' })).toBeVisible()
     // The goals of both teams are the score of the match.
     await expect(totals.getByRole('row', { name: /^Goals/ })).toContainText('2')
     await expect(totals.getByRole('row', { name: /^Goals/ })).toContainText('1')
+    const shots = totals.getByRole('row', { name: /^Shots/ }).getByRole('cell')
+    await expect(shots.nth(0)).toContainText(/^14 /)
+    await expect(shots.nth(1)).toContainText(/^11 /)
+    // The xG of the whole match, as in the metrics of the match.
+    const xg = totals.getByRole('row', { name: /^Full match/ }).getByRole('cell')
+    await expect(xg.nth(0)).toHaveText('1.62')
+    await expect(xg.nth(1)).toHaveText('2.48')
   })
 
   test('BB-49 UC-08 main flow, steps 4-5: choosing a team updates the totals', async ({ page }) => {
@@ -76,9 +85,11 @@ test.describe('UC-06 View match metrics, UC-08 View shot map and heatmap with xG
     await page.getByRole('link', { name: 'Heatmaps' }).click()
     await expect(page).toHaveURL(/\/matches\/match-kadikoy\/heatmaps$/)
     await expect(page.getByRole('group', { name: /^Heatmap of / }).first()).toBeVisible()
+    // The caption appears when the data have arrived, not while the heatmap is loading.
+    await expect(page.getByText(/^All actions of ITU Football, \d+ events/)).toBeVisible()
   })
 
-  test('BB-51 FR-04, UC-06 alternative flow A2: a player sees only the overview of a match', async ({ page }) => {
+  test('BB-51 FR-04 (UC-06 A2 is not built: the own summary of a player is a coming-soon page): a player sees only the overview of a match', async ({ page }) => {
     await signIn(page, PLAYER)
     await page.getByRole('link', { name: /Kadıköy United/ }).click()
     await expect(page.getByRole('navigation', { name: 'Match' }).getByRole('link')).toHaveText(['Overview'])
@@ -87,10 +98,10 @@ test.describe('UC-06 View match metrics, UC-08 View shot map and heatmap with xG
 })
 
 test.describe('UC-11 Ask the AI analyst a tactical question', () => {
-  test('BB-52 main flow, steps 1-6: a question about pressing gets an answer with its statistics', async ({ page }) => {
+  test('BB-52 main flow, steps 1 and 6 (steps 2-5 run only in the real service): a question about pressing gets an answer with its statistics', async ({ page }) => {
     await signIn(page, COACH)
     await page.getByRole('link', { name: 'AI analyst' }).click()
-    await page.getByLabel('Match').selectOption({ label: 'ITU Football – Kadıköy United · 2026-12-06' })
+    await page.getByRole('combobox', { name: 'Match' }).selectOption({ label: 'ITU Football – Kadıköy United · 2026-12-06' })
 
     await ask(page, 'How intensively did we press compared with the opponent?')
 
@@ -108,7 +119,8 @@ test.describe('UC-11 Ask the AI analyst a tactical question', () => {
     await openKadikoyMatch(page)
     await page.getByRole('link', { name: 'Ask the AI analyst' }).click()
     await expect(page).toHaveURL(/\/analyst\?match=match-kadikoy$/)
-    await expect(page.getByLabel('Match')).toHaveValue('match-kadikoy')
+    // The role is needed: the tab bar of the match page is also labelled "Match".
+    await expect(page.getByRole('combobox', { name: 'Match' })).toHaveValue('match-kadikoy')
     await expect(page.getByLabel('Your question')).toBeEnabled()
   })
 
@@ -117,10 +129,12 @@ test.describe('UC-11 Ask the AI analyst a tactical question', () => {
     await page.goto('/analyst?match=match-kadikoy')
     const log = page.getByRole('log', { name: 'Conversation' })
 
+    // The second question contains the words "had the better chances", so the checks look for
+    // words that only an answer has.
     await ask(page, 'Which team had more field tilt?')
-    await expect(log).toContainText('played more in the attacking third', { timeout: 15_000 })
+    await expect(log).toContainText('the field tilt was', { timeout: 15_000 })
     await ask(page, 'Which team had the better chances (xG)?')
-    await expect(log).toContainText('had the better chances', { timeout: 15_000 })
+    await expect(log).toContainText('Kadıköy United had the better chances', { timeout: 15_000 })
     await expect(log.getByRole('listitem').filter({ hasText: 'You:' })).toHaveCount(2)
   })
 
@@ -160,6 +174,7 @@ test.describe('UC-11 Ask the AI analyst a tactical question', () => {
 
   test('BB-58 FR-04: a player has no AI analyst page in the menu', async ({ page }) => {
     await signIn(page, PLAYER)
-    await expect(page.getByRole('link', { name: 'AI analyst' })).toHaveCount(0)
+    // The menu exists and has the pages of a player only.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Team', 'Matches', 'Reports'])
   })
 })

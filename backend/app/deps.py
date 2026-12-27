@@ -39,6 +39,15 @@ def current_user(db: Db, settings: Config, token: Annotated[str | None, Depends(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+def administrator(user: CurrentUser) -> User:
+    if not user.is_admin:
+        raise forbidden("Only an administrator can open the admin panel.")
+    return user
+
+
+Administrator = Annotated[User, Depends(administrator)]
+
+
 def team_membership(db: Session, user: User, team_id: str, *roles: str) -> Membership:
     """The membership of the user in the team; without roles every member is accepted."""
     membership = db.scalar(select(Membership).filter_by(user_id=user.user_id, team_id=team_id))

@@ -12,7 +12,7 @@ invitations, matches and metrics.
 | 2.3 | Import jobs (Celery) | Open; needs the loaders of WBS-2.1 and 2.2 |
 | 6.1 | Metric query tools for the assistant | Open |
 | 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model, and the web client has no page yet |
-| 10.1 | Admin API | Open |
+| 10.1 | Admin API | Done; the AI use stays 0 and a quota is not enforced until the AI layer uses this database |
 
 ## Start on one computer
 
@@ -67,7 +67,10 @@ contract tests of `e2e/` run against the started service:
 | `PATCH /api/reports/{id}` | `shared_with_players` | the report without its sections (coach) |
 | `DELETE /api/reports/{id}` | | 204 (coach) |
 
-The bodies are `ReportOut` and `ReportSummary` in `app/schemas.py`.
+The admin API has the paths and bodies of `frontend/README.md` on the branch of WBS-10.2. One
+answer is added to them: 409 `last_coach`, because a team always keeps a coach.
+
+The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py`.
 
 ## For the containers (docs/contracts.md, section 8)
 
@@ -92,6 +95,12 @@ The bodies are `ReportOut` and `ReportSummary` in `app/schemas.py`.
   metrics, so no number can be invented. FR-28 and UC-12 expect a language model. For that the
   AI layer needs an endpoint that takes the statistics and returns the text, and has to accept the
   tokens of this backend (docs/contracts.md, sections 1 and 4).
+- **AI cost and quotas (Sinan).** The administrator's quota is in `teams.monthly_ai_quota_micro_usd`
+  (null: the default), and the use is read from `ai_usage`. The gateway still keeps both in its own
+  SQLite file. It needs a `UsageStore` on this database (docs/contracts.md, section 2); until then
+  a changed quota has no effect on the assistant (FR-37, FR-41). The default quota and the budget
+  are `AI_DEFAULT_QUOTA_USD` and `AI_MONTHLY_BUDGET_USD` and have to be the same on both sides.
+- **Storage (FR-41)** is an estimate: rows of events and reports times their usual size.
 - **Differences from the ER diagram.** Added: `events.recipient_id` (pass network), scores of a
   match, shirt number and line-up order, `users.token_version` (ends sessions). The quota is in
   micro-dollars. A metric result is one row per match.

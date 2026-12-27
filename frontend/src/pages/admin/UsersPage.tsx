@@ -35,7 +35,10 @@ const adminChange = (user: AdminUser, isOwn: boolean): Change =>
     : {
         user,
         values: { is_admin: true },
-        question: `Make ${user.name} an administrator? Administrators manage all users, teams and quotas.`,
+        question:
+          `Make ${user.name} an administrator? Administrators manage all users, teams and quotas.` +
+          // An administrator cannot open the pages of a team (auth/guards.tsx).
+          (user.memberships.length > 0 ? ` ${user.name} then loses access to the pages of the team.` : ''),
         button: 'Make administrator',
         done: `${user.name} is now an administrator.`,
       }

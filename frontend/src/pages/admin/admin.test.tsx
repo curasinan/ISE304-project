@@ -244,6 +244,14 @@ describe('users (UC-15)', () => {
     expect(row('Deniz Yıldız').getByText('Administrator')).toBeInTheDocument()
   })
 
+  it('warns before a member of a team becomes an administrator', async () => {
+    const user = await openUsers()
+    await user.click(screen.getByRole('button', { name: 'Make administrator: Murat Kaya' }))
+    expect(screen.getByText(/Murat Kaya then loses access to the pages of the team/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Make administrator: Elif Demir' }))
+    expect(screen.queryByText(/loses access to the pages of the team/)).not.toBeInTheDocument()
+  })
+
   it('hands the administrator role over and then leaves the panel', async () => {
     const user = await openUsers()
     await user.click(screen.getByRole('button', { name: 'Make administrator: Elif Demir' }))

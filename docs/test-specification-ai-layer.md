@@ -44,8 +44,8 @@ another team) uses the flow of UC-06, because UC-11 has none for this case.
 | Test tooling, only in this file | None (`TR-01` to `TR-18`) | 18 |
 | **All scenarios** | | **78** |
 
-`BB-01` to `BB-26` belong to the team's end-to-end and API tests, and the unit tests of the frontend
-continue from `UNIT-20`.
+`BB-01` to `BB-26` and `BB-47` to `BB-58` belong to the team's end-to-end and API tests (`e2e/`); the
+next free number is `BB-59`. The unit tests of the frontend continue from `UNIT-20`.
 
 ## 2. Test plan
 
@@ -157,7 +157,8 @@ of FR-43 that belongs to this layer.
 **Flows of these use cases that no scenario of this layer covers:**
 
 - UC-11 steps 1 and 7: the chat page and the conversation belong to the frontend. The service
-  answers each question on its own and does not know the earlier ones.
+  answers each question on its own and does not know the earlier ones. The team's browser tests
+  BB-52 to BB-54 cover them, with the sample answers of the web client.
 - UC-14 steps 1 to 4, A1 and E1: the admin panel and the admin API of the backend. GW-15 shows that
   this layer uses the quota that the backend has stored.
 - UC-06 steps 1 to 6, A1, A2 and E1: the metrics pages belong to the backend and the frontend.
@@ -345,7 +346,7 @@ Tools and setup are those of the unit tests, except for EV-04, which asks the re
 | SEC-07 | AS-19 | Log content of a question | None, own rule | One log record for each question with its IDs, and never the question, the answer or the content of a tool result | `assistant/test_assistant_access_and_failures.py` (11); `assistant/test_assistant_config.py` (1) |
 | SEC-08 | OB-08 | What monitoring data hold | None, own rule | No ID in metrics and traces, no text in the log, no secret in any of them | `gateway/test_gateway_litellm_client.py` (1); `observability/test_logging.py` (1); `observability/test_metrics.py` (1); `observability/test_tracing.py` (2) |
 
-The login and expired tokens of FR-02 belong to the backend. NFR-01 also asks for a scan of secrets and dependencies in CI. `ai-audit.yml` does the second part for this layer, for every pull request and every night: it fails for any known vulnerability in the locked packages of the service, and for a high or critical one in those of the evaluation. It is a check and not a scenario, and it does not look into the images of the containers. The scan for secrets comes with Mehmet's pull request 18 (`ci.yml`) and reads the new commits of a pull request.
+The login and expired tokens of FR-02 belong to the backend. NFR-01 also asks for a scan of secrets and dependencies in CI. `ai-audit.yml` does the second part for this layer, for every pull request and every night: it fails for any known vulnerability in the locked packages of the service, and for a high or critical one in those of the evaluation. It is a check and not a scenario, and it does not look into the images of the containers. The scan for secrets is in Mehmet's `ci.yml` and reads the new commits of a pull request.
 
 ### 3.2 Performance testing
 
@@ -368,20 +369,20 @@ exist.
 ### 3.4 User acceptance testing
 
 **Not applicable to this layer alone.** A user meets the assistant on the chat page (FR-27), which
-belongs to the frontend and does not exist yet. The test has to be planned for the whole system.
+belongs to the frontend. The test has to be planned for the whole system.
 
 ## 4. Test results
 
 ### 4.1 Implementation summary and test coverage
 
-- **Build:** `b43a85e` with the changes of the branch `chore/coverage`. A recorded run
-  names its own commit in `docs/runs/`.
+- **Build:** `d34561e`, the `main` after pull request 21. A recorded run names its own commit in
+  `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`.
-- **Execution period and testers:** 2026-12-23 to 2026-12-27; Sinan Cura with an AI agent
+- **Execution period and testers:** 2026-12-23 to 2026-12-28; Sinan Cura with an AI agent
   ([ai-usage.md](ai-usage.md)).
 
-The numbers are those of [test-results.md](test-results.md) on 2026-12-27. That file is generated
+The numbers are those of [test-results.md](test-results.md) on 2026-12-28. That file is generated
 from a real run; when it changes, it counts and not this table.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
@@ -402,7 +403,7 @@ primary model is then recorded again from the files that a nightly run leaves on
 
 **Coverage method:** option 1, code coverage with a tool, because FR-43 asks for a coverage of 80 %
 in CI anyway. pytest-cov measures it, and the tests on GitHub fail below 80 % of lines and branches
-together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on 2026-12-27:
+together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on 2026-12-28:
 
 | Code | Lines | Branches | Both together |
 |---|---|---|---|

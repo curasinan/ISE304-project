@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.16 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.17 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.16 records in section 6 the audit of this
+yet is in the status table in `README.md`. Version 0.17 records in section 6 that a merge also needs
+the API contract tests, and that the audit stays out of that rule. Version 0.16 records in section 6 the audit of this
 layer's packages and the checks that a merge needs. Version 0.15 lets the assistant read the metrics of
 the backend (section 3), with the token of the user (section 1). Version 0.14 joins this layer with the backend: the
 login (section 1), the usage records and quotas in its database (section 2), a new error
@@ -1056,11 +1057,11 @@ below hold in any case:
   build, tests, coverage 80 %)", "Backend (lint, tests, coverage 80 %)" and "End-to-end tests
   (Playwright)", and by the owner's choice "Tests (mocked models)", the only check with the
   tests and the coverage of this layer. Mehmet also asked for the two checks of pull request
-  18. The owner's answer: "API contract tests (real backend, PostgreSQL)" after its merge,
-  "Security scans (secrets, dependencies)" after the delivery. GitHub compares the whole name: whoever
+  18. "API contract tests (real backend, PostgreSQL)" is in the rule since that pull request is
+  merged; "Security scans (secrets, dependencies)" follows after the delivery. GitHub compares the whole name: whoever
   renames one of these jobs has to change the rule too, or no pull request can be merged.
-  *(proposal)* `ai-audit.yml` stays out of the rule: a newly published vulnerability turns it
-  red without any change here, and it would then block every merge.
+  `ai-audit.yml` stays out of the rule, and Mehmet's review of pull request 21 agrees: a newly
+  published vulnerability turns it red without any change here, and it would then block every merge.
 - Lint, tests and the image build need no secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
@@ -1082,7 +1083,8 @@ below hold in any case:
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
-  of the evaluation in pull request 3; for the rest see decision 5.
+  of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19 and 21
+  were AI-assisted (`docs/ai-usage.md`); for the code from before them see decision 5.
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
 

@@ -1,26 +1,26 @@
 {
   "title": "Run of ai-ci.yml on GitHub Actions",
-  "recorded_at": "2026-12-27T16:07:03+03:00",
-  "commit": "7f95a5a",
-  "command": "pull request 12; https://github.com/curasinan/ISE304-project/actions/runs/52112930375",
+  "recorded_at": "2026-12-27T21:04:05+03:00",
+  "commit": "dd2ab41",
+  "command": "pull request 17; https://github.com/curasinan/ISE304-project/actions/runs/52149252843",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
-    ".github/workflows/ai-ci.yml": "199ac9cda58af37837da595360db7725faf2da2ce6131c5c0b4e08864791be14",
-    "Dockerfile": "4e07fa7844a258e6aec6e509f381dcdfbbae89406ef966c701f26c5eca9bc5ba",
-    "docker-compose.yml": "1c3093c11706d6941c4edb1a8ebe7f85eab5df5ab89684a4942e6d07fec61028",
+    ".github/workflows/ai-ci.yml": "f5bfe61e31285cf7f7e83576e489139dabe49874cfaee2bb122df15f74505aaa",
+    "Dockerfile": "0ae40c446f3d070e26c749efb4de6813328568268763e72b18c5744b4f6ab94e",
+    "docker-compose.yml": "639fd57d9f004c0edebef75a51fdf27f7cf0e848aeacbb880d70f02ed4db5c9e",
     "evals/package-lock.json": "cbc01295b612247643495075a0ed4f71bf5093d99b9d8298e343dd14954f7e11",
     "evals/package.json": "02597ca675ee519778cab615ffac9d6f3db9828a38094f66baf5598a8c6143d7",
-    "ops/prometheus/alerts.test.yml": "154566dcbe4a84114b9341d99f7e357f41ef6baaa55f6c75725e308e737d1ae3",
-    "ops/prometheus/alerts.yml": "0c27daf65cb929c4663e2f2c77454023b92fbfbd8d40dbfcad72966161d7bc58",
+    "ops/prometheus/alerts.test.yml": "4aed2a084765bcc30a9850577c1928dda47ec7b677c806b31fb10d1250a7e330",
+    "ops/prometheus/alerts.yml": "f12c1f02c142b4fc50a3106ef5619d785d0d2b1d6628963398ddc24c81d52fd7",
     "ops/prometheus/prometheus.yml": "9fa94ff3884a6166b418085b9f4e5727fb9eeac1a589a3d03d3dc440c4285872",
-    "pyproject.toml": "dba9a599f6ca28c1f0b42a3147a0aaf40be883d4f4cbae12130c27b8a28bf594",
-    "scripts/check_stack.py": "4db1149eba18090d1ea6972a95af57f6208742357ec98b0e81378685d739abc5",
-    "uv.lock": "b0585727adc4900042b89330c49bd76c906004625776c1523a3b64e28284d99e"
+    "pyproject.toml": "5a66358a8761bae50d5852c070c6ad22adb707519a60da8f1b5129d00efda1a2",
+    "scripts/check_stack.py": "17acc80b227f103c2d4ce45072d5ff44056e7e304d5c5553186d96d04f0ff7d4",
+    "uv.lock": "677b9b2d203c9d9898df51527c3ff01836da82beaf01d86e82f3ae09c715cc93"
   },
   "scenarios": {
     "OB-06": {
       "status": "PASS",
-      "actual": "All three jobs succeeded: lint, tests with mocked models and the coverage threshold of 80 %, and the build of the images with a start of the containers (without Ollama). The workflow names no secret"
+      "actual": "All three jobs succeeded: lint, tests with mocked models, a real PostgreSQL and the coverage threshold of 80 %, and the build of the images with a start of the containers, the backend included (without Ollama). The workflow names no secret"
     }
   }
 }

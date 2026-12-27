@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useShots } from '../../api/matches'
-import type { MatchDetail, Side } from '../../api/types'
+import type { Side } from '../../api/types'
 import { ShotMap } from '../../components/pitch/ShotMap'
 import { Alert } from '../../components/ui/Alert'
 import { Card } from '../../components/ui/Card'
@@ -11,28 +11,8 @@ import { HeatmapView } from './HeatmapView'
 import { PeriodSelect } from './PeriodSelect'
 import { PlayerOptions } from './PlayerOptions'
 import { describeShot, filterShots, type ShotFilter } from './shots'
-import { TeamDot } from './TeamDot'
+import { ShotLegend } from './ShotLegend'
 import { useOpenMatch } from './useOpenMatch'
-
-function Legend({ match }: { match: MatchDetail }) {
-  return (
-    <ul className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
-      <li className="flex items-center gap-1.5">
-        <TeamDot side="home" /> {match.home_team} →
-      </li>
-      <li className="flex items-center gap-1.5">
-        ← {match.away_team} <TeamDot side="away" />
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className="size-3 rounded-full bg-muted" /> goal
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className="size-3 rounded-full border-2 border-muted" /> no goal
-      </li>
-      <li>size = xG</li>
-    </ul>
-  )
-}
 
 export function ShotsPage() {
   const match = useOpenMatch()
@@ -84,7 +64,7 @@ export function ShotsPage() {
           </SelectField>
           <PeriodSelect match={match} value={filter.period} onChange={(period) => setFilter({ ...filter, period })} />
         </div>
-        <Legend match={match} />
+        <ShotLegend home={match.home_team} away={match.away_team} />
         {shots.some((shot) => shot.xg === null) && (
           <div className="mb-3">
             <Alert tone="info">The xG values are being computed. Until then all shots have the same size.</Alert>

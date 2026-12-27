@@ -7,11 +7,11 @@ import { createMetrics, createPassNetwork } from './passes'
 
 const TOKEN_PREFIX = 'mock-token-'
 
-function fail(status: number, code: string, message: string, field?: string) {
+export function fail(status: number, code: string, message: string, field?: string) {
   return HttpResponse.json({ code, message, field }, { status })
 }
 
-const unauthorized = () => fail(401, 'invalid_token', 'Sign in to continue.')
+export const unauthorized = () => fail(401, 'invalid_token', 'Sign in to continue.')
 
 export function currentUser(request: Request) {
   const token = request.headers.get('Authorization')?.replace('Bearer ', '') ?? ''

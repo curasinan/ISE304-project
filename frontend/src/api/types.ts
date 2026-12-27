@@ -181,3 +181,54 @@ export interface MatchMetrics {
   /** By player ID. */
   players: Record<string, MetricValues>
 }
+
+export type ReportType = 'post_match' | 'scouting'
+
+/** One line of the report list (FR-28 to FR-31). */
+export interface ReportSummary {
+  report_id: string
+  team_id: string
+  type: ReportType
+  /** The result of the match, or the name of the opponent. */
+  title: string
+  author: string | null
+  created_at: string
+  shared_with_players: boolean
+}
+
+export interface ReportShot {
+  /** Index in `columns`: the team of the shot. */
+  column: number
+  /** Same axes as `Shot`. */
+  x: number
+  y: number
+  outcome: Shot['outcome']
+  xg: number | null
+}
+
+export interface ReportSections {
+  summary: string[]
+  /** The two teams of the match, or only the opponent. */
+  columns: string[]
+  /** One value for each column; null when it is not available. */
+  key_metrics: { id: string; name: string; unit: string; values: (number | null)[] }[]
+  shots_and_xg: string[]
+  shots: ReportShot[]
+  tactical_observations: string[]
+}
+
+export interface Report extends ReportSummary {
+  match_ids: string[]
+  sections: ReportSections
+}
+
+export type ReportRequest = { team_id: string } & (
+  | { type: 'post_match'; match_id: string }
+  | { type: 'scouting'; opponent_name: string }
+)
+
+export interface Opponent {
+  name: string
+  /** Matches of this opponent in the library of the team. */
+  matches: number
+}

@@ -8,14 +8,17 @@ import { Pitch, PitchMessage } from './Pitch'
 const radius = scaleSqrt().domain([0, 1]).range([0.9, 3.6])
 const RADIUS_WITHOUT_XG = 1.6
 
-interface ShotMapProps {
-  shots: Shot[]
+type MapShot = Pick<Shot, 'event_id' | 'side' | 'x' | 'y' | 'outcome' | 'xg'>
+
+interface ShotMapProps<T> {
+  shots: T[]
   selectedId?: string
-  onSelect?: (shot: Shot) => void
-  describe: (shot: Shot) => string
+  /** Without it the markers are only a picture. */
+  onSelect?: (shot: T) => void
+  describe: (shot: T) => string
 }
 
-export function ShotMap({ shots, selectedId, onSelect, describe }: ShotMapProps) {
+export function ShotMap<T extends MapShot>({ shots, selectedId, onSelect, describe }: ShotMapProps<T>) {
   // Large markers first, so that a small one is never hidden behind them.
   const ordered = [...shots].sort((a, b) => (b.xg ?? 0) - (a.xg ?? 0))
   const markers = ordered.map((shot) => ({
@@ -32,14 +35,14 @@ export function ShotMap({ shots, selectedId, onSelect, describe }: ShotMapProps)
         const { x, y, r } = markers[index]
         const color = MARKER_COLORS[shot.side]
         const goal = shot.outcome === 'goal'
-        const select = () => onSelect?.(shot)
+        const select = onSelect && (() => onSelect(shot))
         return (
           <circle
             key={shot.event_id}
-            role="button"
-            tabIndex={0}
+            role={select ? 'button' : 'img'}
+            tabIndex={select && 0}
             aria-label={describe(shot)}
-            aria-pressed={shot.event_id === selectedId}
+            aria-pressed={select && shot.event_id === selectedId}
             onClick={select}
             onFocus={select}
             onMouseEnter={select}
@@ -50,8 +53,10 @@ export function ShotMap({ shots, selectedId, onSelect, describe }: ShotMapProps)
             fillOpacity={goal ? 1 : 0.25}
             stroke={goal ? '#ffffff' : color}
             strokeWidth="0.4"
-            style={{ cursor: 'pointer', outline: 'none' }}
-          />
+            style={{ cursor: select && 'pointer', outline: 'none' }}
+          >
+            {!select && <title>{describe(shot)}</title>}
+          </circle>
         )
       })}
       <g pointerEvents="none">

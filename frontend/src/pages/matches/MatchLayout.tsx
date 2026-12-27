@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react'
+import { Files, Sparkles } from 'lucide-react'
 import { Link, NavLink, Navigate, Outlet, useParams } from 'react-router-dom'
 import { useMatch } from '../../api/matches'
 import { useTeam } from '../../auth/TeamContext'
@@ -13,6 +13,9 @@ const TABS = [
   { path: 'passing', label: 'Passing', playerAccess: false },
   { path: 'compare', label: 'Compare', playerAccess: false },
 ]
+
+const ACTION =
+  'flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold hover:bg-canvas'
 
 /** The header and the tabs of one match; the tab pages read the match with `useOpenMatch`. */
 export function MatchLayout() {
@@ -41,15 +44,20 @@ export function MatchLayout() {
           {match.match_date} · {match.season_label}
         </span>
         <SampleBadge source={match.source} />
-        {membership?.role !== 'player' && (
-          <Link
-            to={`/analyst?match=${encodeURIComponent(match.match_id)}`}
-            className="ml-auto flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold hover:bg-canvas"
-          >
-            <Sparkles size={16} aria-hidden className="text-brand-600" />
-            Ask the AI analyst
-          </Link>
-        )}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {membership?.role === 'coach' && (
+            <Link to={`/reports?match=${encodeURIComponent(match.match_id)}`} className={ACTION}>
+              <Files size={16} aria-hidden className="text-brand-600" />
+              Generate report
+            </Link>
+          )}
+          {membership?.role !== 'player' && (
+            <Link to={`/analyst?match=${encodeURIComponent(match.match_id)}`} className={ACTION}>
+              <Sparkles size={16} aria-hidden className="text-brand-600" />
+              Ask the AI analyst
+            </Link>
+          )}
+        </div>
       </header>
       <nav aria-label="Match" className="mt-3 mb-4 flex overflow-x-auto border-b border-line text-sm">
         {tabs.map(({ path, label }) => (

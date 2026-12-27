@@ -90,6 +90,14 @@ puts `code` and `message` inside `error`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 
+### Reports
+
+The page Reports (UI-08) uses `/api/reports` and `/api/teams/{id}/opponents`, described in `backend/README.md`. A coach
+makes, shares and deletes reports, an analyst makes scouting reports, and a player reads the shared ones.
+With the mock API the sentences are shorter than the real ones and the PDF is one page that says that it is a sample.
+The status "Generation failed" of UI-08 is not in the list, because the API does not keep a failed report; the error is
+shown under the buttons with "Try again".
+
 ### Assistant
 
 `POST /assistant/ask` (no `/api`) with `team_id`, `match_id` and `question` is specified in section 5 of

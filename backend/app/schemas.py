@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.models import Membership, User
 
@@ -200,3 +200,71 @@ Metrics = dict[str, float | int | None]
 class MatchMetricsOut(BaseModel):
     teams: dict[Side, Metrics]
     players: dict[str, Metrics]
+
+
+ReportType = Literal["post_match", "scouting"]
+
+
+class ReportRequest(BaseModel):
+    team_id: str
+    type: ReportType
+    match_id: str | None = None  # for a post-match report
+    opponent_name: str | None = None  # for a scouting report
+
+    @model_validator(mode="after")
+    def names_its_subject(self) -> "ReportRequest":
+        needed = self.match_id if self.type == "post_match" else self.opponent_name
+        if not needed:
+            raise ValueError("match_id or opponent_name is missing")
+        return self
+
+
+class ShareRequest(BaseModel):
+    shared_with_players: bool
+
+
+class OpponentOut(BaseModel):
+    name: str
+    matches: int
+
+
+class MetricRow(BaseModel):
+    """One value per column of the report; null when it is not available."""
+
+    id: str
+    name: str
+    unit: str
+    values: list[float | int | None]
+
+
+class ReportShot(BaseModel):
+    column: int
+    x: float
+    y: float
+    outcome: str
+    xg: float | None
+
+
+class ReportSections(BaseModel):
+    summary: list[str]
+    # The teams of the match, or only the opponent.
+    columns: list[str]
+    key_metrics: list[MetricRow]
+    shots_and_xg: list[str]
+    shots: list[ReportShot]
+    tactical_observations: list[str]
+
+
+class ReportSummary(BaseModel):
+    report_id: str
+    team_id: str
+    type: ReportType
+    title: str
+    author: str | None
+    created_at: datetime
+    shared_with_players: bool
+
+
+class ReportOut(ReportSummary):
+    match_ids: list[str]
+    sections: ReportSections

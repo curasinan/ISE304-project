@@ -40,7 +40,7 @@ def list_matches(season_id: str, user: CurrentUser, db: Db) -> list[MatchSummary
     return [MatchSummary.model_validate(m) for m in matches]
 
 
-def _line_up(db: Session, match_id: str) -> list[Appearance]:
+def line_up(db: Session, match_id: str) -> list[Appearance]:
     """Home team first, each team in line-up order."""
     return list(
         db.scalars(
@@ -73,7 +73,7 @@ def get_match(match_id: str, user: CurrentUser, db: Db) -> MatchDetail:
                 position=a.position,
                 shirt_number=a.shirt_number,
             )
-            for a in _line_up(db, match_id)
+            for a in line_up(db, match_id)
         ],
     )
 
@@ -191,7 +191,7 @@ def match_metrics(db: Session, match: Match) -> dict:
     if stored and stored.data_version == match.data_version:
         return stored.metrics
     events = db.scalars(select(Event).filter_by(match_id=match.match_id)).all()
-    metrics = compute_metrics(events, _line_up(db, match.match_id))
+    metrics = compute_metrics(events, line_up(db, match.match_id))
     if stored is None:
         stored = MetricResult(match_id=match.match_id, scope="match")
         db.add(stored)

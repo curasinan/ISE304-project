@@ -11,7 +11,7 @@ invitations, matches and metrics.
 | 3.3 | Metrics API | Done on sample matches, with a first version of the metrics (see below) |
 | 2.3 | Import jobs (Celery) | Open; needs the loaders of WBS-2.1 and 2.2 |
 | 6.1 | Metric query tools for the assistant | Open |
-| 7.1, 7.2 | Reports and PDF | Open |
+| 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model, and the web client has no page yet |
 | 10.1 | Admin API | Open |
 
 ## Start on one computer
@@ -59,6 +59,15 @@ contract tests of `e2e/` run against the started service:
 | `PATCH /api/teams/{id}/members/{membership_id}` | `role?`, `linked_player_id?` | the membership (coach) |
 | `DELETE /api/teams/{id}/members/{membership_id}` | | 204; 409 `last_coach` (coach) |
 | `DELETE /api/matches/{id}` | | 204, with events and metrics (coach) |
+| `GET /api/teams/{id}/opponents` | | `name` and number of `matches` of every opponent (coach, analyst) |
+| `GET /api/reports?team_id=` | | the reports, newest first; a player gets the shared ones only |
+| `POST /api/reports` | `team_id`, `type` (`post_match` or `scouting`), `match_id` or `opponent_name` | 201 with the report; 409 `no_matches_of_opponent` (coach, analyst) |
+| `GET /api/reports/{id}` | | the report with its `sections` |
+| `GET /api/reports/{id}/pdf` | | the PDF as a download; send the token, so no plain link |
+| `PATCH /api/reports/{id}` | `shared_with_players` | the report without its sections (coach) |
+| `DELETE /api/reports/{id}` | | 204 (coach) |
+
+The bodies are `ReportOut` and `ReportSummary` in `app/schemas.py`.
 
 ## For the containers (docs/contracts.md, section 8)
 
@@ -79,6 +88,10 @@ contract tests of `e2e/` run against the started service:
 - **Assistant (Sinan).** It can check a token by asking `GET /api/auth/me`: a changed role or a
   deactivated user then counts at once. IDs are strings. `ai_usage` has the columns of
   docs/contracts.md, section 2.
+- **Text of the reports (Sinan).** `app/report_text.py` writes the sentences by rules from the
+  metrics, so no number can be invented. FR-28 and UC-12 expect a language model. For that the
+  AI layer needs an endpoint that takes the statistics and returns the text, and has to accept the
+  tokens of this backend (docs/contracts.md, sections 1 and 4).
 - **Differences from the ER diagram.** Added: `events.recipient_id` (pass network), scores of a
   match, shirt number and line-up order, `users.token_version` (ends sessions). The quota is in
   micro-dollars. A metric result is one row per match.

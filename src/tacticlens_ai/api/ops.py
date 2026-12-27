@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from tacticlens_ai import __version__
+from tacticlens_ai.auth import BackendAuthProvider
 from tacticlens_ai.gateway import Gateway, MonthBudget
 from tacticlens_ai.observability import Monitoring
 from tacticlens_ai.observability.events import Observer, RequestFinished
@@ -30,6 +31,7 @@ class HealthReport(BaseModel):
     status: Literal["ok", "unavailable"]
     version: str
     checks: dict[str, Literal["ok", "failed"]]
+    login: Literal["backend", "development"]
     tracing: Literal["on", "off"]
 
 
@@ -56,15 +58,18 @@ async def health(request: Request, response: Response) -> HealthReport:
     Every question holds a part of the quota before it asks a model. Without the usage
     store, or with one on a full disk, every question would fail. The
     model providers are not asked: a check must not cost money, and when Claude does not
-    answer, the local model does. Failures of a provider are in the metrics.
+    answer, the local model does. Failures of a provider are in the metrics. ``login`` says
+    who checks a token; it does not say that the backend can be reached.
     """
     monitoring: Monitoring = request.app.state.monitoring
+    provider = request.app.state.auth_provider
     works = await _month_budget(request) is not None
     response.status_code = 200 if works else 503
     return HealthReport(
         status="ok" if works else "unavailable",
         version=__version__,
         checks={"usage_store": "ok" if works else "failed"},
+        login="backend" if isinstance(provider, BackendAuthProvider) else "development",
         tracing="off" if monitoring.tracing is None else "on",
     )
 

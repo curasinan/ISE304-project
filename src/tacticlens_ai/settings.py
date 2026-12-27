@@ -22,12 +22,19 @@ class Settings(BaseSettings):
     # Claude API key. Without it every call to Claude fails as an authentication error
     # and, where a fallback is allowed, the local model answers.
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
-    # Development stand-in for the backend's authentication: a JSON object that maps a
-    # bearer token to a user (see docs/contracts.md, section 1).
+    # Address of the backend, which knows who a token belongs to (docs/contracts.md, section 1).
+    backend_url: str | None = Field(
+        default=None, pattern=r"^https?://", validation_alias="TACTICLENS_BACKEND_URL"
+    )
+    # Development stand-in for a service without the backend: a JSON object that maps a
+    # bearer token to a user.
     dev_auth_tokens: SecretStr | None = Field(default=None, validation_alias="DEV_AUTH_TOKENS")
     gateway_config: Path = Field(
         default=Path("config/models.toml"), validation_alias="TACTICLENS_GATEWAY_CONFIG"
     )
+    # The database of the backend, for the usage records and the quotas (docs/contracts.md,
+    # section 2). Without it they are in the SQLite file below.
+    database_url: SecretStr | None = Field(default=None, validation_alias="TACTICLENS_DATABASE_URL")
     usage_db: Path = Field(
         default=Path("data/usage.sqlite3"), validation_alias="TACTICLENS_USAGE_DB"
     )
@@ -82,6 +89,7 @@ class Settings(BaseSettings):
     @field_validator(
         "anthropic_api_key",
         "dev_auth_tokens",
+        "database_url",
         "langfuse_public_key",
         "langfuse_secret_key",
         mode="before",

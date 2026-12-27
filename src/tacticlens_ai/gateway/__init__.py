@@ -52,10 +52,10 @@ __all__ = [
 
 
 def build_gateway(settings: "Settings", *, observers: "Sequence[Observer]" = ()) -> Gateway:
-    """A gateway on LiteLLM and the SQLite usage store, as the settings describe it."""
+    """A gateway on LiteLLM and one of the usage stores, as the settings describe it."""
     # Imported here: LiteLLM is slow to import, and only a running service needs it.
     from tacticlens_ai.gateway.client import LiteLLMClient
-    from tacticlens_ai.usage.sqlite import SqliteUsageStore
+    from tacticlens_ai.usage import PostgresUsageStore, SqliteUsageStore
 
     config = load_gateway_config(settings.gateway_config)
     if settings.ollama_url is not None:
@@ -63,6 +63,10 @@ def build_gateway(settings: "Settings", *, observers: "Sequence[Observer]" = ())
     return Gateway(
         config=config,
         client=LiteLLMClient(config, anthropic_api_key=settings.anthropic_api_key),
-        store=SqliteUsageStore(settings.usage_db),
+        store=(
+            SqliteUsageStore(settings.usage_db)
+            if settings.database_url is None
+            else PostgresUsageStore(settings.database_url.get_secret_value())
+        ),
         observers=observers,
     )

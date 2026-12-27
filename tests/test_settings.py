@@ -48,8 +48,10 @@ def test_an_empty_value_as_in_the_example_file_means_not_set() -> None:
 
 NAMES = (
     "ANTHROPIC_API_KEY",
+    "TACTICLENS_BACKEND_URL",
     "DEV_AUTH_TOKENS",
     "TACTICLENS_GATEWAY_CONFIG",
+    "TACTICLENS_DATABASE_URL",
     "TACTICLENS_USAGE_DB",
     "TACTICLENS_ASSISTANT_CONFIG",
     "TACTICLENS_METRICS_PROVIDER",

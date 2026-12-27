@@ -7,6 +7,7 @@ work stops the start instead of failing at the first request.
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
@@ -25,7 +26,12 @@ from tacticlens_ai.observability.tracing import LangfuseTracing
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools import load_metrics_provider
 
+logger = logging.getLogger("tacticlens_ai.main")
+
 LINK_AGAIN_SECONDS = 60.0
+# With the 20 seconds for the answers (Dockerfile) less than the stop_grace_period of the
+# container (docker-compose.yml).
+LAST_RECORDS_SECONDS = 5.0
 
 
 async def _link_prompt(
@@ -40,6 +46,25 @@ async def _link_prompt(
             await asyncio.wait_for(stopping.wait(), LINK_AGAIN_SECONDS)
         if stopping.is_set():
             return
+
+
+async def _last_records(gateway: Gateway) -> None:
+    """Wait until the questions that the stop has cut off have recorded what they have cost.
+
+    The gateway lets a record finish after its caller has gone away, but not after the end of
+    the process.
+    """
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(LAST_RECORDS_SECONDS):
+            # An admission is released after its last record.
+            while gateway._open:  # noqa: ASYNC110 - the gateway reports no end of them
+                await asyncio.sleep(0.02)
+    if gateway._open:
+        logger.error(
+            "ALERT usage record not written: %d question(s) cut off by the stop",
+            len(gateway._open),
+            extra={"alert": "usage_record_failed"},
+        )
 
 
 def build_app(
@@ -65,6 +90,7 @@ def build_app(
         stopping.set()
         if linking is not None:
             await linking
+        await _last_records(gateway)
         await asyncio.to_thread(observers.close)
 
     app = FastAPI(

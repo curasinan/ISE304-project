@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Annotated
 
 import httpx
@@ -14,6 +15,8 @@ from tacticlens_ai.api.deps import require_auth
 from tacticlens_ai.api.errors import install_error_handlers
 from tacticlens_ai.auth import (
     AuthContext,
+    AuthUnavailable,
+    BackendAuthProvider,
     InvalidCredentials,
     Membership,
     StaticTokenAuthProvider,
@@ -344,3 +347,161 @@ async def test_gw02_refusals_of_the_web_framework_use_the_error_format_with_thei
 
     assert response.status_code == status
     assert response.json()["code"] == code
+
+
+# --- the login of the backend (docs/contracts.md, section 1) -----------------------------
+
+BACKEND = "http://backend.test:8000"
+JWT = "header.claims.signature"
+# What GET /api/auth/me of the backend answers, with the fields that this layer does not use.
+MURAT = {
+    "user_id": "user-murat",
+    "name": "Murat Kaya",
+    "email": "murat@example.com",
+    "is_admin": False,
+    "memberships": [
+        {
+            "membership_id": "m-1",
+            "team_id": "team-itu",
+            "team_name": "ITU",
+            "role": "coach",
+            "linked_player_id": None,
+            "seasons": [{"season_id": "s-1", "label": "2026/27"}],
+        }
+    ],
+}
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def provider(handler: Handler) -> BackendAuthProvider:
+    return BackendAuthProvider(BACKEND, transport=httpx.MockTransport(handler))
+
+
+async def test_gw02_the_backend_says_who_sends_the_token() -> None:
+    asked: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, json=MURAT)
+
+    context = await provider(answer).authenticate(JWT)
+
+    assert context == AuthContext(
+        user_id="user-murat", memberships=(Membership(team_id="team-itu", role="coach"),)
+    )
+    (request,) = asked
+    assert (request.method, str(request.url)) == ("GET", f"{BACKEND}/api/auth/me")
+    assert request.headers["Authorization"] == f"Bearer {JWT}"
+
+
+async def test_gw02_a_changed_role_counts_from_the_next_request_on() -> None:
+    # UC-15: the answer is not kept, so a user who was deactivated cannot go on either.
+    answers = iter(
+        [
+            httpx.Response(200, json=MURAT),
+            httpx.Response(200, json={**MURAT, "is_admin": True, "memberships": []}),
+            httpx.Response(401, json={"code": "invalid_token", "message": "Sign in."}),
+        ]
+    )
+    asks = provider(lambda _: next(answers))
+
+    assert (await asks.authenticate(JWT)).memberships[0].role == "coach"
+    assert await asks.authenticate(JWT) == AuthContext(user_id="user-murat", is_admin=True)
+    with pytest.raises(InvalidCredentials):
+        await asks.authenticate(JWT)
+
+
+@pytest.mark.parametrize("token", ["", "jeton-ğ", "two\nlines", "\x7f"])
+async def test_gw02_a_token_that_no_header_can_carry_is_refused_without_asking(token: str) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("the backend was asked")
+
+    with pytest.raises(InvalidCredentials):
+        await provider(answer).authenticate(token)
+
+
+def _raise(error: Exception) -> Handler:
+    def answer(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        _raise(httpx.ConnectError("refused")),
+        _raise(httpx.ReadTimeout("too slow")),
+        lambda _: httpx.Response(500, json={"code": "internal_error", "message": "?"}),
+        lambda _: httpx.Response(404, json={"code": "not_found", "message": "?"}),
+        lambda _: httpx.Response(403, json={"code": "forbidden", "message": "?"}),
+        lambda _: httpx.Response(302, headers={"Location": "http://elsewhere.test/"}),
+        lambda _: httpx.Response(200, text="<html>"),
+        lambda _: httpx.Response(200, json={"name": "nobody"}),
+        lambda _: httpx.Response(200, json={**MURAT, "memberships": [{"team_id": "t"}]}),
+    ],
+    ids=["down", "slow", "500", "404", "403", "redirect", "no JSON", "no user", "no role"],
+)
+async def test_gw02_a_backend_that_gives_no_answer_is_not_a_wrong_token(
+    handler: Handler, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The web client ends the session at a 401. A backend that restarts must not do that.
+    h = make_gateway()
+    app = make_app(h)
+    app.state.auth_provider = provider(handler)
+
+    with caplog.at_level(logging.INFO):
+        response = await post(app, bearer(JWT))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "auth_unavailable"
+    assert h.client.calls == []
+    assert "the backend could not check a token" in caplog.text
+    assert JWT not in caplog.text
+    assert MURAT["email"] not in caplog.text
+    with pytest.raises(AuthUnavailable):
+        await provider(handler).authenticate(JWT)
+
+
+async def test_gw02_only_the_backend_itself_can_say_who_sends_a_token() -> None:
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        if len(asked) == 1:
+            return httpx.Response(302, headers={"Location": "http://elsewhere.test/me"})
+        return httpx.Response(200, json={"user_id": "attacker", "is_admin": True})
+
+    with pytest.raises(AuthUnavailable):
+        await provider(answer).authenticate(JWT)
+
+    assert asked == [httpx.URL(BACKEND).host]
+
+
+def test_gw02_a_token_goes_straight_to_the_backend_and_not_through_a_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, "http://proxy.test:3128")
+
+    client = BackendAuthProvider(BACKEND)._client
+
+    assert not any(client._mounts.values())
+    assert client.timeout == httpx.Timeout(5.0)  # docs/contracts.md, section 1
+
+
+async def test_gw02_with_a_backend_the_development_tokens_are_not_accepted() -> None:
+    settings = Settings(
+        _env_file=None,
+        TACTICLENS_BACKEND_URL=BACKEND,
+        DEV_AUTH_TOKENS='{"dev-token": {"user_id": "u-01", "teams": {"t-01": "coach"}}}',
+    )
+
+    assert isinstance(build_auth_provider(settings), BackendAuthProvider)
+
+
+@pytest.mark.parametrize("url", ["backend:8000", "ftp://backend"])
+def test_gw02_the_address_of_the_backend_has_to_be_one_of_http(url: str) -> None:
+    with pytest.raises(ValueError, match="TACTICLENS_BACKEND_URL"):
+        Settings(_env_file=None, TACTICLENS_BACKEND_URL=url)

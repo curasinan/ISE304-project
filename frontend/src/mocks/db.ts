@@ -2,6 +2,7 @@ import type { Invitation, Membership, User } from '../api/types'
 
 export interface MockUser extends User {
   password: string
+  is_deactivated?: boolean
 }
 
 interface MockInvitation extends Invitation {
@@ -14,6 +15,8 @@ interface MockDb {
   users: MockUser[]
   invitations: MockInvitation[]
   resetTokens: { token: string; user_id: string; used: boolean }[]
+  /** Monthly AI quota in US dollars by team ID; other teams have the default. */
+  quotas: Record<string, number>
 }
 
 /** Password of every sample account of the mock API. */
@@ -37,6 +40,18 @@ function ituMembership(id: string, role: Membership['role'], linkedPlayerId: str
   }
 }
 
+/** A member of one of the other teams, which only the administrator sees. */
+function otherMembership(teamId: string, teamName: string, role: Membership['role']): Membership {
+  return {
+    membership_id: `${teamId}-${role}`,
+    team_id: teamId,
+    team_name: teamName,
+    role,
+    linked_player_id: null,
+    seasons: [{ season_id: `${teamId}-2026`, label: '2026/27' }],
+  }
+}
+
 function sampleUser(id: string, name: string, email: string, memberships: Membership[], isAdmin = false): MockUser {
   return { user_id: id, name, email, is_admin: isAdmin, memberships, password: SAMPLE_PASSWORD }
 }
@@ -49,6 +64,24 @@ function createSeed(): MockDb {
       sampleUser('user-can', 'Can Aydın', 'can.aydin@itu.edu.tr', [ituMembership('m-3', 'player', 'player-3')]),
       sampleUser('user-elif', 'Elif Demir', 'elif.demir@example.com', []),
       sampleUser('user-deniz', 'Deniz Yıldız', 'deniz.yildiz@example.com', [], true),
+      sampleUser('user-ece', 'Ece Demirci', 'ece.demirci@example.com', [
+        otherMembership('team-anadolu', 'Anadolu Youth Academy', 'coach'),
+      ]),
+      {
+        ...sampleUser('user-okan', 'Okan Uysal', 'okan.uysal@example.com', [
+          otherMembership('team-anadolu', 'Anadolu Youth Academy', 'analyst'),
+        ]),
+        is_deactivated: true,
+      },
+      sampleUser('user-aylin', 'Aylin Kılıç', 'aylin.kilic@example.com', [
+        otherMembership('team-bogazici', 'Boğaziçi Women', 'coach'),
+      ]),
+      sampleUser('user-hakan', 'Hakan Uçar', 'hakan.ucar@example.com', [
+        otherMembership('team-ankara', 'Ankara Amateurs', 'coach'),
+      ]),
+      sampleUser('user-berk', 'Berk Tunç', 'berk.tunc@example.com', [
+        otherMembership('team-ege', 'Ege Scouts', 'coach'),
+      ]),
     ],
     invitations: [
       {
@@ -77,12 +110,14 @@ function createSeed(): MockDb {
       },
     ],
     resetTokens: [],
+    quotas: { 'team-anadolu': 25, 'team-itu': 10, 'team-bogazici': 10, 'team-ankara': 10 },
   }
 }
 
 function load(): MockDb {
   const stored = localStorage.getItem(KEY)
-  return stored ? (JSON.parse(stored) as MockDb) : createSeed()
+  // Data stored by an older version lack the newer parts.
+  return stored ? { ...createSeed(), ...(JSON.parse(stored) as MockDb) } : createSeed()
 }
 
 export let db = load()

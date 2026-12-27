@@ -2,21 +2,22 @@
 
 TacticLens is a match-analysis web platform for amateur football teams. This
 README describes one part of it, the AI platform layer, and how to start the whole system.
-The repository also holds the team's web client ([frontend/](frontend/README.md)) and its
-end-to-end tests (`e2e/`). The backend is not here yet.
+The repository also holds the team's web client ([frontend/](frontend/README.md)), the
+backend ([backend/](backend/README.md)) and the end-to-end tests (`e2e/`).
 
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 29 to 124 seconds. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 29 to 102 seconds. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 | B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 | C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets in the first nightly run on GitHub, on 2026-12-27 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
-| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose for the whole system with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the images and started everything but the backend, which is not in the repository yet, on one computer, and all 20 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests with coverage, images and containers passed on GitHub ([record](docs/runs/ob-06.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose for the whole system with Prometheus and Grafana, GitHub Actions for lint, tests and image build ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the images and started everything, the backend included, on one computer, and all 22 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests with coverage, images and containers passed on GitHub ([record](docs/runs/ob-06.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
-interfaces in [docs/contracts.md](docs/contracts.md). That document is a
-proposal; so far only its section on tests and CI is agreed, with Mehmet.
+interfaces in [docs/contracts.md](docs/contracts.md); its first lines say which sections are
+agreed or in use. The login and the usage records run on the backend. The match statistics of
+the assistant do not yet: they come from sample data.
 
 ## Requirements
 
@@ -53,12 +54,30 @@ application settings (`tacticlens_ai.settings.Settings`) read `.env` through
 that setting, so every test builds them with `_env_file=None`. Every test also
 runs with network connections blocked: a test that tries to open one fails.
 
+The tests of the usage store on PostgreSQL need a database, and are skipped without one. The
+driver opens its connections outside Python, so the block does not concern it. Every test works
+in a schema of its own and removes it at the end:
+
+```bash
+docker run -d --rm --name tl-pg -e POSTGRES_PASSWORD=only-for-the-tests -p 127.0.0.1:15499:5432 postgres:18.7-alpine
+```
+
+```bash
+TEST_POSTGRES_URL=postgresql://postgres:only-for-the-tests@127.0.0.1:15499/postgres uv run pytest
+```
+
+```bash
+docker stop tl-pg
+```
+
 ## Secrets
 
-Secrets live only in `.env`, which is git-ignored. Copy `.env.example` to `.env`
-and fill in the values you need; a line left empty means "not set" and the
-default applies. Only the names listed in `.env.example` are read. Never put a
-real value into `.env.example` or any other tracked file.
+The secrets of the AI layer live only in `.env`, those of the backend (`JWT_SECRET`,
+`DEMO_PASSWORD`, the mail server) only in `backend/.env`; git ignores both files. Copy
+`.env.example` to `.env` and fill in the values you need; a line left empty means "not set" and
+the default applies. The AI service reads only the names listed in `.env.example`;
+[docs/deploy.md](docs/deploy.md) has the ones that Docker Compose reads as well. Never put a real
+value into `.env.example` or any other tracked file.
 
 ## Gateway
 
@@ -95,8 +114,12 @@ result = await gateway.complete(
   request, so the quota is a soft limit when many requests arrive at the same
   moment; the numbers and the open decision are in
   [docs/contracts.md](docs/contracts.md), section 2.
-- LiteLLM is used as a library for one call at a time. The usage store is SQLite
-  behind an interface (`UsageStore`), to be replaced by the team's PostgreSQL.
+- LiteLLM is used as a library for one call at a time.
+- The usage store is an interface (`UsageStore`) with two implementations. With
+  `TACTICLENS_DATABASE_URL` it is the database of the backend: the administrator sets the quota
+  of a team there and sees what it has used. Without it, it is a SQLite file. On PostgreSQL only
+  one process of this service may answer questions
+  ([docs/contracts.md](docs/contracts.md), section 2).
 
 The local model needs [Ollama](https://ollama.com/) with `llama3.1:8b`. Without
 it the fallback fails and the caller gets an error and no answer; the log then
@@ -116,9 +139,10 @@ uv run uvicorn --factory tacticlens_ai.main:create_app
 curl -s localhost:8000/assistant/ask -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{"team_id": "t-01", "match_id": "m-001", "question": "How intensively did we press?"}'
 ```
 
-The token is one of the development tokens in `DEV_AUTH_TOKENS`
-([docs/contracts.md](docs/contracts.md), section 1); without that setting every
-request gets HTTP 401. A real answer needs a model: `ANTHROPIC_API_KEY` for
+With `TACTICLENS_BACKEND_URL` the token is the one that the backend gave at the login, and the
+service asks the backend for every question whose token it is. Without that setting it is one of
+the development tokens in `DEV_AUTH_TOKENS`; without both, every request gets HTTP 401
+([docs/contracts.md](docs/contracts.md), section 1). A real answer needs a model: `ANTHROPIC_API_KEY` for
 Claude (a paid call), or the local model. Without both, the request ends with
 HTTP 503. The running service describes its API at `/docs`.
 
@@ -155,11 +179,11 @@ and `config/prompts/assistant_system.md`.
 docker compose up --build
 ```
 
-starts the whole system on this computer: the web client with sample data at
-<http://localhost:8180>, PostgreSQL, Redis, the AI service (port 8100), Ollama with the local
-model, Prometheus and Grafana (port 3100). The backend joins them when it is in the
-repository. [docs/deploy.md](docs/deploy.md) has the details, the keys, and the steps for a
-server.
+starts the whole system on this computer: the web client at <http://localhost:8180>, the
+backend, PostgreSQL, Redis, the AI service (port 8100), Ollama with the local model, Prometheus
+and Grafana (port 3100). To log in there has to be an account: with a `DEMO_PASSWORD` in
+`backend/.env` the backend makes the demo accounts. [docs/deploy.md](docs/deploy.md) has the
+command for that, the details, the keys, and the steps for a server.
 
 ## Monitoring
 
@@ -194,6 +218,9 @@ pytest in the project directory and then writes the report:
 ```bash
 uv run python scripts/gen_test_results.py
 ```
+
+Set `TEST_POSTGRES_URL` for it as above. Without it the tests on PostgreSQL are skipped, and the
+scenarios they belong to (GW-15, GW-16, OB-02) are NOT RUN.
 
 Scenarios are listed in `tests/scenarios.toml`. A test is linked to a scenario
 through its name (`test_gw01_...` belongs to `GW-01`).
@@ -233,8 +260,8 @@ src/tacticlens_ai/   the package
   assistant/         one question: checks, tool loop, number check (grounding.py), answer schema
   tools/             tool schemas, the MetricsProvider interface, a stand-in with sample data
   gateway/           the single entry point to the models; client.py is the only LiteLLM import
-  usage/             usage records and quotas: interface and SQLite implementation
-  auth/              authentication interface and a development stand-in
+  usage/             usage records and quotas: interface, PostgreSQL (the backend's database) and SQLite
+  auth/              who sends a token: interface, question to the backend, and a development stand-in
   observability/     what the gateway and the assistant report: metrics, traces, JSON log lines
   settings.py        settings from the environment or .env
 evals/               the evaluation: question sets, checks, run_eval.py
@@ -248,7 +275,7 @@ docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs
 
 ## Documents
 
-- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (proposal; section 6 is agreed, section 5 is in use)
+- [docs/contracts.md](docs/contracts.md): interfaces to the other parts of TacticLens (section 6 is agreed; sections 1, 2, 5 and 8 are in use)
 - [docs/deploy.md](docs/deploy.md): everything on one computer, monitoring, and the steps for a server in a cloud
 - [docs/test-results.md](docs/test-results.md): scenario ID, expected, actual, status
 - [docs/test-specification-ai-layer.md](docs/test-specification-ai-layer.md): the scenarios in the groups of the course's test specification, with the team's IDs

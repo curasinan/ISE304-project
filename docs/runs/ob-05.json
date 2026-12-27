@@ -1,32 +1,34 @@
 {
   "title": "docker compose up on one computer",
-  "recorded_at": "2026-12-27T15:58:36+03:00",
-  "commit": "ef6f7ef-dirty",
+  "recorded_at": "2026-12-27T20:52:12+03:00",
+  "commit": "4f0638e-dirty",
   "command": "docker compose up --build --detach; uv run python scripts/check_stack.py --record",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
-    "Dockerfile": "4e07fa7844a258e6aec6e509f381dcdfbbae89406ef966c701f26c5eca9bc5ba",
+    "Dockerfile": "0ae40c446f3d070e26c749efb4de6813328568268763e72b18c5744b4f6ab94e",
     "config/logging.json": "9f95f8453ec2341ee2c79e140290f51c7bc41b506f58db3c856da00b6637e24c",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
-    "docker-compose.yml": "1c3093c11706d6941c4edb1a8ebe7f85eab5df5ab89684a4942e6d07fec61028",
-    "ops/frontend/Dockerfile": "9cd296895bfc204a9a07bec341d4b8d6468ffdaf711b0a77d01af24b48916b95",
+    "docker-compose.yml": "639fd57d9f004c0edebef75a51fdf27f7cf0e848aeacbb880d70f02ed4db5c9e",
+    "ops/frontend/Dockerfile": "5267591966410125457cac6513ce5961ed29f35739920a82dac6e5628a79d8a3",
     "ops/frontend/Dockerfile.dockerignore": "aa1c5fd86ae46a9265a9fe6ec159cc59a174d63c91acdc7ecd13f962bb4d0fdb",
     "ops/frontend/nginx.conf": "c5e8137ec2901fba3090d53664f03f7afe57677752d9da9edc32cb1ff5544b39",
     "ops/grafana/dashboards/ai-layer.json": "0ed7db4ccce470385c9be1c6b777dc8fde9872df27562561017c913049a790bb",
     "ops/grafana/provisioning/dashboards/tacticlens.yml": "72191a95d642fb45570e306f53b7c585f2117f18c68facb07165cab6545d53b4",
     "ops/grafana/provisioning/datasources/prometheus.yml": "70617b48d4b86a0de14ad66fec40f3cf078fcef59207fea70b0ecceae3aed8e2",
-    "ops/prometheus/alerts.yml": "0c27daf65cb929c4663e2f2c77454023b92fbfbd8d40dbfcad72966161d7bc58",
+    "ops/prometheus/alerts.yml": "f12c1f02c142b4fc50a3106ef5619d785d0d2b1d6628963398ddc24c81d52fd7",
     "ops/prometheus/prometheus.yml": "9fa94ff3884a6166b418085b9f4e5727fb9eeac1a589a3d03d3dc440c4285872",
-    "src/tacticlens_ai/api/ops.py": "cdd866c17cb42a33078386611f884701a3ea840a0b0b51efca5bfcc46c61d73b",
-    "src/tacticlens_ai/main.py": "73a09211e21816f12118954218870506ab0a9c3b336ff134ea21aec8884df4b0",
+    "src/tacticlens_ai/api/ops.py": "79d55cb363efde62ad6442c3c83c6f52f9bbc16025329b0494d56f063d208e16",
+    "src/tacticlens_ai/auth/backend.py": "8b8fb0a24dc7e8638ffd0435bba3e4fce4786d3b968ea2ec5c9557401cc12a3a",
+    "src/tacticlens_ai/main.py": "2bc781f726fd6f6a9a75de2dace5c1452c5a675614fc353b4b34c8708da523ce",
     "src/tacticlens_ai/observability/metrics.py": "33f79e2d20a9b5ebe219bf85554f298adcf88aa2b3d1fb82e1100d785f31539d",
-    "src/tacticlens_ai/settings.py": "b044fbe97c1296569284af66f237bf0ebafa6ed2f580beddf051e0dbb7c3d4ab",
-    "uv.lock": "b0585727adc4900042b89330c49bd76c906004625776c1523a3b64e28284d99e"
+    "src/tacticlens_ai/settings.py": "ab38ff17023a0628b3b024f3f0ac1f39eba204d53de2db11a34b8780a1618001",
+    "src/tacticlens_ai/usage/postgres.py": "ce2a59ce7e8a1afc8b439c5ca1c6d9da0da084deee35f9824fddfa92db9f67c9",
+    "uv.lock": "677b9b2d203c9d9898df51527c3ff01836da82beaf01d86e82f3ae09c715cc93"
   },
   "scenarios": {
     "OB-05": {
       "status": "PASS",
-      "actual": "20 of 20 checks of the running containers passed"
+      "actual": "22 of 22 checks of the running containers passed"
     }
   }
 }

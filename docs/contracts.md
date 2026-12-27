@@ -1,7 +1,9 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: proposal v0.13 (2026-12-26). Section 6 is agreed with Mehmet. Mert has built the
-chat page from section 5 and answered its questions. The rest is not agreed.**
+**Status: v0.14 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
+chat page from section 5 and answered its questions. Sections 1, 2 and 8 are built on
+Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
+rest is not agreed.**
 Each section names the teammate who owns the other side; a contract counts as
 agreed only after that person confirms it. Points that are the choice of this
 proposal, and not a requirement, are marked *(proposal)*.
@@ -15,7 +17,9 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.13 changes the format of the errors
+yet is in the status table in `README.md`. Version 0.14 joins this layer with the backend: the
+login (section 1), the usage records and quotas in its database (section 2), a new error
+(section 5) and all containers (section 8). Version 0.13 changes the format of the errors
 (section 5) to the one that the web client reads, records Mert's answers to the questions of
 that section, adds the sample matches of the web client (section 3), and describes the containers of the whole system and what the backend has
 to bring for them (section 8). Version 0.12 records in section 6 that
@@ -49,8 +53,8 @@ when this was written, so the numbers must be re-checked against them.
 
 | # | Contract | Other side | Planned stand-in |
 |---|---|---|---|
-| 1 | Authentication | Zeynep (WBS-1.2, WBS-1.3) | Static development tokens |
-| 2 | Usage records and quotas | Zeynep (WBS-1.1, WBS-10.1) | SQLite store |
+| 1 | Authentication | Zeynep (WBS-1.2, WBS-1.3) | None any more; static development tokens for a start without the backend |
+| 2 | Usage records and quotas | Zeynep (WBS-1.1, WBS-10.1) | None any more; a SQLite store for the evaluation, the tests and a start without the backend |
 | 3 | Metrics provider (assistant tools) | Zeynep (WBS-6.1), on top of Asaf's metrics and xG (WBS-3.1, 3.2, 4.2), served through the metrics API (WBS-3.3, Zeynep) | `FakeMetricsProvider` with fixed sample data |
 | 4 | Gateway for other LLM features | Zeynep (WBS-7.1) | None needed |
 | 5 | Assistant HTTP API | Mert (WBS-6.3) | None needed |
@@ -64,7 +68,7 @@ same change whenever they move. Sections A to D named below are the work
 sections of this repository (A gateway, B assistant, C evaluation,
 D observability and deployment).
 
-## 1. Authentication (needed from: Zeynep)
+## 1. Authentication (needed from: Zeynep) *(implemented)*
 
 The Charter and the Project Plan fix the mechanism: JWT-based authentication
 with the OAuth2 password flow, and tokens that expire (Charter, technology list;
@@ -85,13 +89,28 @@ class AuthContext(BaseModel):  # frozen
 
 class AuthProvider(Protocol):
     async def authenticate(self, token: str) -> AuthContext:
-        """Raise InvalidCredentials for a missing, malformed, expired or unknown token."""
+        """Raise InvalidCredentials for a missing, malformed, expired or unknown token,
+        AuthUnavailable when it cannot be checked at the moment."""
 ```
 
 An identity cannot be changed after it was built (the memberships are a tuple),
 so that code handling one request cannot alter what a later request sees.
 
-How the AI layer uses it:
+**Who sends a token** is a question to the backend: `BackendAuthProvider` sends
+`GET /api/auth/me` with the token of the request to `TACTICLENS_BACKEND_URL` and reads
+`user_id`, `is_admin`, and `team_id` and `role` of every membership. Other fields are ignored.
+
+- It asks for every question and keeps no answer. So a changed role or a deactivated user
+  counts from the next question on (UC-15), and this layer does not need the key that signs the
+  tokens. A question waits a few milliseconds for that.
+- HTTP 401 from the backend is a wrong token: `InvalidCredentials`.
+- Everything else but a complete answer (no connection, nothing within 5 seconds, another
+  status, a body that does not fit) is `AuthUnavailable`, and the request ends with HTTP 503
+  `auth_unavailable`. It is not a 401, because the web client ends the session of the user at
+  a 401, and a backend that starts again must not log everybody out.
+- The token goes to this one address, not through a proxy of the environment, and into no log.
+
+How the AI layer uses the identity:
 
 - No token or `InvalidCredentials`: the request ends with HTTP 401 and no model
   is called.
@@ -109,35 +128,36 @@ How the AI layer uses it:
   team. `user_id` is written as well; the requirements do not ask for it, the
   owner of this repository does.
 
-Stand-in (implemented): `StaticTokenAuthProvider`, built by
-`build_auth_provider(settings)`. It reads a table of development tokens from
+Stand-in for a start without the backend: `StaticTokenAuthProvider`. It reads a table of
+development tokens from
 the `DEV_AUTH_TOKENS` setting in `.env`, one JSON object of the form
 `{"<token>": {"user_id": "...", "teams": {"<team id>": "<role>"},
-"is_admin": false}}`. Without that setting no token is accepted. A table that
+"is_admin": false}}`. When `TACTICLENS_BACKEND_URL` is set, as in `docker-compose.yml`, the
+table does nothing; without both settings no token is accepted. A table that
 cannot work is refused when the service starts, with a message that names the
 problem and never the content: text that is not JSON, the same token twice, an
 empty user or team ID, or a token that an HTTP header cannot carry (empty, with
-a space, or with a character outside printable ASCII). The HTTP dependency
+a space, or with a character outside printable ASCII).
+
+`build_auth_provider(settings)` chooses between the two. The HTTP dependency
 `require_auth` answers a missing, malformed or unknown token with HTTP 401
 before the route runs. The team and role checks (HTTP 403) are made by the
 assistant (section 5), and `tacticlens_ai.main.create_app` attaches the provider
 to the application.
 
-Open questions for Zeynep:
+The questions of this section are answered by `backend/README.md` and the code of the backend:
+the AI layer asks the backend, at every request, and reads no claims; the roles are `coach`,
+`analyst` and `player`, and the administrator is the flag `is_admin` of the user and no role;
+all IDs are strings.
 
-1. How does the AI layer verify the JWT: a shared secret, a public key, or an
-   introspection endpoint of the backend?
-2. Names of the claims that carry the user ID, the team memberships with their
-   roles, and the administrator flag.
-3. The exact role strings (for example `coach`, `analyst`, `player`, `admin`).
-4. Type of the IDs (UUID, integer, string).
-5. UC-15 says that a role change or a deactivation takes effect at the next
-   request. If roles and status travel as claims inside the token, the AI layer
-   keeps accepting an old token until it expires. Should the AI layer ask the
-   backend on every request instead, or is a short token lifetime the agreed
-   answer?
+## 2. Usage records and quotas (needed from: Zeynep) *(implemented)*
 
-## 2. Usage records and quotas (needed from: Zeynep)
+**In short.** The tables belong to the backend: its migration makes `ai_usage`, and
+`teams.monthly_ai_quota_micro_usd` holds the quota of a team. The AI layer adds rows to the
+first and reads the second (`PostgresUsageStore`, address in `TACTICLENS_DATABASE_URL`); it
+creates and changes no table. The administrator sets a quota in the admin API, and it counts
+from the next question of that team on. The admin API reads the use from `ai_usage`; the page for
+it is pull request 11 and not merged yet.
 
 Both sides touch this data. The Project Plan puts an "AI usage" table into the
 database schema (WBS-1.1, Zeynep) and the admin API (WBS-10.1, Zeynep) on the
@@ -153,7 +173,6 @@ class UsageStore(Protocol):
     async def month_spend(self, team_id: str, month: str) -> int: ...  # micro-USD
     async def total_month_spend(self, month: str) -> int: ...  # all teams, micro-USD
     async def get_quota(self, team_id: str) -> int | None: ...  # micro-USD per month
-    async def set_quota(self, team_id: str, limit_micro_usd: int, updated_by: str) -> None: ...
     async def reserve(
         self,
         *,
@@ -174,12 +193,11 @@ The authoritative definition is `src/tacticlens_ai/usage/base.py`.
 
 - `month` is a calendar month written as `"YYYY-MM"`. FR-37 says "calendar
   month" and names no time zone; this proposal uses UTC *(proposal)*.
-- `get_quota` returns `None` when the team has no quota row. The gateway then
-  uses its configured default quota. A missing row never means "unlimited".
-- `set_quota` accepts a whole number of micro-USD from 0 to 2^63 - 1. It
-  refuses everything else with `ValueError` (a negative amount, a fraction,
-  infinity, `True`) and keeps the old limit (UC-14 E1). `updated_by` is the user
-  ID of the administrator who made the change.
+- `get_quota` returns `None` when no administrator has set a quota for the team. The gateway
+  then uses its configured default quota. A missing value never means "unlimited".
+- The interface cannot set a quota: that is an action of the admin API
+  (`PUT /api/admin/teams/{id}/quota`), which also refuses a negative amount (UC-14 E1). The
+  SQLite store has a method `set_quota` of its own for the evaluation and the tests.
 - `check` is behind `GET /health` (section 5) and is asked several times a minute. It
   has to try a write and to answer quickly: on a full disk everything can still be
   read, and every question fails because `reserve` cannot write.
@@ -201,13 +219,29 @@ assistant question with all its retries (about 780 seconds), and nothing checks
 that relation when the configuration is loaded. And a hold belongs to the month
 in which it was made: a request that starts just before midnight UTC on the
 last day of a month is charged to the new month, where its hold does not count.
-In both cases at most the one request overshoots. The SQLite stand-in does this in
-one `BEGIN IMMEDIATE` transaction with a third table, `reservation`
-(`reservation_id`, `team_id`, `month`, `amount_micro_usd`, `expires_at`); a
-PostgreSQL implementation needs the same guarantee, for example with a row lock
-on the team's quota row.
+In both cases at most the one request overshoots.
 
-Proposed columns of the usage table (one row per model call attempt):
+Where the held amounts are:
+
+- `PostgresUsageStore` keeps them in its process, and decides on one request after the other.
+  So the schema of the backend needs no third table, but **one process** of the AI service has
+  to serve all questions: a second one would not see what the first one holds. `Dockerfile`
+  starts one, and it answers questions side by side. A new start forgets the held amounts;
+  the questions that held them have ended with the old process.
+- `SqliteUsageStore` does it in one `BEGIN IMMEDIATE` transaction with a third table,
+  `reservation` (`reservation_id`, `team_id`, `month`, `amount_micro_usd`, `expires_at`).
+
+Every step on PostgreSQL is a short transaction on a connection of its own. Connecting may take
+5 seconds and a statement 5 seconds, the wait for a lock included. A whole step may take 10
+seconds, the wait for the step of another question included; that also ends one whose connection
+has gone silent (giving up such a connection can take some seconds more). After that the step has
+failed.
+
+`reserve` and `check` write a row to `ai_usage` and take it back. So a database that can only be
+read, a full disk or a table with a column that this layer does not know stops a question before
+a model is paid whose cost could not be stored.
+
+Columns of the usage table `ai_usage` (one row per model call attempt):
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -225,8 +259,8 @@ Proposed columns of the usage table (one row per model call attempt):
 | `error_kind` | text, nullable | Finer reason for a status other than `ok`, see below |
 | `created_at` | timestamp, UTC | Start of the attempt |
 
-Proposed quota table: `team_id` (primary key), `monthly_limit_micro_usd`,
-`updated_at`, `updated_by`.
+The quota is one column of the table of the teams, `teams.monthly_ai_quota_micro_usd` (null: the
+default quota). Who changed it, and when, is not stored.
 
 | `status` | `error_kind` | Meaning | Cost |
 |---|---|---|---|
@@ -258,9 +292,9 @@ with `alert = "usage_record_failed"` that carries the request ID, the model,
 the status, the token counts and the cost (never a message text), and the
 request keeps its hold on the quota until `ttl_seconds` have passed, instead of
 giving it back at once. If `release` raises, the hold runs out in the same
-way. A store whose calls can be interrupted (a database on the network) must
-make `record` and `release` safe to finish after the caller has gone away; the
-gateway shields both calls from a cancellation.
+way. The calls to a database on the network can be interrupted, so the
+gateway shields both from a cancellation: they finish after the caller has gone away. When the
+service stops, it waits up to 5 seconds for them.
 
 Money is stored as integer micro-USD so that the quota comparison gives the same
 result on SQLite and PostgreSQL.
@@ -316,39 +350,24 @@ UC-11 E1).
 
 What the backend gets:
 
-- The administrator's "set quota" action (FR-41, UC-14) calls `set_quota`.
-- UC-14 step 2 shows tokens, requests and cost per team and per period.
-  `month_spend` returns only the cost of one month; tokens, request counts and
-  other periods are read from the usage table.
+- UC-14 step 2 shows tokens, requests and cost per team and per period. The admin API reads
+  them from `ai_usage`; the attempts of one question count as one request there.
+- The admin API shows the default quota and the budget of all teams from
+  `AI_DEFAULT_QUOTA_USD` and `AI_MONTHLY_BUDGET_USD`. The values that count are in
+  `config/models.toml`. `docker-compose.yml` gives the backend the same ones (5 and 45), and a
+  test compares them.
 
-Stand-in (implemented): `SqliteUsageStore`, to be used until the team's
-PostgreSQL schema exists. Its calls are short local transactions and run
-directly on the event loop; that is acceptable for one development process and
-is not how the PostgreSQL implementation should work.
+Without `TACTICLENS_DATABASE_URL` the records are in the SQLite file of
+`TACTICLENS_USAGE_DB`: `SqliteUsageStore`, for the evaluation, the tests and a start without
+the backend. Its calls are short local transactions and run
+directly on the event loop; that is acceptable for one development process.
 
-Open questions for Zeynep:
-
-1. Does the backend want these exact columns in its schema, or its own table
-   that the AI layer adapts to?
-2. Who writes the PostgreSQL implementation of `UsageStore` (see the overlap of
-   WBS-1.1 and WBS-9.2 above)?
-3. Should the AI layer expose quota and usage over HTTP, or will the backend
-   import the store directly?
-4. Evaluation runs (FR-39) call models without a team or a user. Should their
-   rows use a reserved system team and system user, or should `team_id` and
-   `user_id` be nullable? This proposal prefers reserved IDs, so that every row
-   can be charged to someone and the columns stay non-null *(proposal)*. The
-   evaluation uses the team ID and the user ID `evaluation`, so no real team may
-   get this ID. A live run writes to the database in `TACTICLENS_USAGE_DB`; on
-   GitHub Actions that is an empty one that is not kept.
-5. Is UTC the right boundary for the "calendar month" of FR-37, or should the
-   month follow the local time of the teams?
-6. The default quota is a configuration value of the gateway. How does the
-   admin view (UC-14) learn the limit of a team that has no quota row: from the
-   AI layer, or is a quota row written for every team when it is created?
-7. The quota check needs a third table for the amounts that requests in flight
-   hold (`reservation`, see above). Is that acceptable in the team's schema, or
-   does the backend prefer another mechanism with the same guarantee?
+The questions of this section are answered by the schema of the backend: it has the columns
+above; the AI layer writes the store; the backend reads the tables directly; a month is a month
+in UTC on both sides. `ai_usage` has no foreign keys, so the evaluation could write there with
+the reserved team ID and user ID `evaluation`, and no real team gets this ID (the backend makes
+random ones). It does not: a live run writes to the SQLite file; on GitHub Actions that is an
+empty one that is not kept. So the admin API does not show the evaluation.
 
 ## 3. Metrics provider for the assistant tools (needed from: Zeynep, on top of Asaf's metrics)
 
@@ -731,14 +750,14 @@ platform.
 
 Open questions for Zeynep:
 
-1. Does report generation run inside the same process (import of this package)
-   or does it need an HTTP endpoint on the gateway? With an import, the backend
-   process runs its own gateway instance: it needs the provider key in its own
-   environment, and both instances must write to the same PostgreSQL usage
-   store, otherwise the quota is counted twice.
+1. How does the report generation call the model? `backend/README.md` proposes an endpoint of
+   this layer that takes the statistics of a report and returns its text; it is not built yet.
+   Importing this package into the backend is no alternative: the amounts that questions in
+   flight hold are in the memory of one process (section 2), so a second gateway would let more
+   through than the quota allows.
 2. The Charter lists report generation among the Celery background jobs (with
-   a question mark). The gateway interface is `async`. If reports run in a
-   Celery worker, is a synchronous wrapper needed?
+   a question mark). A worker calls the endpoint of question 1, for the same reason. How long
+   may a report take?
 3. Reports need structured sections (FR-28; Charter: Pydantic structured
    outputs). Does the gateway have to return validated structured output, or is
    text enough and the backend parses it?
@@ -866,9 +885,11 @@ with HTTP 503 and the code `service_unavailable`.
 | 502 | `provider_rejected` | The provider of Claude rejected the request itself |
 | 502 | `ungrounded_answer` | The answer contained a number without a source, also at the second try; nothing of it is returned |
 | 503 | `all_models_failed` | No model produced an answer: Claude failed, and the local model failed too |
+| 503 | `auth_unavailable` | The backend did not say whose token it is (section 1). The user is still logged in and can try again |
 | 503 | `metrics_unavailable` | The metrics provider failed or did not answer in time (section 3) |
 
-- The checks run in this order, and each one ends the request: token (401),
+- The checks run in this order, and each one ends the request: token (401, or 503 when it
+  cannot be checked),
   content type (415), body size (413), JSON and schema (422), membership and
   role (403), question length (413), match in the library (403), quota (402).
   No model and no tool is called before all of them have passed.
@@ -902,19 +923,32 @@ in a browser against the service of this repository and the proxy, with the loca
 on 2026-12-26, with Claude: the answer and the table of the statistics were on the page, and
 the mark of the local model where it had answered.
 
-The sample coach and the sample matches of the web client can be used before there is a
-backend. The three matches of the team `team-itu` (`match-kadikoy`, `match-moda`,
-`match-galata`) are in the sample data of the service, with the numbers that the other pages
-of the web client show; when Mert changes these numbers, they have to be copied again. The
-token of the sample coach goes into `.env`:
+On 2026-12-27 the page was tried in a browser with a login of the backend, against all
+containers: a question with a used-up quota, and one that the local model answered.
+
+The three matches of the demo team `team-itu` (`match-kadikoy`, `match-moda`,
+`match-galata`) are in the sample data of the service, with the numbers that Mert's sample data
+show. The backend computes its numbers from events. They agree but for field tilt in all three
+matches and PPDA in two (`match-moda`, `match-galata`), so there an answer and the page of the
+match differ until the real metrics provider is used (section 3).
+
+To develop the web client with its sample accounts (`npm run dev`) and the real assistant,
+start the assistant without containers: the one in `docker-compose.yml` asks the backend, and
+that does not know the token of a sample account. Write `VITE_MOCK_ASSISTANT=false` into
+`frontend/.env.development.local` (git ignores it), or the web client answers itself. Put this
+line into `.env`:
 
 ```text
 DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}
 ```
 
-Anybody can guess that token, so it is for one computer only. [deploy.md](deploy.md) says how
-the containers are started so that the page asks the service. For `npm run dev`,
-`frontend/README.md` of pull request 8 has the steps.
+and start the service at the port that Vite asks, after stopping the container `ai`:
+
+```bash
+uv run uvicorn --factory tacticlens_ai.main:create_app --port 8100
+```
+
+Anybody can guess that token, so it is for one computer only.
 
 ### Health and metrics *(implemented)*
 
@@ -924,8 +958,9 @@ model and are not for the browser.
 - `GET /health`: HTTP 200 when the usage records can be read and written, else
   HTTP 503. Without them no part of a quota can be held, so every question would
   fail. The body is
-  `{"status": "ok", "version": "0.1.0", "checks": {"usage_store": "ok"}, "tracing": "off"}`;
-  `status` is `ok` or `unavailable`. It does not ask Claude or Ollama: a check
+  `{"status": "ok", "version": "0.1.0", "checks": {"usage_store": "ok"}, "login": "backend", "tracing": "off"}`;
+  `status` is `ok` or `unavailable`, and `login` says who checks a token: the `backend`, or the
+  table of `development` tokens. It does not ask Claude or Ollama: a check
   must not cost money, and a provider that fails is in the metrics.
 - `GET /metrics`: numbers for Prometheus. They tell the traffic and the cost of all
   teams together, so a reverse proxy must not publish this path; the one of the web
@@ -1046,10 +1081,11 @@ The Project Plan assigns three work items for the whole system to Sinan:
 containers start with one command), "Cloud deployment and CD" (WBS-12.2:
 deployed to a cloud environment, a CD pipeline deploys from main) and "App
 monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
-demo data loaded). The first is done except for the backend, which is not in the repository
-yet; the other two are open.
+demo data loaded). The first is done, but for the worker of the import jobs (WBS-2.3), which
+does not exist yet. Of the third, the dashboards of the AI layer and the demo data are done. The
+second is open.
 
-### The containers of the whole system *(implemented, without the backend)*
+### The containers of the whole system *(implemented)*
 
 `docker compose up --build` in the root of the repository starts everything (FR-46,
 NFR-16). The browser needs one address, `http://localhost:8180`:
@@ -1060,50 +1096,45 @@ NFR-16). The browser needs one address, `http://localhost:8180`:
 | `/api/` | The backend, with the path unchanged |
 | everything else | The web client |
 
-PostgreSQL 18 and Redis 8 run already, so the backend can be developed against them: from the
-computer at `localhost:15432` (database, user `tacticlens`, password `tacticlens-local`) and
-`localhost:16379`. The production build of the web client is made with its sample data
-(`TACTICLENS_SAMPLE_API`), because nobody could log in without a backend.
+PostgreSQL 18 and Redis 8 can be used from the computer too, at `localhost:15432` (database,
+user `tacticlens`, password `tacticlens-local`) and `localhost:16379`: to develop the backend,
+or to look at the data.
 
-### What the backend has to bring (needed from: Zeynep) *(proposal)*
+What the backend brings and what the compose file gives it:
 
-1. A folder `backend/` with a `Dockerfile`. If there is none, the owner of this document
-   writes it from `backend/requirements.txt` (that is where `ci.yml` looks for the backend),
-   and needs to know the command that starts the service.
-2. Inside its container the service listens on `0.0.0.0:8000`, and its paths begin with
-   `/api`, as in the table of `frontend/README.md`.
-3. It reads the addresses from `DATABASE_URL`
-   (`postgresql://user:password@db:5432/tacticlens`) and `REDIS_URL` (`redis://redis:6379/0`).
-   It starts after both can answer. Other settings, such as the key that signs the tokens, are
-   named here first; a secret goes into `.env`.
-4. Errors are `{"code": ..., "message": ..., "field"?: ...}` (`frontend/README.md`). FastAPI
-   sends `{"detail": ...}` by default, and the web client does not read that.
-5. Migrations run when the container starts, or by a command that is named here.
-6. An answer comes within 60 seconds. After that the proxy sends 503, although the backend
-   goes on, and a user who tries again would import a match twice. Longer work is a job in the
-   queue. An upload may have up to 60 MB, so that the backend itself can refuse a file of more
-   than 50 MB (FR-07).
-7. The Celery worker is a second container of the same image. It needs the name of the Celery
-   application.
+- `backend/Dockerfile`; the service listens on `0.0.0.0:8000`, and its paths begin with `/api`.
+  Errors are `{"code": ..., "message": ..., "field"?: ...}`. `GET /api/health` is its health
+  check.
+- `DATABASE_URL`, `REDIS_URL` (for the import jobs to come), `WEB_URL` for the links in e-mails,
+  and the two amounts of section 2 come from the compose file. It starts after both databases
+  can answer.
+- The secrets `JWT_SECRET` and `DEMO_PASSWORD`, and the mail server, come from `backend/.env`.
+  The AI service does not get this file, and the backend does not get `.env` with the keys of
+  the AI layer. Without `JWT_SECRET` the container makes a random one at every start. A fixed
+  one in the compose file would let everybody who reads it log in as the administrator.
+- The start makes or changes the tables (`alembic upgrade head`), loads the demo data when
+  there is a `DEMO_PASSWORD` (`python -m app.seed`, FR-49; it does nothing the second time) and
+  only then answers. When one of the steps fails, the container ends, and its log says why.
+- The AI service starts when the backend is healthy, because the backend makes the tables that
+  it writes to. After that the two do not depend on each other to run: while one is away, the
+  other one answers what it can.
+- The container cannot write to its own file system but for `/tmp`, runs without root, and
+  writes no list of its requests: the address of an invitation holds its token.
 
-Then the owner of this document changes, in one pull request:
+What the proxy asks of the backend:
 
-- `docker-compose.yml`: the line `profiles: [backend]` goes away, `TACTICLENS_SAMPLE_API`
-  becomes `false` by default, and the worker is added;
-- `scripts/check_stack.py`: the container `backend` has to be healthy, and 503 is no longer a
-  good answer of `/api/auth/me`;
-- `.github/workflows/ai-ci.yml`: `backend` joins the list of the containers that are started;
-- the tests that hold on to today's state: two in `tests/test_containers.py`, one in
-  `tests/test_check_stack.py` and one in `tests/test_workflows.py`.
-
-The way through the proxy, `DATABASE_URL` and `REDIS_URL` were tried with a small stand-in
-for the backend.
+- An answer comes within 60 seconds. After that the proxy sends 503, although the backend
+  goes on, and a user who tries again would import a match twice. Longer work is a job in the
+  queue. An upload may have up to 60 MB, so that the backend itself can refuse a file of more
+  than 50 MB (FR-07).
+- The Celery worker (WBS-2.3) will be a second container of the same image. It needs the name of
+  the Celery application.
 
 ### Open
 
-- FR-49 and NFR-12 ask for pre-loaded demo data. The fake metrics provider
-  reads a fixture file with sample matches. Open: who loads the demo data
-  of the whole system, and should the fixture contain the same matches?
+- FR-49 and NFR-12 ask for pre-loaded demo data. The backend loads its own; the assistant reads
+  the same three matches from its fixture file, until it reads them from the backend (section
+  3).
 - WBS-12.3 asks for application dashboards and LLM dashboards. This repository
   has metrics, alerts and a Grafana dashboard for the AI layer only. Another
   service can be added to the same Prometheus with one entry in

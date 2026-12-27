@@ -9,7 +9,8 @@ test.describe('UC-01 Register and log in', () => {
     await page.getByLabel('Password').fill('tacticlens1')
     await page.getByRole('button', { name: 'Create account' }).click()
 
-    await page.goto('/login')
+    // The client shows the login page itself once the account exists (step 3).
+    await expect(page).toHaveURL(/\/login$/)
     await page.getByLabel('E-mail address').fill(email)
     await page.getByLabel('Password').fill('tacticlens1')
     await page.getByRole('button', { name: 'Sign in' }).click()

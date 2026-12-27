@@ -1,113 +1,112 @@
-# TacticLens data and ML package
+# TacticLens backend
 
-`tacticlens_ml` turns match data into one common schema and computes team metrics, player summaries and
-xG from it. It has no web or database code, so the API and the Celery workers can call it directly.
+FastAPI, SQLAlchemy, Alembic and PostgreSQL. The API for the web client: accounts, teams,
+invitations, matches and metrics.
 
-| Work package | Module |
-|---|---|
-| WBS-2.1 Common schema and loaders | `schema.py`, `loaders/` (StatsBomb, Metrica Sports, IDSSE/DFL) |
-| WBS-2.1 Tracking frames | `tracking.py`, `load_tracking` in `loaders/metrica.py` and `loaders/idsse.py` |
-| WBS-2.2 CSV/JSON template and validation | `template.py` |
-| WBS-3.1, 3.2 Metrics | `metrics.py` |
-| WBS-4.1 xG dataset | `xg/dataset.py`, `xg/features.py` |
-| WBS-4.2 xG model | `xg/train.py`, `xg/evaluate.py`, `xg/model.py`; results in `reports/xg_report.md` |
+| WBS | Part | Status |
+|---|---|---|
+| 1.1 | Database schema and migrations | Done; tables of the optional scope and the chat are not made yet |
+| 1.2 | Registration, login, JWT, password reset | Done |
+| 1.3 | Roles, teams, invitations, linked players | Done; the web client has no page for the members yet |
+| 3.3 | Metrics API | Done on sample matches, with a first version of the metrics (see below) |
+| 2.3 | Import jobs (Celery) | Open; needs the loaders of WBS-2.1 and 2.2 |
+| 6.1 | Metric query tools for the assistant | Open |
+| 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model, and the web client has no page yet |
+| 10.1 | Admin API | Done; the AI use stays 0 and a quota is not enforced until the AI layer uses this database |
 
-## Use
+## Start on one computer
+
+Python 3.12. PostgreSQL comes from the compose file in the root: `docker compose up -d db`.
 
 ```bash
-pip install -r requirements.txt pytest pytest-cov ruff
+cd backend
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env           # then fill in JWT_SECRET and DEMO_PASSWORD
+alembic upgrade head
+python -m app.seed             # demo accounts and sample matches
+uvicorn --factory app.main:create_app --reload
 ```
 
-```python
-from tacticlens_ml.loaders import idsse, metrica, statsbomb
-from tacticlens_ml.metrics import match_metrics, season_summaries
-from tacticlens_ml.template import MatchInfo, UploadError, read_upload
-from tacticlens_ml.xg.model import add_xg
+The API describes itself at <http://localhost:8000/api/docs>. To use it from the web client, write
+`VITE_ENABLE_MOCKS=false` into `frontend/.env.development.local` and run `npm run dev` there. The
+demo accounts have the e-mail addresses of `frontend/src/mocks/db.ts` and the password
+`DEMO_PASSWORD`. One of them is an administrator, so use a strong password on a server.
 
-match = statsbomb.load(match_id=3869685, competition_id=43, season_id=106)  # World Cup final 2022
-# or: idsse.load("J03WMX"), metrica.load(1)
+## Tests
 
-try:
-    uploaded = read_upload(data, "match.csv", MatchInfo(match_id="1", home="Home FC", away="Away FC"))
-except UploadError as error:
-    error.issues  # each has row, field and message
-
-result = match_metrics(add_xg(match))  # Pydantic model: teams, players, attribution
-season = season_summaries([result])  # one row per player and team; pass the matches of one season
+```bash
+pip install pytest pytest-cov ruff
+pytest --cov=. --cov-fail-under=80
+ruff check .
 ```
 
-`match.model_dump(mode="json")` gives plain data for the database or a Celery task. Downloads are kept in
-`.data/`; set `TACTICLENS_DATA_DIR` to use another folder.
+They use SQLite in memory, as on GitHub. `TEST_DATABASE_URL=postgresql://...` runs them on
+PostgreSQL instead; **the database has to be an empty one, everything in it is deleted**. The API
+contract tests of `e2e/` run against the started service:
+`API_URL=http://localhost:8000 npx playwright test api-contract`.
 
-| Command | Purpose |
-|---|---|
-| `pytest --cov=. --cov-fail-under=80` | Tests, as in CI; no network |
-| `pytest -m network` | Checks against the real open data |
-| `ruff check . && ruff format --check .` | Lint and format |
-| `python -m tacticlens_ml.xg.train` | Build the dataset, train, test and publish the xG model (4 minutes, 1 GB download) |
-| `python -m tacticlens_ml.xg.report` | Write the report again from `reports/xg_report.json` |
+## Endpoints beside the table in frontend/README.md
 
-## Schema
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/health` | | 200 when the database answers |
+| `POST /api/teams/{id}/seasons` | `label` | the season (coach) |
+| `GET /api/teams/{id}/members` | | `members`; `invitations` only for the coach |
+| `POST /api/teams/{id}/invitations` | `email`, `role` | the invitation; replaces an open one (coach) |
+| `DELETE /api/teams/{id}/invitations/{invitation_id}` | | 204 (coach) |
+| `PATCH /api/teams/{id}/members/{membership_id}` | `role?`, `linked_player_id?` | the membership (coach) |
+| `DELETE /api/teams/{id}/members/{membership_id}` | | 204; 409 `last_coach` (coach) |
+| `DELETE /api/matches/{id}` | | 204, with events and metrics (coach) |
+| `GET /api/teams/{id}/opponents` | | `name` and number of `matches` of every opponent (coach, analyst) |
+| `GET /api/reports?team_id=` | | the reports, newest first; a player gets the shared ones only |
+| `POST /api/reports` | `team_id`, `type` (`post_match` or `scouting`), `match_id` or `opponent_name` | 201 with the report; 409 `no_matches_of_opponent` (coach, analyst) |
+| `GET /api/reports/{id}` | | the report with its `sections` |
+| `GET /api/reports/{id}/pdf` | | the PDF as a download; send the token, so no plain link |
+| `PATCH /api/reports/{id}` | `shared_with_players` | the report without its sections (coach) |
+| `DELETE /api/reports/{id}` | | 204 (coach) |
 
-Coordinates are metres on a 105 x 68 pitch. Each event is seen from its own team, which attacks towards
-x = 105 in both halves; y = 0 is the touchline on its left, as in the web client. One source event gives exactly one schema
-event; a source event without a counterpart has the type `other`. A match whose event count differs from
-the source is rejected.
+The admin API has the paths and bodies of `frontend/README.md` on the branch of WBS-10.2. One
+answer is added to them: 409 `last_coach`, because a team always keeps a coach.
 
-Tracking frames are kept apart from `Match`, because a match has about 140,000 of them:
+The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py`.
 
-```python
-if match.has_tracking:
-    tracking = metrica.load_tracking(1)
-    sequence = tracking.between(period=1, start=60, end=75)
-    frames = list(sequence.frames(step=5))  # 5 frames per second, as plain data
-```
+## For the containers (docs/contracts.md, section 8)
 
-A frame has one point of view: the home team attacks towards x = 105 in every period. `seconds` is the clock of
-the events. A position can be outside the pitch.
+- `backend/Dockerfile` listens on port 8000, runs the migrations first and has a health check.
+- It needs `DATABASE_URL` and **`JWT_SECRET`** (at least 32 characters); without the secret it does
+  not start. `docker-compose.yml` does not pass `JWT_SECRET` yet.
+- `WEB_URL` is the address of the web client for the links in e-mails, `SMTP_*` the mail server.
+- Demo data: `docker compose exec -e DEMO_PASSWORD=... backend python -m app.seed`.
 
-## Definitions
+## Decisions to confirm with the team
 
-The penalty shootout is left out of every metric. A ratio is `null` when its denominator is zero.
+- **Metrics (Asaf).** `app/metrics.py` counts the metrics from the events with the definitions of
+  the specification. It is a first version to make the API answer. The metrics engine (WBS-3.1,
+  3.2) replaces the function `compute_metrics`; the xG values are read from the events.
+- **Events (Asaf).** An import writes `matches`, `players`, `appearances` and `events` as
+  `app/seed.py` does: metres on 105 x 68, attack towards x = 105, passes `complete` or
+  `incomplete`, `situation` is `open_play` or the kind of set piece.
+- **Assistant (Sinan).** It can check a token by asking `GET /api/auth/me`: a changed role or a
+  deactivated user then counts at once. IDs are strings. `ai_usage` has the columns of
+  docs/contracts.md, section 2.
+- **Text of the reports (Sinan).** `app/report_text.py` writes the sentences by rules from the
+  metrics, so no number can be invented. FR-28 and UC-12 expect a language model. For that the
+  AI layer needs an endpoint that takes the statistics and returns the text, and has to accept the
+  tokens of this backend (docs/contracts.md, sections 1 and 4).
+- **AI cost and quotas (Sinan).** The administrator's quota is in `teams.monthly_ai_quota_micro_usd`
+  (null: the default), and the use is read from `ai_usage`. The gateway still keeps both in its own
+  SQLite file. It needs a `UsageStore` on this database (docs/contracts.md, section 2); until then
+  a changed quota has no effect on the assistant (FR-37, FR-41). The default quota and the budget
+  are `AI_DEFAULT_QUOTA_USD` and `AI_MONTHLY_BUDGET_USD` and have to be the same on both sides.
+- **Storage (FR-41)** is an estimate: rows of events and reports times their usual size.
+- **Differences from the ER diagram.** Added: `events.recipient_id` (pass network), scores of a
+  match, shirt number and line-up order, `users.token_version` (ends sessions). The quota is in
+  micro-dollars. A metric result is one row per match.
+- A match of another team gets 404, as in the mock API; UC-06 E2 says 403.
 
-| Metric | Definition |
-|---|---|
-| Possession | passes of the team / passes of both teams |
-| Pass accuracy | completed / attempted passes |
-| Progressive pass | completed, not a set piece, and ends at least 25 % closer to the centre of the goal line |
-| Shot on target | a goal, or a shot saved by the goalkeeper; not one he touched that was going wide |
-| Goals | the score of the match, so own goals of the opponent count |
-| PPDA | passes of the opponent in its own 60 % of the pitch / tackles, interceptions, challenges and fouls of the team there |
-| Field tilt | passes of the team that start in its attacking third / the same for both teams |
-| Player values | the same definitions over the events of the player; possession, PPDA and field tilt exist only per team |
-| Season of a player | sums over the matches; pass accuracy from the summed passes, not the mean of the matches |
-| xG | sum over the shots of the team; a penalty has a fixed value |
+## Data and ML package
 
-PPDA depends on what a provider records as a tackle or an interception, so compare it only within one source.
-
-## Upload template
-
-`template_csv()` and `template_json()` return an example file. Required: `type`, `period`, `seconds` (from
-the start of the period), `team`, `player`, `x`, `y`. Optional: `end_x`, `end_y`, `completed`, `set_piece`,
-`body_part`, `shot_outcome`, `related_player`. A pass needs `completed` and a shot needs `shot_outcome`.
-CSV files from Excel with semicolons and decimal commas are accepted. The limit is 50 MB.
-
-Minutes are only computed when the file has substitutions (`player` goes off, `related_player` comes on).
-
-## Known limits
-
-- Metrica Sports has no line-ups or substitutions in its event files, so minutes are `null`.
-- Tracking data exist for Metrica Sports and IDSSE only. An IDSSE position file has about 400 MB, so load it in a
-  background job.
-- Players in Metrica games 1 and 2 are anonymous (`Player1`, team `Home`), so do not put these games into one season.
-- `xg_model.joblib` only loads with the pinned scikit-learn version. Train again after an upgrade.
-
-## Data sources
-
-- **StatsBomb Open Data**: data provided by StatsBomb. Their terms ask for the source and the StatsBomb logo
-  wherever analysis based on the data is published, so the web client has to show both.
-- **Metrica Sports** sample data: https://github.com/metrica-sports/sample-data
-- **IDSSE / DFL**: Bassek et al., Sci Data 12, 195 (2025), CC BY 4.0
-- **Wyscout** (only to test the xG model): Pappalardo et al., Sci Data 6, 236 (2019), CC BY 4.0
-
-Every `Match` and `MatchMetrics` has an `attribution` text to show. No raw data is stored in this repository.
+`tacticlens_ml` has the loaders, the upload template, the metrics engine and the xG model (WBS-2.1, 2.2,
+3.1, 3.2, 4.1, 4.2). See [tacticlens_ml/README.md](tacticlens_ml/README.md).

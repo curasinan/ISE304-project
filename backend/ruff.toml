@@ -1,0 +1,9 @@
+extend = "../pyproject.toml"
+src = ["."]
+
+[lint.per-file-ignores]
+"migrations/versions/**" = ["E501"]  # generated
+"tests/**" = ["S101", "S105", "S106", "S107"]  # assertions and test passwords
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

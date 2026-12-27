@@ -56,7 +56,7 @@ def _wyscout_match(match: tuple[str, str]) -> tuple[list[dict[str, Any]], int]:
     match_id, competition = match
     records = fetch_json(wyscout.events_url(match_id))["events"]
     shots = [s for s in map(wyscout.convert_shot, records) if s is not None]
-    assert all(s.type is EventType.SHOT for s in shots)
+    assert all(s.type is EventType.SHOT for s in shots)  # noqa: S101 - a check for the type checker
     return shot_rows(shots, match_id=int(match_id), competition=competition, season="", gender="male")
 
 

@@ -15,7 +15,7 @@ Y = Annotated[float, Field(ge=0, le=68)]
 class EventType(StrEnum):
     """The fixed list of event types. A source event without a counterpart is kept as OTHER."""
 
-    PASS = "pass"
+    PASS = "pass"  # noqa: S105 - not a password
     SHOT = "shot"
     OWN_GOAL = "own_goal"  # stored for the team that conceded it
     CARRY = "carry"

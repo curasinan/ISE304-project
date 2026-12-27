@@ -41,7 +41,7 @@ def test_statsbomb_counts_and_scores():
     matches = [m for c in statsbomb.competitions() for m in seasons(c)]
     size = int(os.environ.get("TACTICLENS_CHECK_MATCHES", "10"))
     wrong_scores = []
-    for info in random.Random(0).sample(matches, size):
+    for info in random.Random(0).sample(matches, size):  # noqa: S311 - a fixed sample
         records = fetch_json(statsbomb.events_url(info["match_id"]))
         match = statsbomb.convert_match(records, info)
         assert len(match.events) == len(records)

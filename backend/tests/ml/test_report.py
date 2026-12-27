@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tacticlens_ml.xg import report
 
-REPORT = Path(__file__).parents[1] / "reports" / "xg_report.json"
+REPORT = Path(__file__).parents[2] / "reports" / "xg_report.json"
 
 
 def test_report_matches_the_training_run(tmp_path):

@@ -2,6 +2,7 @@
 
 from itertools import count
 
+from tacticlens_ml.metrics import MatchMetrics
 from tacticlens_ml.schema import Event, EventType, Match, Player, ShotOutcome, Team
 
 _ids = count()
@@ -34,3 +35,13 @@ def a_match(*events: Event) -> Match:
         events=list(events),
         source_event_count=len(events),
     )
+
+
+def assert_players_add_up(metrics: MatchMetrics) -> None:
+    """FR-12: the values of the players add up to those of their team; own goals belong to no player."""
+    for team in metrics.teams:
+        players = [p for p in metrics.players if p.team_id == team.team_id]
+        for name in ("passes", "passes_completed", "progressive_passes", "shots", "shots_on_target"):
+            assert sum(getattr(p, name) for p in players) == getattr(team, name), (team.team_id, name)
+        assert sum(p.goals for p in players) == team.goals - team.own_goals_for
+        assert abs(sum(p.xg or 0 for p in players) - (team.xg or 0)) < 1e-9

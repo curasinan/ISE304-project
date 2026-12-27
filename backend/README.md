@@ -19,7 +19,7 @@ pip install -r requirements.txt pytest pytest-cov ruff
 
 ```python
 from tacticlens_ml.loaders import idsse, metrica, statsbomb
-from tacticlens_ml.metrics import match_metrics
+from tacticlens_ml.metrics import match_metrics, season_summaries
 from tacticlens_ml.template import MatchInfo, UploadError, read_upload
 from tacticlens_ml.xg.model import add_xg
 
@@ -32,6 +32,7 @@ except UploadError as error:
     error.issues  # each has row, field and message
 
 result = match_metrics(add_xg(match))  # Pydantic model: teams, players, attribution
+season = season_summaries([result])  # one row per player and team; pass the matches of one season
 ```
 
 `match.model_dump(mode="json")` gives plain data for the database or a Celery task. Downloads are kept in
@@ -65,6 +66,8 @@ The penalty shootout is left out of every metric. A ratio is `null` when its den
 | Goals | the score of the match, so own goals of the opponent count |
 | PPDA | passes of the opponent in its own 60 % of the pitch / tackles, interceptions, challenges and fouls of the team there |
 | Field tilt | passes of the team that start in its attacking third / the same for both teams |
+| Player values | the same definitions over the events of the player; possession, PPDA and field tilt exist only per team |
+| Season of a player | sums over the matches; pass accuracy from the summed passes, not the mean of the matches |
 | xG | sum over the shots of the team; a penalty has a fixed value |
 
 PPDA depends on what a provider records as a tackle or an interception, so compare it only within one source.

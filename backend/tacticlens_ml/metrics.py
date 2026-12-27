@@ -1,4 +1,4 @@
-"""Team metrics and player summaries, computed from the events of the common schema.
+"""Team metrics and player summaries per match and season, from the events of the common schema.
 
 The penalty shootout is left out of every metric. A ratio is None when its denominator is zero.
 """
@@ -41,10 +41,18 @@ class PlayerSummary(BaseModel):
     team_id: str
     minutes: float | None  # None when the source has no line-ups
     passes: int
+    passes_completed: int
+    pass_accuracy: float | None
     progressive_passes: int
     shots: int
-    goals: int
+    shots_on_target: int
+    goals: int  # own goals are not goals of a player
     xg: float | None
+    shots_without_xg: int
+
+
+class PlayerSeason(PlayerSummary):
+    matches: int  # in which the player was on the pitch
 
 
 class MatchMetrics(BaseModel):
@@ -77,10 +85,32 @@ def _of_type(events: Iterable[Event], event_type: EventType) -> list[Event]:
     return [e for e in events if e.type is event_type]
 
 
+def _pass_values(events: Iterable[Event]) -> dict[str, float | None]:
+    passes = _of_type(events, EventType.PASS)
+    completed = sum(p.completed for p in passes)
+    return {
+        "passes": len(passes),
+        "passes_completed": completed,
+        "pass_accuracy": _ratio(completed, len(passes)),
+        "progressive_passes": sum(map(is_progressive, passes)),
+    }
+
+
+def _shot_values(events: Iterable[Event]) -> dict[str, float | None]:
+    shots = _of_type(events, EventType.SHOT)
+    xg, shots_without_xg = _xg(shots)
+    return {
+        "shots": len(shots),
+        "shots_on_target": sum(s.shot_outcome in ON_TARGET for s in shots),
+        "goals": sum(s.shot_outcome is ShotOutcome.GOAL for s in shots),
+        "xg": xg,
+        "shots_without_xg": shots_without_xg,
+    }
+
+
 def _team_metrics(team_id: str, own: list[Event], other: list[Event]) -> TeamMetrics:
     passes, other_passes = _of_type(own, EventType.PASS), _of_type(other, EventType.PASS)
-    shots = _of_type(own, EventType.SHOT)
-    completed = sum(p.completed for p in passes)
+    shot_values = _shot_values(own)
     own_goals_for = len(_of_type(other, EventType.OWN_GOAL))
 
     # Both sides of PPDA describe the same part of the pitch, each in the coordinates of its own team.
@@ -89,20 +119,13 @@ def _team_metrics(team_id: str, own: list[Event], other: list[Event]) -> TeamMet
     final_third, other_final_third = (
         sum(p.x is not None and p.x >= FINAL_THIRD_X for p in group) for group in (passes, other_passes)
     )
-    xg, shots_without_xg = _xg(shots)
+    shot_values["goals"] += own_goals_for
     return TeamMetrics(
         team_id=team_id,
-        passes=len(passes),
-        passes_completed=completed,
-        pass_accuracy=_ratio(completed, len(passes)),
-        progressive_passes=sum(map(is_progressive, passes)),
+        **_pass_values(own),
+        **shot_values,
         possession=_ratio(len(passes), len(passes) + len(other_passes)),
-        shots=len(shots),
-        shots_on_target=sum(s.shot_outcome in ON_TARGET for s in shots),
-        goals=sum(s.shot_outcome is ShotOutcome.GOAL for s in shots) + own_goals_for,
         own_goals_for=own_goals_for,
-        xg=xg,
-        shots_without_xg=shots_without_xg,
         ppda=_ratio(build_up, pressure),
         field_tilt=_ratio(final_third, final_third + other_final_third),
     )
@@ -126,18 +149,61 @@ def match_metrics(match: Match) -> MatchMetrics:
     players = []
     for player in match.players:
         events = by_player[player.team_id, player.player_id]
-        shots = _of_type(events, EventType.SHOT)
         players.append(
             PlayerSummary(
                 player_id=player.player_id,
                 name=player.name,
                 team_id=player.team_id,
                 minutes=None if player.seconds_played is None else player.seconds_played / 60,
-                passes=len(_of_type(events, EventType.PASS)),
-                progressive_passes=sum(map(is_progressive, events)),
-                shots=len(shots),
-                goals=sum(s.shot_outcome is ShotOutcome.GOAL for s in shots),
-                xg=_xg(shots)[0],
+                **_pass_values(events),
+                **_shot_values(events),
             )
         )
     return MatchMetrics(match_id=match.match_id, attribution=match.attribution, teams=teams, players=players)
+
+
+def season_summaries(matches: Iterable[MatchMetrics]) -> list[PlayerSeason]:
+    """One summary per player and team over the given matches, which the caller picks from one season.
+
+    Ratios come from the summed counts. The minutes are None when they are unknown for one of the matches,
+    because a part of the sum would look like the total. A player who stayed on the bench has no row.
+    """
+    seen: set[str] = set()
+    parts: dict[tuple[str, str], list[PlayerSummary]] = defaultdict(list)
+    for match in matches:
+        if match.match_id in seen:
+            raise ValueError(f"match {match.match_id} is given twice")
+        seen.add(match.match_id)
+        for player in match.players:
+            if player.minutes != 0:
+                parts[player.team_id, player.player_id].append(player)
+
+    seasons = []
+    for (team_id, player_id), rows in parts.items():
+        totals = {
+            name: sum(getattr(r, name) for r in rows)
+            for name in (
+                "passes",
+                "passes_completed",
+                "progressive_passes",
+                "shots",
+                "shots_on_target",
+                "goals",
+                "shots_without_xg",
+            )
+        }
+        known = totals["shots"] - totals["shots_without_xg"]
+        minutes = [r.minutes for r in rows]
+        seasons.append(
+            PlayerSeason(
+                player_id=player_id,
+                name=rows[-1].name,
+                team_id=team_id,
+                matches=len(rows),
+                minutes=None if None in minutes else sum(minutes),
+                pass_accuracy=_ratio(totals["passes_completed"], totals["passes"]),
+                xg=sum(r.xg or 0 for r in rows) if known or not totals["shots"] else None,
+                **totals,
+            )
+        )
+    return seasons

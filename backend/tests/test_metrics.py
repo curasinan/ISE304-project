@@ -1,10 +1,10 @@
 """Metrics against values worked out by hand."""
 
 import pytest
-from builders import a_match, a_pass, a_shot, event
+from builders import a_match, a_pass, a_shot, assert_players_add_up, event
 
-from tacticlens_ml.metrics import is_progressive, match_metrics
-from tacticlens_ml.schema import EventType, SetPiece, ShotOutcome
+from tacticlens_ml.metrics import MatchMetrics, is_progressive, match_metrics, season_summaries
+from tacticlens_ml.schema import EventType, Player, SetPiece, ShotOutcome
 
 
 def teams(*events):
@@ -115,3 +115,59 @@ def test_player_summary():
     assert ann.xg == 0.3
     assert (bea.minutes, bea.passes, bea.xg) == (None, 0, 0)
     assert metrics.attribution
+
+
+def test_player_accuracy_and_shots_on_target():
+    ann, bea = match_metrics(
+        a_match(
+            *(a_pass(), a_pass(), a_pass(), a_pass(completed=False)),
+            *(a_shot(outcome=o) for o in (ShotOutcome.GOAL, ShotOutcome.SAVED, ShotOutcome.BLOCKED)),
+        )
+    ).players
+    assert (ann.passes_completed, ann.pass_accuracy) == (3, 0.75)
+    assert (ann.shots, ann.shots_on_target, ann.shots_without_xg, ann.xg) == (3, 2, 3, None)
+    assert (bea.pass_accuracy, bea.shots_on_target) == (None, 0)
+
+
+def test_player_values_add_up_to_the_team_values():
+    match = a_match(
+        a_pass(x=65, y=34, end_x=90, end_y=34),
+        a_pass(player_id="A2", completed=False),
+        a_shot(outcome=ShotOutcome.GOAL, xg=0.3),
+        a_shot(player_id="A2", xg=0.2),
+        event(EventType.OWN_GOAL, "B"),
+    )
+    match.players.append(Player(player_id="A2", name="Ada", team_id="A"))
+    metrics = match_metrics(match)
+    assert_players_add_up(metrics)
+    assert metrics.teams[0].goals == 2  # one of them is the own goal
+
+
+def one_match(match_id: str, *events, seconds=5400) -> MatchMetrics:
+    match = a_match(*events).model_copy(update={"match_id": match_id})
+    match.players[0].seconds_played = seconds
+    return match_metrics(match)
+
+
+def test_season_summary():
+    first = one_match("1", a_pass(), a_shot(outcome=ShotOutcome.GOAL, xg=0.3), seconds=5400)
+    second = one_match("2", a_pass(completed=False), a_pass(completed=False), a_shot(xg=0.1), seconds=1800)
+    bench = one_match("3", seconds=0)
+    ann, bea = season_summaries([first, second, bench])
+    assert (ann.player_id, ann.team_id, ann.matches, ann.minutes) == ("A1", "A", 2, 120)
+    assert (ann.passes, ann.passes_completed) == (3, 1)
+    assert ann.pass_accuracy == pytest.approx(1 / 3)  # not the mean of 100 % and 0 %
+    assert (ann.shots, ann.shots_on_target, ann.goals) == (2, 2, 1)
+    assert ann.xg == pytest.approx(0.4)
+    assert bea.minutes is None
+
+
+def test_season_minutes_and_xg_are_unknown_when_a_part_is():
+    ann, _ = season_summaries([one_match("1", a_shot()), one_match("2", seconds=None)])
+    assert (ann.matches, ann.minutes, ann.xg, ann.shots_without_xg) == (2, None, None, 1)
+
+
+def test_a_match_counts_once_in_a_season():
+    with pytest.raises(ValueError, match="given twice"):
+        season_summaries([one_match("1"), one_match("1")])
+    assert season_summaries([]) == []

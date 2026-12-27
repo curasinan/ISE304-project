@@ -5,10 +5,12 @@ import random
 from collections import Counter
 
 import pytest
+from builders import assert_players_add_up
 
 from tacticlens_ml.fetch import fetch_json
 from tacticlens_ml.loaders import idsse, metrica, statsbomb
 from tacticlens_ml.metrics import match_metrics
+from tacticlens_ml.xg.model import add_xg
 
 pytestmark = pytest.mark.network
 
@@ -42,7 +44,9 @@ def test_statsbomb_counts_and_scores():
         match = statsbomb.convert_match(records, info)
         assert len(match.events) == len(records)
         counts = recount(records)
-        teams = match_metrics(match).teams
+        metrics = match_metrics(add_xg(match))
+        assert_players_add_up(metrics)
+        teams = metrics.teams
         for team in teams:
             for name in ("passes", "passes_completed", "shots", "shots_on_target", "goals"):
                 assert getattr(team, name) == counts[team.team_id, name], (info["match_id"], name)
@@ -63,7 +67,9 @@ def seasons(competition):
     list(zip(idsse.MATCHES, [[1, 2], [3, 0], [0, 1], [4, 0], [1, 0], [3, 1], [1, 2]], strict=True)),
 )
 def test_idsse_scores(match_id, score):
-    assert [t.goals for t in match_metrics(idsse.load(match_id)).teams] == score
+    metrics = match_metrics(idsse.load(match_id))
+    assert [t.goals for t in metrics.teams] == score
+    assert_players_add_up(metrics)
 
 
 @pytest.mark.parametrize(("game", "rows"), [(1, 1745), (2, 1935), (3, 3620)])
@@ -73,4 +79,6 @@ def test_metrica_keeps_every_event(game, rows):
     # The files have no score, but every goal and both halves are followed by a kick-off.
     kick_offs = sum(e.set_piece == "kick_off" for e in match.events)
     retaken = {2: 1}.get(game, 0)
-    assert sum(t.goals for t in match_metrics(match).teams) == kick_offs - 2 - retaken
+    metrics = match_metrics(match)
+    assert sum(t.goals for t in metrics.teams) == kick_offs - 2 - retaken
+    assert_players_add_up(metrics)

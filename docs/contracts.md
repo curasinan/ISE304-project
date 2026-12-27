@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.15 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.16 (2026-12-27). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.15 lets the assistant read the metrics of
+yet is in the status table in `README.md`. Version 0.16 records in section 6 the audit of this
+layer's packages and the checks that a merge needs. Version 0.15 lets the assistant read the metrics of
 the backend (section 3), with the token of the user (section 1). Version 0.14 joins this layer with the backend: the
 login (section 1), the usage records and quotas in its database (section 2), a new error
 (section 5) and all containers (section 8). Version 0.13 changes the format of the errors
@@ -1037,17 +1038,29 @@ stays there like this is the owner's decision together with the team; the points
 below hold in any case:
 
 - The AI layer's workflow files are prefixed `ai-`: `ai-ci.yml` (lint, tests,
-  image build and a start of the containers of the whole system), `ai-eval-pr.yml` and
-  `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, with the
+  image build and a start of the containers of the whole system), `ai-audit.yml` (NFR-01;
+  it fails for any known vulnerability in the packages of the service, and for a high or
+  critical one in those of the evaluation),
+  `ai-eval-pr.yml` and `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, with the
   coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
   (`evals/README.md`); the nightly one ran for the first time on 2026-12-27 and passed. They do not change or
   replace any workflow Mehmet owns.
-- State of the team repository on 2026-12-26: `main` holds the AI layer and the
-  frontend (`frontend/`, `e2e/`, Mehmet's `ci.yml`). A pull request to `main` starts
-  `ci.yml`, `ai-ci.yml` and `ai-eval-pr.yml`; the secret below is set. `main` is the
-  default branch, so GitHub starts the nightly evaluation. A rule on `main` asks for the
-  check "Evaluate the assistant (cheap model)" before a merge.
+- State of the team repository on 2026-12-27: `main` holds the AI layer, the backend
+  (`backend/`) and the frontend (`frontend/`, `e2e/`, Mehmet's `ci.yml`). A pull request to
+  `main` starts `ci.yml`, `ai-ci.yml`, `ai-audit.yml` and `ai-eval-pr.yml`; the secret below
+  is set. `main` is the default branch, so GitHub starts the evaluation and the audit of
+  every night.
+- Checks that a merge into `main` needs (a rule on GitHub): since 2026-12-26 "Evaluate the
+  assistant (cheap model)"; since 2026-12-27, at Mehmet's request (FR-43), "Frontend (lint,
+  build, tests, coverage 80 %)", "Backend (lint, tests, coverage 80 %)" and "End-to-end tests
+  (Playwright)", and by the owner's choice "Tests (mocked models)", the only check with the
+  tests and the coverage of this layer. Mehmet also asked for the two checks of pull request
+  18. The owner's answer: "API contract tests (real backend, PostgreSQL)" after its merge,
+  "Security scans (secrets, dependencies)" after the delivery. GitHub compares the whole name: whoever
+  renames one of these jobs has to change the rule too, or no pull request can be merged.
+  *(proposal)* `ai-audit.yml` stays out of the rule: a newly published vulnerability turns it
+  red without any change here, and it would then block every merge.
 - Lint, tests and the image build need no secret.
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a

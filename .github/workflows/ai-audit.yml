@@ -1,0 +1,44 @@
+# Known vulnerabilities in the packages of the AI layer (NFR-01): those of the service
+# (uv.lock) and those of the evaluation (evals/package-lock.json). It needs no key.
+#
+# It also runs every night, because a vulnerability becomes known without any change here.
+# For the same reason it should not be a required check: it could block every merge.
+name: AI layer (dependency audit)
+
+on:
+  pull_request:
+  schedule:
+    - cron: "47 1 * * *" # UTC; not on the hour, when GitHub is busiest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Dependency audit (AI layer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # "uv audit" is experimental, so its version is fixed.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.22"
+          enable-cache: false # it holds no packages, and the other workflows would get it
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      # Fails for a vulnerability of any severity. That a project is archived or in quarantine
+      # on PyPI is only shown in the log.
+      - name: Packages of the service
+        run: uv audit --locked --preview-features audit-command
+      - name: Packages of the evaluation (high and critical)
+        if: ${{ !cancelled() }}
+        working-directory: evals
+        run: npm audit --audit-level=high

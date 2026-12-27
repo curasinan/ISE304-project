@@ -5,6 +5,7 @@ That a workflow runs at all is a scenario of its own and needs a real run on Git
 
 import re
 import shlex
+import tomllib
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -19,7 +20,7 @@ ROOT = Path(__file__).parents[1]
 # Only the files of the AI layer: a teammate's workflow can lie beside them and follows its
 # own rules (docs/contracts.md, section 6).
 FILES = sorted((ROOT / ".github/workflows").glob("ai-*.yml"))
-PR, NIGHTLY, CI = "ai-eval-pr", "ai-eval-nightly", "ai-ci"
+PR, NIGHTLY, CI, AUDIT = "ai-eval-pr", "ai-eval-nightly", "ai-ci", "ai-audit"
 # FR-43: below 80 % the build fails.
 TESTS_WITH_COVERAGE = (
     "uv run --locked pytest --cov --cov-fail-under=80 --cov-report=term-missing:skip-covered"
@@ -186,3 +187,69 @@ def test_the_alerts_are_tested_with_the_prometheus_that_is_shipped() -> None:
 def test_the_tests_that_need_promptfoo_are_not_skipped_in_the_build() -> None:
     installed = [line for line in commands(CI) if line.startswith("npm ")]
     assert installed == [line for line in commands(PR) if line.startswith("npm ")]
+
+
+# --- known vulnerabilities in the packages ----------------------------------------------
+
+
+def test_the_locked_packages_of_the_service_and_of_the_evaluation_are_audited() -> None:
+    audits = {
+        (step.get("working-directory", "."), step["run"].strip())
+        for step in steps(AUDIT)
+        if " audit " in step.get("run", "")
+    }
+    # Exactly these: nothing is left out with --ignore, --no-dev or --omit, and "||" hides
+    # no result.
+    assert audits == {
+        (".", "uv audit --locked --preview-features audit-command"),
+        ("evals", "npm audit --audit-level=high"),
+    }
+    for folder, lock in ((".", "uv.lock"), ("evals", "package-lock.json")):
+        assert (ROOT / folder / lock).is_file()
+
+
+def test_a_finding_in_one_audit_does_not_hide_the_other_or_the_result() -> None:
+    text = (ROOT / f".github/workflows/{AUDIT}.yml").read_text("utf-8")
+    assert "continue-on-error" not in text
+    assert "secrets" not in text
+    first, second = [step for step in steps(AUDIT) if " audit " in step.get("run", "")]
+    assert "if" not in first
+    assert second["if"] == "${{ !cancelled() }}"
+
+
+def test_nothing_around_the_two_audits_switches_them_off() -> None:
+    # A variable (UV_NO_DEV), a condition, another shell or another checkout would do that
+    # while the two commands stay the same.
+    workflow = load(AUDIT)
+    (job,) = workflow["jobs"].values()
+    assert set(workflow) == {"name", "on", "permissions", "concurrency", "jobs"}
+    assert set(job) == {"name", "runs-on", "timeout-minutes", "steps"}
+    action, audit = {"uses", "with"}, {"name", "run"}
+    assert [set(step) for step in job["steps"]] == [
+        *(action, action, action),
+        *(audit, audit | {"if", "working-directory"}),
+    ]
+    assert job["steps"][0]["with"] == {"persist-credentials": "false"}
+    # Without the branch in it, one pull request would cancel the audit of another.
+    assert "${{ github.ref }}" in workflow["concurrency"]["group"]
+    # Settings of the two programs that can leave out findings or packages.
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))
+    assert "audit" not in project["tool"].get("uv", {})
+    assert not (ROOT / "uv.toml").exists()
+    assert not (ROOT / "evals/.npmrc").exists()
+
+
+def test_the_audit_runs_on_every_pull_request_and_every_day() -> None:
+    # A vulnerability becomes known without any change in this repository.
+    assert set(load(AUDIT)["on"]) == {"pull_request", "schedule"}
+    assert not load(AUDIT)["on"]["pull_request"]
+    (night,) = load(AUDIT)["on"]["schedule"]
+    assert re.fullmatch(r"\d+ \d+ \* \* \*", night["cron"])
+
+
+def test_the_audit_has_a_uv_of_its_own() -> None:
+    (setup,) = [step for step in steps(AUDIT) if "setup-uv" in step.get("uses", "")]
+    # "uv audit" is experimental: another version may change what the command does.
+    assert re.fullmatch(r"\d+\.\d+\.\d+", setup["with"]["version"])
+    # The other workflows would get its cache, which holds no packages, in place of theirs.
+    assert setup["with"]["enable-cache"] == "false"

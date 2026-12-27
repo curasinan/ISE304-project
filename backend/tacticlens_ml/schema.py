@@ -117,6 +117,7 @@ class Match(Strict):
     players: list[Player]
     events: list[Event]
     source_event_count: int = Field(ge=0, description="Event records in the source file")
+    has_tracking: bool = Field(False, description="The loader of the source has `load_tracking`")
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:

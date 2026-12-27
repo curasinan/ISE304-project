@@ -4,12 +4,14 @@ import os
 import random
 from collections import Counter
 
+import numpy as np
 import pytest
 from builders import assert_players_add_up
 
 from tacticlens_ml.fetch import fetch_json
 from tacticlens_ml.loaders import idsse, metrica, statsbomb
 from tacticlens_ml.metrics import match_metrics
+from tacticlens_ml.pitch import flip
 from tacticlens_ml.xg.model import add_xg
 
 pytestmark = pytest.mark.network
@@ -82,3 +84,34 @@ def test_metrica_keeps_every_event(game, rows):
     metrics = match_metrics(match)
     assert sum(t.goals for t in metrics.teams) == kick_offs - 2 - retaken
     assert_players_add_up(metrics)
+
+
+# IDSSE events were placed by hand, within a few metres; Metrica takes them from the tracking.
+@pytest.mark.parametrize(
+    ("loader", "key", "frames", "metres"),
+    [
+        (metrica, 1, 144140, 0.5),
+        (metrica, 2, None, 0.5),
+        (metrica, 3, 142973, 0.5),
+        (idsse, "J03WMX", 145966, 4),
+    ],
+)
+def test_tracking_fits_the_events(loader, key, frames, metres):
+    """A wrong clock, unit or direction of play would put the passer somewhere else."""
+    match, tracking = loader.load(key), loader.load_tracking(key)
+    assert match.has_tracking
+    assert frames in (None, len(tracking))
+    assert np.median((~np.isnan(tracking.players[:, :, 0])).sum(axis=1)) == 22
+    for team in (match.home, match.away):
+        for period in (1, 2):
+            half = np.flatnonzero(tracking.period == period)
+            distances = []
+            for e in match.events:
+                if (e.type, e.team_id, e.period) != ("pass", team.team_id, period) or e.x is None:
+                    continue
+                place = (e.x, e.y) if team == match.home else flip(e.x, e.y)
+                frame = half[min(np.searchsorted(tracking.seconds[half], e.seconds), len(half) - 1)]
+                player = tracking.player_ids.index(e.player_id)
+                distances.append(np.hypot(*(tracking.players[frame, player] - place)))
+            assert len(distances) > 100
+            assert np.nanmedian(distances) < metres, (team.name, period)

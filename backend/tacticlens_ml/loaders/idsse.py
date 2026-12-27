@@ -6,17 +6,20 @@ can neither be counted against the source nor be used for PPDA.
 """
 
 from bisect import bisect_right
+from collections.abc import Iterator
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import IO, Any, NamedTuple
 
+import numpy as np
 from kloppy._providers.sportec import get_IDSSE_url
 from kloppy.infra.serializers.event.sportec.deserializer import sportec_metadata_from_xml_elm
 from lxml import etree, objectify
 
-from ..fetch import fetch_bytes
-from ..pitch import WIDTH, clip, flip
+from ..fetch import fetch_bytes, fetch_file
+from ..pitch import LENGTH, WIDTH, clip, flip
 from ..playing_time import Change, seconds_played
 from ..schema import BodyPart, Event, EventType, Match, Player, SetPiece, ShotOutcome, Team
+from ..tracking import Tracking, flip_where
 
 ATTRIBUTION = (
     "Bassek, M., Rein, R., Weber, H. et al. An integrated dataset of spatiotemporal and event data in "
@@ -47,6 +50,7 @@ _SENT_OFF = {"red", "yellowRed"}
 _PARSER = etree.XMLParser(resolve_entities=False, no_network=True)
 # A foul has no position of its own; the duel it ended is recorded just before it.
 _FOUL_SECONDS = 2.0
+_FRAME_RATE = 25
 
 
 class _Record(NamedTuple):
@@ -243,6 +247,7 @@ def convert_match(event_xml: bytes, meta_xml: bytes) -> Match:
         ],
         events=events,
         source_event_count=sum(1 for _ in root.iterchildren("Event")),
+        has_tracking=True,
     )
 
 
@@ -251,3 +256,84 @@ def load(match_id: str) -> Match:
     return convert_match(
         fetch_bytes(get_IDSSE_url(match_id, "event")), fetch_bytes(get_IDSSE_url(match_id, "meta"))
     )
+
+
+class _Track(NamedTuple):
+    """One player or the ball in one period: frame numbers and the place in each of them."""
+
+    object_id: str
+    period: int
+    first_time: datetime
+    numbers: np.ndarray
+    places: np.ndarray
+
+
+def _tracks(file: IO[bytes]) -> Iterator[_Track]:
+    """Read the position file piece by piece; it has several million frames of single players."""
+    numbers: list[int] = []
+    places: list[tuple[float, float]] = []
+    first_time = None
+    parser = etree.iterparse(file, tag=("Frame", "FrameSet"), resolve_entities=False, no_network=True)
+    for _, node in parser:
+        if node.tag == "Frame":
+            if first_time is None:
+                first_time = datetime.fromisoformat(node.get("T"))
+            numbers.append(int(node.get("N")))
+            places.append((float(node.get("X")), float(node.get("Y"))))
+        else:
+            is_ball = node.get("TeamId").upper() == "BALL"
+            if numbers and node.get("TeamId") != "referee":
+                yield _Track(
+                    "ball" if is_ball else node.get("PersonId"),
+                    _PERIODS[node.get("GameSection")],
+                    first_time,
+                    np.array(numbers),
+                    np.array(places),
+                )
+            numbers, places, first_time = [], [], None
+        node.clear()
+        while node.getprevious() is not None:
+            del node.getparent()[0]
+
+
+def convert_tracking(positions: IO[bytes], event_xml: bytes, meta_xml: bytes) -> Tracking:
+    """Metres, the view of the home team, the clock of the events. Frames before a kick-off are left out."""
+    general = objectify.fromstring(meta_xml).MatchInformation.General.attrib
+    home = sportec_metadata_from_xml_elm(objectify.fromstring(meta_xml)).teams[0].team_id
+    periods = _periods(_records(etree.fromstring(event_xml, _PARSER)))
+    tracks = list(_tracks(positions))
+    player_ids = tuple(sorted({t.object_id for t in tracks} - {"ball"}))
+    column = {player_id: i for i, player_id in enumerate(player_ids)}
+
+    parts = []
+    for period in periods:
+        own = [t for t in tracks if t.period == period.number]
+        if not own:
+            continue
+        first, last = min(t.numbers[0] for t in own), max(t.numbers[-1] for t in own)
+        size = last - first + 1
+        ball, players = np.full((size, 2), np.nan), np.full((size, len(player_ids), 2), np.nan)
+        for t in own:
+            target = ball if t.object_id == "ball" else players[:, column[t.object_id]]
+            target[t.numbers - first] = t.places
+        start = (own[0].first_time - period.start).total_seconds()
+        seconds = start + (np.arange(size) + first - own[0].numbers[0]) / _FRAME_RATE
+        # The origin is the centre spot, and y grows towards the left of the team that attacks to the right.
+        turn = np.full(size, period.team_left != home)
+        ball, players = (
+            flip_where(p * (1, -1) + (LENGTH / 2, WIDTH / 2), turn)[seconds >= 0] for p in (ball, players)
+        )
+        seconds = seconds[seconds >= 0]
+        parts.append((np.full(len(seconds), period.number), seconds, ball, players))
+    if not parts:
+        raise ValueError("the position file has no frames")
+    return Tracking(
+        general["MatchId"], ATTRIBUTION, player_ids, *(np.concatenate(p) for p in zip(*parts, strict=True))
+    )
+
+
+def load_tracking(match_id: str) -> Tracking:
+    """Download the positions of one of MATCHES (400 MB) and convert them."""
+    event_xml, meta_xml = (fetch_bytes(get_IDSSE_url(match_id, kind)) for kind in ("event", "meta"))
+    with fetch_file(get_IDSSE_url(match_id, "tracking")) as file:
+        return convert_tracking(file, event_xml, meta_xml)

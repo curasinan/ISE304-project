@@ -9,13 +9,18 @@ import csv
 import io
 from collections import Counter
 from collections.abc import Iterable
-from typing import Any, NamedTuple
+from typing import IO, Any, NamedTuple
 
+import numpy as np
+import pandas as pd
 from kloppy.infra.serializers.tracking.metrica_epts.metadata import load_metadata
+from kloppy.infra.serializers.tracking.metrica_epts.models import EPTSMetadata
+from kloppy.infra.serializers.tracking.metrica_epts.reader import read_raw_data
 
-from ..fetch import fetch_bytes, fetch_json
+from ..fetch import fetch_bytes, fetch_file, fetch_json
 from ..pitch import LENGTH, WIDTH, clip, flip
 from ..schema import BodyPart, Event, EventType, Match, Player, SetPiece, ShotOutcome, Team
+from ..tracking import Tracking, flip_where
 
 ATTRIBUTION = "Sample data by Metrica Sports (https://github.com/metrica-sports/sample-data)"
 _BASE = "https://raw.githubusercontent.com/metrica-sports/sample-data/master/data"
@@ -121,12 +126,17 @@ def _attacks_right(records: Iterable[Record]) -> dict[tuple[str, int], bool]:
     return {(team, period): first_half[team] == bool(period % 2) for team, period in keys}
 
 
+def _period_starts(records: Iterable[Record]) -> dict[int, float]:
+    starts: dict[int, float] = {}
+    for r in records:
+        starts[r.period] = min(starts.get(r.period, r.time), r.time)
+    return starts
+
+
 def convert_records(records: list[Record], team_ids: dict[str, str]) -> list[Event]:
     """Map every record to one event. `team_ids` gives the schema id of each source team."""
     attacks_right = _attacks_right(records)
-    period_start: dict[int, float] = {}
-    for r in records:
-        period_start[r.period] = min(period_start.get(r.period, r.time), r.time)
+    period_start = _period_starts(records)
 
     def point(r: Record, share: tuple[float, float] | None) -> tuple[float | None, float | None]:
         if share is None:
@@ -243,19 +253,104 @@ def _match(game: int, records: list[Record], home: Team, away: Team, names: dict
         players=[Player(player_id=p, name=names.get(p, p), team_id=t) for p, t in sorted(team_of.items())],
         events=events,
         source_event_count=len(records),
+        has_tracking=True,
     )
+
+
+def _url(game: int, name: str) -> str:
+    if game not in (1, 2, 3):
+        raise LookupError("Metrica Sports has sample games 1, 2 and 3")
+    return f"{_BASE}/Sample_Game_{game}/Sample_Game_{game}_{name}"
+
+
+def _load_records(game: int) -> list[Record]:
+    if game == 3:
+        return read_json(fetch_json(_url(3, "events.json")))
+    return read_csv(fetch_bytes(_url(game, "RawEventsData.csv")).decode())
+
+
+def _load_metadata() -> EPTSMetadata:
+    return load_metadata(io.BytesIO(fetch_bytes(_url(3, "metadata.xml"))))
 
 
 def load(game: int) -> Match:
     """Download sample game 1, 2 or 3 and convert it."""
-    if game in (1, 2):
-        url = f"{_BASE}/Sample_Game_{game}/Sample_Game_{game}_RawEventsData.csv"
-        records = read_csv(fetch_bytes(url).decode())
+    records = _load_records(game)
+    if game != 3:
         return _match(game, records, Team(team_id="Home", name="Home"), Team(team_id="Away", name="Away"), {})
+    metadata = _load_metadata()
+    home, away = (Team(team_id=t.team_id, name=t.name) for t in metadata.teams)
+    names = {p.player_id: p.name for t in metadata.teams for p in t.players}
+    return _match(3, records, home, away, names)
+
+
+def read_tracking_csv(file: IO[bytes]) -> pd.DataFrame:
+    """One team of games 1 and 2: period, time, and x and y of its players and the ball."""
+    names = [file.readline().decode() for _ in range(3)][2].strip().split(",")
+    # Only the x column of a player has a name; the y column follows it.
+    objects = [name for name in names[3:] if name]
+    columns = ["period", "frame", "time", *((name, axis) for name in objects for axis in "xy")]
+    table = pd.read_csv(file, header=None, names=range(len(columns)))
+    table.columns = pd.Index(columns, tupleize_cols=False)
+    return table
+
+
+def read_tracking_epts(file: IO[bytes], metadata: EPTSMetadata) -> pd.DataFrame:
+    """The same table for game 3; the players in the columns of its file change with every substitution."""
+    players = [p.player_id for t in metadata.teams for p in t.players]
+    keys = {"ball_x": ("Ball", "x"), "ball_y": ("Ball", "y")}
+    keys |= {f"player_{p}_{axis}": (p, axis) for p in players for axis in "xy"}
+    ends = [(p.id, p.end_timestamp.total_seconds()) for p in metadata.periods]
+    rows = []
+    for raw in read_raw_data(file, metadata):
+        time = raw["frame_id"] / metadata.frame_rate
+        period = next((number for number, end in ends if time <= end), ends[-1][0])
+        rows.append({"period": period, "time": time, **{keys[k]: v for k, v in raw.items() if k in keys}})
+    table = pd.DataFrame.from_records(rows)
+    table.columns = pd.Index(list(table.columns), tupleize_cols=False)
+    return table
+
+
+def convert_tracking(game: int, table: pd.DataFrame, records: list[Record], home: str) -> Tracking:
+    """Metres, the view of the home team, the clock of the events. Frames before a kick-off are left out."""
+    starts, attacks_right = _period_starts(records), _attacks_right(records)
+    period = table["period"].to_numpy(int)
+    seconds = table["time"].to_numpy(float) - pd.Series(period).map(starts).to_numpy(float)
+    keep = seconds >= 0  # also false for a period without events
+    period, seconds, table = period[keep], seconds[keep], table[keep]
+    turn = np.array([not attacks_right[home, p] for p in period], dtype=bool)
+
+    def points(name: str) -> np.ndarray:
+        share = np.column_stack([table[name, "x"], table[name, "y"]]).astype(float)
+        return flip_where(share * (LENGTH, WIDTH), turn)
+
+    names = sorted({c[0] for c in table.columns if isinstance(c, tuple)} - {"Ball"})
+    played = {name: xy for name in names if not np.isnan(xy := points(name)).all()}
+    return Tracking(
+        match_id=f"metrica-{game}",
+        attribution=ATTRIBUTION,
+        player_ids=tuple(played),
+        period=period,
+        seconds=seconds,
+        ball=points("Ball"),
+        players=np.stack(list(played.values()), axis=1),
+    )
+
+
+def load_tracking(game: int) -> Tracking:
+    """Download the tracking data of sample game 1, 2 or 3 and convert them."""
+    records = _load_records(game)
     if game == 3:
-        base = f"{_BASE}/Sample_Game_3/Sample_Game_3"
-        metadata = load_metadata(io.BytesIO(fetch_bytes(f"{base}_metadata.xml")))
-        home, away = (Team(team_id=t.team_id, name=t.name) for t in metadata.teams)
-        names = {p.player_id: p.name for t in metadata.teams for p in t.players}
-        return _match(3, read_json(fetch_json(f"{base}_events.json")), home, away, names)
-    raise LookupError("Metrica Sports has sample games 1, 2 and 3")
+        metadata = _load_metadata()
+        with fetch_file(_url(3, "tracking.txt")) as file:
+            return convert_tracking(3, read_tracking_epts(file, metadata), records, metadata.teams[0].team_id)
+    tables = []
+    for side in ("Home", "Away"):
+        with fetch_file(_url(game, f"RawTrackingData_{side}_Team.csv")) as file:
+            tables.append(read_tracking_csv(file))
+    home, away = tables
+    if not home["frame"].equals(away["frame"]):
+        raise ValueError("the files of the two teams have different frames")
+    # Both files have the ball.
+    away = away[[c for c in away.columns if isinstance(c, tuple) and c[0] != "Ball"]]
+    return convert_tracking(game, pd.concat([home, away], axis=1), records, "Home")

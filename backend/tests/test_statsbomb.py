@@ -136,11 +136,22 @@ def test_fetch_downloads_once(monkeypatch, tmp_path):
     calls = []
 
     class Session:
-        def get(self, url, timeout):
+        def get(self, url, timeout, stream):
             calls.append(url)
             return self
 
-        content = b'{"a": 1}'
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *error):
+            pass
+
+        def iter_content(self, size):
+            if self.broken:
+                raise ConnectionError
+            yield from (b'{"a"', b": 1}")
+
+        broken = False
 
         def raise_for_status(self):
             pass
@@ -149,4 +160,11 @@ def test_fetch_downloads_once(monkeypatch, tmp_path):
     monkeypatch.setattr(fetch, "_session", Session)
     fetch.prefetch(["https://example.org/a.json"])
     assert fetch.fetch_json("https://example.org/a.json") == {"a": 1}
+    with fetch.fetch_file("https://example.org/a.json") as file:
+        assert file.read() == b'{"a": 1}'
     assert len(calls) == 1
+
+    monkeypatch.setattr(Session, "broken", True)
+    with pytest.raises(ConnectionError):
+        fetch.fetch_bytes("https://example.org/b.json")
+    assert len(list((tmp_path / "cache").iterdir())) == 1  # nothing is left of the broken download

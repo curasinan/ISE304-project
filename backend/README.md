@@ -6,6 +6,7 @@ xG from it. It has no web or database code, so the API and the Celery workers ca
 | Work package | Module |
 |---|---|
 | WBS-2.1 Common schema and loaders | `schema.py`, `loaders/` (StatsBomb, Metrica Sports, IDSSE/DFL) |
+| WBS-2.1 Tracking frames | `tracking.py`, `load_tracking` in `loaders/metrica.py` and `loaders/idsse.py` |
 | WBS-2.2 CSV/JSON template and validation | `template.py` |
 | WBS-3.1, 3.2 Metrics | `metrics.py` |
 | WBS-4.1 xG dataset | `xg/dataset.py`, `xg/features.py` |
@@ -53,6 +54,18 @@ x = 105 in both halves; y = 0 is the touchline on its left, as in the web client
 event; a source event without a counterpart has the type `other`. A match whose event count differs from
 the source is rejected.
 
+Tracking frames are kept apart from `Match`, because a match has about 140,000 of them:
+
+```python
+if match.has_tracking:
+    tracking = metrica.load_tracking(1)
+    sequence = tracking.between(period=1, start=60, end=75)
+    frames = list(sequence.frames(step=5))  # 5 frames per second, as plain data
+```
+
+A frame has one point of view: the home team attacks towards x = 105 in every period. `seconds` is the clock of
+the events. A position can be outside the pitch.
+
 ## Definitions
 
 The penalty shootout is left out of every metric. A ratio is `null` when its denominator is zero.
@@ -84,7 +97,9 @@ Minutes are only computed when the file has substitutions (`player` goes off, `r
 ## Known limits
 
 - Metrica Sports has no line-ups or substitutions in its event files, so minutes are `null`.
-- Tracking data (player positions per frame) is not loaded.
+- Tracking data exist for Metrica Sports and IDSSE only. An IDSSE position file has about 400 MB, so load it in a
+  background job.
+- Players in Metrica games 1 and 2 are anonymous (`Player1`, team `Home`), so do not put these games into one season.
 - `xg_model.joblib` only loads with the pinned scikit-learn version. Train again after an upgrade.
 
 ## Data sources

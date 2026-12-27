@@ -1,6 +1,6 @@
 # Use of AI in the data and ML package
 
-Tool: Claude Code (Claude Opus 5.6), 25 December 2026. Owner of the package: Asaf.
+Tool: Claude Code (Claude Opus 5.6), 25 and 27 December 2026. Owner of the package: Asaf.
 
 **Written by the AI:** all code, tests and documents in `backend/`, following the definitions and acceptance
 criteria of the project documents. The AI also ran the xG training.
@@ -13,6 +13,8 @@ criteria of the project documents. The AI also ran the xG training.
   computed score with the official score: equal in all 250 randomly chosen matches.
 - The computed score equals the official score in all 7 IDSSE matches.
 - Ratios are tested against values worked out by hand.
+- The player values add up to the team values in all real matches of the network tests.
+- Tracking positions were compared with the position of the player in the event data, per team and half.
 - The test tournaments of the xG model were fixed in the code before the first training run.
 
 ## Mistakes and wrong assumptions that were corrected

@@ -105,3 +105,8 @@ The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py
   match, shirt number and line-up order, `users.token_version` (ends sessions). The quota is in
   micro-dollars. A metric result is one row per match.
 - A match of another team gets 404, as in the mock API; UC-06 E2 says 403.
+
+## Data and ML package
+
+`tacticlens_ml` has the loaders, the upload template, the metrics engine and the xG model (WBS-2.1, 2.2,
+3.1, 3.2, 4.1, 4.2). See [tacticlens_ml/README.md](tacticlens_ml/README.md).

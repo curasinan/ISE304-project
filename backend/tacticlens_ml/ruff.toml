@@ -1,0 +1,3 @@
+# The rules of the team, with the line length this package was written in.
+extend = "../ruff.toml"
+line-length = 110

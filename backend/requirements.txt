@@ -10,3 +10,16 @@ pypdf==7.4.2  # only for the tests: reads the PDF reports
 python-multipart==0.0.37
 sqlalchemy==2.1.10
 uvicorn[standard]==0.58.0
+
+# Data and ML package (tacticlens_ml).
+# scikit-learn is pinned exactly: the published xG model file is only loaded with the version that wrote it.
+joblib==1.6.0
+kloppy==3.19.1
+lxml==6.2.1
+matplotlib==3.11.2
+numpy==2.5.5
+pandas==3.1.2
+pydantic==2.14.4
+requests==2.34.2
+scikit-learn==1.10.0
+statsbombpy==1.22.0

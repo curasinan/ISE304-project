@@ -14,8 +14,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-editable
 
 FROM python:3.12-slim-trixie
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin tacticlens \
-    && install --directory --owner=tacticlens /app/data
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin tacticlens
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY config ./config
@@ -25,9 +24,8 @@ ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     LITELLM_LOCAL_MODEL_COST_MAP=True
 USER tacticlens
 EXPOSE 8000
-# The usage database (SQLite) has to outlive the container.
-VOLUME /app/data
-# One process on purpose: the numbers of /metrics and the SQLite file belong to it.
+# One process on purpose: the numbers of /metrics belong to it, and what the questions in
+# flight hold of a quota (usage/postgres.py).
 CMD ["uvicorn", "--factory", "tacticlens_ai.main:create_app", \
      "--host", "0.0.0.0", "--port", "8000", \
      "--log-config", "config/logging.json", "--no-access-log", \

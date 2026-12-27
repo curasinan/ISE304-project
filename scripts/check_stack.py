@@ -3,8 +3,8 @@
     docker compose up --build --detach
     uv run python scripts/check_stack.py
 
-It looks at the containers, asks the web client, the AI service, Prometheus and Grafana
-on the ports that Docker has published, and prints one line for each check. It gives the
+It looks at the containers, asks the web client, the services behind it, Prometheus and
+Grafana on the ports that Docker has published, and prints one line for each check. It gives the
 containers some time to start; the download of the local model takes longer.
 ``--without-ollama`` is for a machine that has not started Ollama (the build on GitHub);
 ``--record`` keeps the result as evidence for scenario OB-05 in docs/runs/.
@@ -44,9 +44,11 @@ INPUTS = (
     "ops/prometheus/alerts.yml",
     "ops/prometheus/prometheus.yml",
     "src/tacticlens_ai/api/ops.py",
+    "src/tacticlens_ai/auth/backend.py",
     "src/tacticlens_ai/main.py",
     "src/tacticlens_ai/observability/metrics.py",
     "src/tacticlens_ai/settings.py",
+    "src/tacticlens_ai/usage/postgres.py",
     "uv.lock",
 )
 Check = tuple[str, Callable[[], bool]]
@@ -73,7 +75,9 @@ def _published_port(service: str) -> int | None:
     return None
 
 
-def ask(service: str, path: str, *, body: dict[str, Any] | None = None) -> tuple[int, str]:
+def ask(
+    service: str, path: str, *, body: dict[str, Any] | None = None, token: str | None = None
+) -> tuple[int, str]:
     """The status and the text of an answer; status 0 when there is none."""
     port = _published_port(service)
     if port is None:
@@ -81,7 +85,8 @@ def ask(service: str, path: str, *, body: dict[str, Any] | None = None) -> tuple
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}{path}",
         data=None if body is None else json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json"}
+        | ({} if token is None else {"Authorization": f"Bearer {token}"}),
     )
     try:
         with urllib.request.urlopen(request, timeout=10) as answer:  # noqa: S310
@@ -127,14 +132,20 @@ def _web_client(path: str) -> bool:
     return status == 200 and '<div id="root">' in text
 
 
-def _is_error(answer: tuple[int, str], *statuses: int) -> bool:
-    """Whether it is an error in the format that the web client reads."""
+def _is_refusal(answer: tuple[int, str]) -> bool:
+    """Whether it is a 401 in the format that the web client reads."""
     status, text = answer
     try:
         body = json.loads(text)
     except ValueError:
         return False
-    return status in statuses and isinstance(body, dict) and {"code", "message"} <= body.keys()
+    return status == 401 and isinstance(body, dict) and {"code", "message"} <= body.keys()
+
+
+def _service_works() -> bool:
+    status, text = ask("ai", "/health")
+    # Without the address of the backend, or in an older version, it refuses every token itself.
+    return status == 200 and json.loads(text).get("login") == "backend"
 
 
 def _metrics_stay_inside() -> bool:
@@ -144,7 +155,7 @@ def _metrics_stay_inside() -> bool:
 
 
 def checks(*, ollama: bool) -> Iterator[Check]:
-    names = ["frontend", "db", "redis", "ai", "prometheus", "grafana"]
+    names = ["frontend", "backend", "db", "redis", "ai", "prometheus", "grafana"]
     for name in [*names, "ollama"] if ollama else names:
         yield f"container {name} is healthy", lambda name=name: _container_works(name)
     if ollama:
@@ -158,14 +169,22 @@ def checks(*, ollama: bool) -> Iterator[Check]:
     )
     yield (
         "the frontend reaches the assistant, which refuses a question without a token",
-        lambda: _is_error(ask("frontend", "/assistant/ask", body=question), 401),
+        lambda: _is_refusal(ask("frontend", "/assistant/ask", body=question)),
     )
     yield (
-        "the frontend reaches the backend or says that it is not there",
-        lambda: _is_error(ask("frontend", "/api/auth/me"), 401, 503),
+        "the frontend reaches the backend, which tells a stranger nothing",
+        lambda: _is_refusal(ask("frontend", "/api/auth/me")),
+    )
+    yield (
+        # 503 here: the assistant cannot reach the backend, so nobody can ask anything.
+        "the assistant asks the backend, which does not know the token",
+        lambda: _is_refusal(ask("frontend", "/assistant/ask", body=question, token="unknown")),  # noqa: S106
     )
     yield "behind the frontend, the numbers of the service stay inside", _metrics_stay_inside
-    yield "GET /health says that the service can work", lambda: ask("ai", "/health")[0] == 200
+    yield (
+        "GET /health says that the service can work, with the login of the backend",
+        _service_works,
+    )
     yield (
         "a question without a token is refused",
         lambda: ask("ai", "/assistant/ask", body=question)[0] == 401,

@@ -13,6 +13,10 @@ class InvalidCredentials(Exception):
     """The token is missing, malformed, expired or unknown."""
 
 
+class AuthUnavailable(Exception):
+    """Nobody could say whether the token is valid. The caller may try again."""
+
+
 class Membership(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -31,4 +35,7 @@ class AuthContext(BaseModel):
 
 class AuthProvider(Protocol):
     async def authenticate(self, token: str) -> AuthContext:
-        """Raise ``InvalidCredentials`` for a missing, malformed, expired or unknown token."""
+        """Raise ``InvalidCredentials`` for a missing, malformed, expired or unknown token.
+
+        ``AuthUnavailable`` when it cannot be checked at the moment.
+        """

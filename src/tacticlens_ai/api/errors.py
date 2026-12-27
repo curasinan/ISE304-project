@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from tacticlens_ai.assistant.errors import AssistantError
-from tacticlens_ai.auth import InvalidCredentials
+from tacticlens_ai.auth import AuthUnavailable, InvalidCredentials
 from tacticlens_ai.gateway.errors import (
     AllModelsFailed,
     GatewayError,
@@ -65,6 +65,15 @@ def install_error_handlers(app: FastAPI) -> None:
             "invalid_credentials",
             "A valid bearer token is required.",
             {"WWW-Authenticate": "Bearer"},
+        )
+
+    @app.exception_handler(AuthUnavailable)
+    async def auth_unavailable(request: Request, error: AuthUnavailable) -> JSONResponse:
+        # Not 401: the web client ends the session of the user then.
+        return error_response(
+            503,
+            "auth_unavailable",
+            "Your login cannot be checked at the moment. Please try again later.",
         )
 
     @app.exception_handler(GatewayError)

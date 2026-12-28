@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 import check_stack
 import gen_test_results
@@ -56,6 +57,7 @@ def healthy_stack() -> dict[Any, Any]:
             container("db"),
             container("redis"),
             container("backend"),
+            container("worker"),
         ],
         ("frontend", "/"): (200, '<!doctype html><div id="root"></div>'),
         ("frontend", "/matches/m-001"): (200, '<!doctype html><div id="root"></div>'),
@@ -168,6 +170,8 @@ def test_a_stack_that_works_passes(
             "reaches the assistant",
         ),
         (lambda s: s["containers"][8].update(Health="unhealthy"), "container backend"),
+        (lambda s: s["containers"][9].update(State="restarting", Health=""), "container worker"),
+        (lambda s: s["containers"].pop(9), "container worker"),
         (
             lambda s: s.update({("frontend", "/api/auth/me"): (502, "<html>")}),
             "reaches the backend",
@@ -234,6 +238,14 @@ def test_a_part_that_does_not_work_is_named(
     assert check_stack.main([]) == 1
     (line,) = [x for x in capsys.readouterr().out.splitlines() if x.startswith("FAILED")]
     assert named in line
+
+
+def test_every_container_of_the_compose_file_is_looked_at() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))
+    looked_at = {
+        name.split()[1] for name, _ in check_stack.checks(ollama=True) if "container" in name
+    }
+    assert looked_at == set(compose["services"])
 
 
 def test_a_part_may_need_some_time(stack: dict[Any, Any], monkeypatch: pytest.MonkeyPatch) -> None:

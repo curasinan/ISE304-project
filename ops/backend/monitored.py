@@ -23,7 +23,7 @@ App = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 # What the description of the backend leaves out.
-REFUSED_OR_FAILED = ("401", "403", "404", "409", "410", "500")
+REFUSED_OR_FAILED = ("401", "403", "404", "409", "410", "413", "500", "502", "503")
 # NFR-04 is about 1 second.
 BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, inf)
 _REQUESTS = "tacticlens_http_requests_total"

@@ -121,11 +121,18 @@ def test_lint_tests_and_the_image_build_run_without_any_secret() -> None:
         "uv run --locked ruff check .",
         "uv run --locked ruff format --check .",
         TESTS_WITH_COVERAGE,
-        "docker compose up --build --detach --wait --wait-timeout 240 "
-        "frontend backend db redis ai prometheus grafana",
         "python3 scripts/check_stack.py --without-ollama",
     ):
         assert needed in commands(CI), needed
+
+
+def test_the_build_starts_every_container_but_the_large_model() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))
+    start = "docker compose up --build --detach --wait --wait-timeout 240 "
+    (line,) = [line for line in commands(CI) if line.startswith(start)]
+    # A service that is not named here is never started by the build, and nobody notices.
+    named = line.removeprefix(start).split()
+    assert sorted(named) == sorted(set(compose["services"]) - {"ollama", "ollama-pull"})
 
 
 def test_the_tests_that_need_a_database_are_not_skipped_in_the_build() -> None:
@@ -185,7 +192,7 @@ def test_the_alerts_are_tested_with_the_prometheus_that_is_shipped() -> None:
     )
 
 
-def test_the_build_asks_the_assistant_about_the_demo_matches_of_the_backend() -> None:
+def test_the_build_works_with_the_demo_data_of_the_backend() -> None:
     lines = commands(CI)
     order = [
         # First without backend/.env, as after a fresh clone (NFR-16), then with demo accounts.
@@ -193,6 +200,7 @@ def test_the_build_asks_the_assistant_about_the_demo_matches_of_the_backend() ->
         'echo "DEMO_PASSWORD=$(openssl rand -hex 16)-1a" > backend/.env',
         "docker compose up --detach --wait --wait-timeout 120 backend",
         'docker compose logs backend | grep "Sample report made."',
+        "python3 scripts/check_import.py",
         "uv run --locked python evals/run_real_tools.py",  # without --live: it costs nothing
     ]
     assert [line for line in lines if line in order] == order

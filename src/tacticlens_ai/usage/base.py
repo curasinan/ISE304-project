@@ -1,8 +1,8 @@
 """Usage records and quotas: the interface the gateway needs from a database.
 
-The gateway reaches usage data only through ``UsageStore``. ``SqliteUsageStore``
-implements it for development; the team's PostgreSQL will implement the same
-interface (docs/contracts.md, section 2).
+The gateway reaches usage data only through ``UsageStore``. ``PostgresUsageStore`` works on
+the tables of the backend, ``SqliteUsageStore`` on a file of its own, for development, the
+evaluation and the tests (docs/contracts.md, section 2).
 
 Money is an integer number of micro-USD (1 US dollar = 1,000,000), so that a
 quota comparison gives the same result on every database.
@@ -93,9 +93,6 @@ class UsageStore(Protocol):
 
     async def get_quota(self, team_id: str) -> int | None:
         """The monthly limit of a team, or None when the team has no quota row."""
-
-    async def set_quota(self, team_id: str, limit_micro_usd: int, updated_by: str) -> None:
-        """Set the monthly limit. Raises ValueError for a negative limit and keeps the old one."""
 
     async def reserve(
         self,

@@ -143,7 +143,7 @@ expected = "The gateway returns the model's answer and stores a usage record for
 id = "GW-02"
 section = "A"
 title = "Invalid credentials"
-expected = "HTTP 401; no model is called."
+expected = "HTTP 401; no model is called. When the backend cannot say whose token it is, the answer is HTTP 503 and not 401, so that nobody is logged out."
 
 [[scenario]]
 id = "GW-03"
@@ -220,7 +220,7 @@ expected = "A mocked LiteLLM call is translated into the gateway's answer, tool 
 [[scenario]]
 id = "GW-15"
 section = "A"
-title = "Usage store (SQLite)"
+title = "Usage store (PostgreSQL and SQLite)"
 expected = "Usage rows and quotas survive a restart. Reserving a part of the quota is one atomic step; a reservation that was never released stops counting after its time limit. A negative quota is refused and the old one stays. Spend is counted per team and per calendar month (UTC)."
 
 [[scenario]]
@@ -247,7 +247,7 @@ expected = "The tool is not executed and the model receives a tool error: an unk
 id = "AS-02"
 section = "B"
 title = "Fake metrics provider"
-expected = "The four tools return fixed sample data through the interface the real provider will implement; the provider is chosen by one configuration value."
+expected = "The four tools return fixed sample data through the interface that the provider for the backend implements too, with the same IDs, names and differences; the provider is chosen by one configuration value."
 
 [[scenario]]
 id = "AS-03"
@@ -490,7 +490,7 @@ evidence = "run"
 id = "OB-05"
 section = "D"
 title = "docker compose up"
-expected = "One command starts the web client, PostgreSQL, Redis, the AI service, Ollama, Prometheus and Grafana, and the web client reaches the AI service. The backend is not there yet and not part of this scenario."
+expected = "One command starts the web client, the backend, PostgreSQL, Redis, the AI service, Ollama, Prometheus and Grafana, the web client reaches the backend and the AI service, and the AI service asks the backend about a token."
 evidence = "run"
 
 [[scenario]]

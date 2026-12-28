@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from support.assistant_factory import (
     OWN_METRICS,
@@ -204,6 +204,9 @@ async def test_a_call_outside_of_a_question_is_a_trace_of_its_own() -> None:
     assert list(call.attributes["langfuse.trace.tags"]) == ["report"]
 
 
+LOGIN = "header.claims.signature"  # the token of the user
+
+
 async def test_ob08_a_trace_names_no_user_no_team_no_match_and_no_secret() -> None:
     exporter = InMemorySpanExporter()
     signed = asks_for(
@@ -212,12 +215,12 @@ async def test_ob08_a_trace_names_no_user_no_team_no_match_and_no_secret() -> No
     )
     with tracing(exporter=exporter) as traces:
         rig = make_assistant({PRIMARY: [signed, says(GROUNDED)]}, observers=[traces])
-        await ask_assistant(rig)
+        await ask_assistant(rig, ctx=COACH.model_copy(update={"token": SecretStr(LOGIN)}))
         spans = sent(traces, exporter)
 
     text = everything(spans)
     assert QUESTION in text  # the search below would find the others
-    for hidden in (f'"{TEAM}"', MATCH, COACH.user_id, SECRET, "c2lnbmF0dXJl"):
+    for hidden in (f'"{TEAM}"', MATCH, COACH.user_id, SECRET, LOGIN, "c2lnbmF0dXJl"):
         assert hidden not in text, hidden
 
 

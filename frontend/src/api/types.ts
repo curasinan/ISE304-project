@@ -52,6 +52,47 @@ export interface ApiErrorBody {
   field?: string
 }
 
+export interface AdminMembership {
+  membership_id: string
+  team_id: string
+  team_name: string
+  role: Role
+}
+
+/** A user as the administrator sees it (FR-40). */
+export interface AdminUser {
+  user_id: string
+  name: string
+  email: string
+  is_admin: boolean
+  /** False after deactivation. */
+  is_active: boolean
+  memberships: AdminMembership[]
+}
+
+/** One team in the overview of the administrator (FR-41, FR-42). */
+export interface TeamUsage {
+  team_id: string
+  name: string
+  coaches: { name: string; email: string }[]
+  members: number
+  matches: number
+  storage_bytes: number
+  /** AI use of the asked month. */
+  requests: number
+  tokens: number
+  cost_usd: number
+  /** The limit that applies now, also when it is the default of the platform. */
+  monthly_quota_usd: number
+}
+
+export interface PlatformUsage {
+  active_users: number
+  /** Most the AI may cost in a month for all teams together. */
+  monthly_budget_usd: number
+  teams: TeamUsage[]
+}
+
 export interface AssistantQuestion {
   team_id: string
   match_id: string

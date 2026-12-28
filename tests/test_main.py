@@ -6,6 +6,7 @@ only the HTTP call to the model provider is replaced by LiteLLM's own mock.
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ from tacticlens_ai.main import create_app
 from tacticlens_ai.observability.prompts import publish_prompt
 from tacticlens_ai.settings import Settings
 from tacticlens_ai.tools.fake import FakeMetricsProvider
-from tacticlens_ai.usage import SqliteUsageStore
+from tacticlens_ai.usage import SqliteUsageStore, UsageRecord
 
 KEY = "sk-ant-unit-test-0000-not-a-real-key"
 TOKEN = "unit-test-token-coach"  # noqa: S105
@@ -196,6 +197,66 @@ def test_as15_an_assistant_configuration_that_cannot_work_stops_the_start(tmp_pa
 
     with pytest.raises(ValueError, match=r"missing\.md"):
         create_app(settings(tmp_path, TACTICLENS_ASSISTANT_CONFIG=broken))
+
+
+# --- the stop ---------------------------------------------------------------------------
+
+
+def cut_off_question(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, write: Callable[[UsageRecord], Awaitable[None]]
+) -> Callable[[], Awaitable[None]]:
+    """A question whose model does not answer until the server gives it up."""
+    asked = asyncio.Event()
+
+    async def silent(**_: Any) -> None:
+        asked.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(litellm, "acompletion", silent)
+    monkeypatch.setattr(app.state.gateway._store, "record", write)
+
+    async def cut_off() -> None:
+        question = asyncio.create_task(post(app, BODY))
+        await asked.wait()
+        question.cancel()  # uvicorn does that when --timeout-graceful-shutdown is over
+
+    return cut_off
+
+
+async def test_gw07_a_question_that_the_stop_cuts_off_is_recorded_before_the_service_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(settings(tmp_path))
+    written: list[UsageRecord] = []
+
+    async def write(row: UsageRecord) -> None:
+        await asyncio.sleep(0.1)  # a database on the network
+        written.append(row)
+
+    cut_off = cut_off_question(app, monkeypatch, write)
+    async with app.router.lifespan_context(app):
+        await cut_off()
+
+    (row,) = written  # after this line the process is gone
+    assert (row.status, row.error_kind) == ("interrupted", "abandoned")
+    assert row.cost_micro_usd > 0
+
+
+async def test_gw07_a_record_that_cannot_be_written_does_not_hold_up_the_stop_and_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("tacticlens_ai.main.LAST_RECORDS_SECONDS", 0.05)
+    app = create_app(settings(tmp_path))
+
+    async def write(row: UsageRecord) -> None:
+        await asyncio.sleep(30)
+
+    cut_off = cut_off_question(app, monkeypatch, write)
+    async with asyncio.timeout(5), app.router.lifespan_context(app):
+        await cut_off()
+
+    (alert,) = [r for r in caplog.records if getattr(r, "alert", "") == "usage_record_failed"]
+    assert "1 question(s)" in alert.getMessage()
 
 
 # --- monitoring -------------------------------------------------------------------------

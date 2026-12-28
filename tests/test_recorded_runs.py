@@ -222,21 +222,29 @@ ON_THE_WAY = {  # the code that a question passes before a model is asked, or re
     f"{SOURCE}/gateway/config.py",
     f"{SOURCE}/gateway/cost.py",
     f"{SOURCE}/gateway/gateway.py",
-    f"{SOURCE}/usage/sqlite.py",
     "config/models.toml",
+}
+WITH_A_MODEL = {f"{SOURCE}/gateway/{file}.py" for file in ("client", "llm")} | {
+    f"{SOURCE}/tools/{file}.py" for file in ("base", "fake", "registry", "schemas")
+}
+WITH_THE_BACKEND = {
+    f"{SOURCE}/{file}.py"
+    for file in ("auth/backend", "auth/base", "tools/backend", "usage/postgres")
 }
 
 
 @pytest.mark.parametrize(
     ("name", "needed"),
     [
+        # Asked on 2026-12-26, before there was a backend.
+        ("e2e-01", ON_THE_WAY | WITH_A_MODEL | {f"{SOURCE}/usage/sqlite.py"}),
+        ("e2e-02", ON_THE_WAY | WITH_A_MODEL | WITH_THE_BACKEND),
         (
-            "e2e-01",
+            "e2e-03",
             ON_THE_WAY
-            | {f"{SOURCE}/gateway/{file}.py" for file in ("client", "llm")}
-            | {f"{SOURCE}/tools/{file}.py" for file in ("base", "fake", "registry", "schemas")},
+            | WITH_THE_BACKEND
+            | {f"{SOURCE}/gateway/errors.py", f"{SOURCE}/api/errors.py"},
         ),
-        ("e2e-03", ON_THE_WAY | {f"{SOURCE}/gateway/errors.py", f"{SOURCE}/api/errors.py"}),
     ],
 )
 def test_a_record_of_this_project_names_the_code_it_went_through(

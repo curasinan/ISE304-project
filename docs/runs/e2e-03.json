@@ -1,23 +1,26 @@
 {
-  "title": "Used-up quota on the application",
-  "recorded_at": "2026-12-26T20:46:43+03:00",
-  "commit": "adbbcdd-dirty",
-  "command": "one POST /assistant/ask to the application with a team quota below one question; a local server stood in for the provider (a script outside the repository)",
+  "title": "Used-up quota on the running service",
+  "recorded_at": "2026-12-27T22:27:58+03:00",
+  "commit": "cd6124f-dirty",
+  "command": "one POST /assistant/ask to the containers of docker-compose.yml, with the login of the demo coach and the match match-kadikoy of the backend, through the web client's address; the administrator had set the quota of the team to 0.01 US dollars in the admin API before; a local server stood in for the provider (a script outside the repository)",
   "inputs": {
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
     "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
-    "src/tacticlens_ai/api/errors.py": "09d456f677475de520d6cdb39266f183397d0ba9ff32ec3cd45badcac5ac2841",
+    "src/tacticlens_ai/api/errors.py": "a3c7bc6b690f5ea31a9b9a178e02329ab5781169c459f967ae7fd600ffe8e958",
     "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
+    "src/tacticlens_ai/auth/backend.py": "be20925d7e38a4a50f89a29c5fd74c941a42cc82edc5982a573c5157ea90a455",
+    "src/tacticlens_ai/auth/base.py": "d8a23155fd0051814b0cac2822bffada1940643febabc307539a580628f96842",
     "src/tacticlens_ai/gateway/config.py": "4c7ce607a76ea63d790a6259716dfd6c504c5857e4401315a37505fd4eae24d3",
     "src/tacticlens_ai/gateway/cost.py": "5d8cf49a32949148ee8b1c9d90ac39f55d154b4aeec0168ccbab6b95c30ae53c",
     "src/tacticlens_ai/gateway/errors.py": "eedec57f2857417f978a605e44e6d1d585ede51b59cf51345371249aedf34a26",
     "src/tacticlens_ai/gateway/gateway.py": "c7c71821e2be38df4591cc0bfe2431ef3aaf3da2623087707f6129005347e31b",
-    "src/tacticlens_ai/usage/sqlite.py": "11fe726a942441c4ef6aa52b4f6855afe2e262ec0db4b00d92e724166c330ad3"
+    "src/tacticlens_ai/tools/backend.py": "33a19a34b973794aa085013aea31a576461f8d26248f78a30c0608ec380579eb",
+    "src/tacticlens_ai/usage/postgres.py": "ce2a59ce7e8a1afc8b439c5ca1c6d9da0da084deee35f9824fddfa92db9f67c9"
   },
   "scenarios": {
     "E2E-03": {
       "status": "PASS",
-      "actual": "HTTP 402 quota_exceeded, as {code, message}; the server that stood in for the provider received no request, and no usage record was written. The same question with enough quota: HTTP 200 and two requests"
+      "actual": "HTTP 402 quota_exceeded, as {code, message}; the server that stood in for the provider received no request, and no row was written to ai_usage. After the administrator had set the quota to 5 US dollars, without a new start, the same question: HTTP 200, two requests and two rows"
     }
   }
 }

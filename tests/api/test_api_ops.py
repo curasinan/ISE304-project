@@ -9,7 +9,7 @@ from support.assistant_factory import OWN_METRICS, Rig, asks_for, make_assistant
 from support.fake_llm import PRIMARY
 from support.metrics import COACH, MATCH, TEAM
 from tacticlens_ai import __version__
-from tacticlens_ai.auth import StaticTokenAuthProvider
+from tacticlens_ai.auth import BackendAuthProvider, StaticTokenAuthProvider
 from tacticlens_ai.gateway.schemas import MonthBudget
 from tacticlens_ai.main import build_app
 from tacticlens_ai.observability import Monitoring
@@ -50,9 +50,18 @@ async def test_ob02_a_healthy_service_says_so_without_a_token_or_a_model_call() 
         "status": "ok",
         "version": __version__,
         "checks": {"usage_store": "ok"},
+        "login": "development",
         "tracing": "off",
     }
     assert service.rig.client.calls == []
+
+
+async def test_ob02_the_health_page_says_which_login_is_in_use() -> None:
+    # scripts/check_stack.py: a service that does not ask the backend refuses a token too.
+    service = Service()
+    service.app.state.auth_provider = BackendAuthProvider("http://backend.test")
+
+    assert (await service.request("GET", "/health")).json()["login"] == "backend"
 
 
 @pytest.mark.parametrize("fault", [OSError("the path /secret/usage.sqlite3 is gone"), None])

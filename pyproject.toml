@@ -17,6 +17,8 @@ dependencies = [
     "litellm==1.114.2",
     "langfuse>=5.3,<6",
     "prometheus-client>=0.27,<0.28",
+    "httpx>=0.29,<0.30",
+    "psycopg[binary]>=3.3,<4",
 ]
 
 [dependency-groups]

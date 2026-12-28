@@ -44,9 +44,7 @@ const UNKNOWN_ERROR: ApiErrorBody = {
 export function toApiError(error: unknown): ApiErrorBody {
   if (!(error instanceof AxiosError)) return UNKNOWN_ERROR
   if (!error.response) return error.code === AxiosError.ECONNABORTED ? TIMEOUT_ERROR : NETWORK_ERROR
-  const data = error.response.data as (Partial<ApiErrorBody> & { error?: Partial<ApiErrorBody> }) | undefined
-  // The assistant service puts the same two fields inside "error".
-  const body = data?.error ?? data
+  const body = error.response.data as Partial<ApiErrorBody> | undefined
   if (body && typeof body.code === 'string' && typeof body.message === 'string') {
     return body as ApiErrorBody
   }

@@ -9,7 +9,6 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no
 COPY frontend ./
 # "true" builds the sample data and the sample accounts in (frontend/README.md).
 ARG VITE_ENABLE_MOCKS=false
-ARG VITE_MOCK_ASSISTANT=true
 # The dashboards that the admin panel links to; empty: "Not connected yet".
 ARG VITE_GRAFANA_URL=
 ARG VITE_LANGFUSE_URL=

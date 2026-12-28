@@ -203,6 +203,30 @@ class MatchMetricsOut(BaseModel):
     players: dict[str, Metrics]
 
 
+class PlayerSeason(BaseModel):
+    """The values of FR-12, summed over the matches in which the player was on the pitch."""
+
+    player_id: str
+    name: str
+    team_name: str
+    matches: int
+    minutes: int | None  # null when one of the matches has no minutes
+    passes: int
+    passing_accuracy: float | None
+    progressive_passes: int
+    shots: int
+    shots_on_target: int
+    goals: int
+    xg: float | None  # null when one of the shots has no xG
+
+
+class SeasonSummaryOut(BaseModel):
+    season_id: str
+    label: str
+    matches: int
+    players: list[PlayerSeason]
+
+
 ReportType = Literal["post_match", "scouting"]
 
 

@@ -9,7 +9,7 @@ invitations, matches and metrics.
 | 1.2 | Registration, login, JWT, password reset | Done |
 | 1.3 | Roles, teams, invitations, linked players | Done |
 | 3.3 | Metrics API | Done on sample matches, with a first version of the metrics (see below) |
-| 2.3 | Import jobs (Celery) | Done in the API; the web client has no page yet |
+| 2.3 | Import jobs (Celery) | Done |
 | 6.1 | Metric query tools for the assistant | Done in the AI layer (Sinan), which reads the metrics API with the token of the user |
 | 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model |
 | 8.1, 8.2 | Player profiles and similar players | Done in the API, see [docs/scouting-api.md](docs/scouting-api.md); the web client has no page yet |
@@ -58,6 +58,7 @@ contract tests of `e2e/` run against the started service:
 |---|---|---|
 | `GET /api/health` | | 200 when the database answers |
 | `POST /api/teams/{id}/seasons` | `label` | the season (coach) |
+| `GET /api/teams/{id}/seasons/{season_id}/players` | | `label`, number of `matches` and `players`: the player summary of the season (FR-12), one row per player and `team_name` (coach, analyst) |
 | `GET /api/teams/{id}/members` | | `members`; `invitations` only for the coach |
 | `POST /api/teams/{id}/invitations` | `email`, `role` | the invitation; replaces an open one (coach) |
 | `DELETE /api/teams/{id}/invitations/{invitation_id}` | | 204 (coach) |

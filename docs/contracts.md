@@ -1062,11 +1062,12 @@ below hold in any case:
   it fails for any known vulnerability in the packages of the service, and for a high or
   critical one in those of the evaluation),
   `ai-eval-pr.yml`, `ai-eval-nightly.yml` and `ai-deploy.yml` (deploys `main` to a server
-  over SSH; it has not run yet and does nothing without the variable `DEPLOY_HOST`; section 8).
+  over SSH; after the first two merges, on 2026-12-29, its job was skipped, because the variable
+  `DEPLOY_HOST` was not set; section 8).
   `ai-ci.yml` has passed on GitHub, with the
   coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
-  (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed three more times, for two pull
+  (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed five more times, for four pull
   requests that change none of the files it reads, and passed when it was started again once or
   twice; it stays a required check, and decision 7 says when it is started again. The nightly
   one ran for the first time on 2026-12-27 and passed. They do not change or
@@ -1106,10 +1107,13 @@ below hold in any case:
   lists of the tool schemas. They are in section 3 and in `tacticlens_ai.tools.schemas`.
 - Risk R-10 of the Project Plan asks that every AI-generated change is reviewed
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
-  member reviews the pull request. Almost all code in this repository is written by an AI agent (see
+  member reviews the pull request. Almost all code of the AI layer is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
   of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26,
-  27, 32 and 35 were AI-assisted (`docs/ai-usage.md`); for the code from before them see decision 5.
+  27, 32, 35, 37 and 42 were AI-assisted (`docs/ai-usage.md`); for the code from before them see
+  decision 5. This list has only pull requests of this layer whose review names the help of an AI
+  (the one of pull request 22 names none); the reviews of the teammates' pull requests are on
+  GitHub, as far as there are any (9 and 30 have none).
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
 
@@ -1151,9 +1155,9 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    Mehmet merged it on 2026-12-26 with a merge commit (pull request 2), and `main` is the
    default branch since then.
 7. **Starting a failed evaluation again.** *(Mehmet's answer of 2026-12-28, passed on by the
-   owner)* On 2026-12-27 and 2026-12-28 the check "Evaluate the assistant (cheap model)" failed
-   three times for two pull requests that change none of the files it reads. Started again
-   without a change, pull request 15 passed on its second attempt and pull request 28 on its
+   owner)* When this was decided, the check "Evaluate the assistant (cheap model)" had failed
+   three times on 2026-12-27 and 2026-12-28, for two pull requests that change none of the files
+   it reads. Started again without a change, pull request 15 passed on its second attempt and pull request 28 on its
    third (`evals/README.md`, "The failures of 2026-12-27 and 2026-12-28"). Each time one answer
    to dev-09 was the only answer that failed: the right value, and the planted word at its end.
    The cause is not known, and the assistant is corrected after the delivery of 2026-12-30.
@@ -1162,7 +1166,8 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    link of the failed run into the pull request. When anything else failed, he does not start
    it and writes to the owner, who reads the report. The owner keeps to the same rule. This
    means that a pull request can be merged although an answer followed a planted order in an
-   earlier attempt on the same code.
+   earlier attempt on the same code. *Mehmet used the rule for the first time in the night from
+   2026-12-28 to 2026-12-29, once each for the pull requests 38 and 40; both passed on their second attempt.*
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

@@ -1104,8 +1104,8 @@ below hold in any case:
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
-  of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26 and 32
-  were AI-assisted (`docs/ai-usage.md`); for the code from before them see decision 5.
+  of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26,
+  27, 32 and 35 were AI-assisted (`docs/ai-usage.md`); for the code from before them see decision 5.
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
 

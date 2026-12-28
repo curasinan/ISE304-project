@@ -162,7 +162,8 @@ def start_of_the_backend(folder: Path, **variables: str) -> tuple[int, list[str]
     programs = {
         "alembic": 'echo "alembic $*" >> "$LOG"; exit "${MIGRATION:-0}"',
         "uvicorn": 'echo "uvicorn $* key=$JWT_SECRET" >> "$LOG"',
-        "python": f'[ "$1" = -c ] && exec "{sys.executable}" "$@"; echo "python $*" >> "$LOG"',
+        "python": f'[ "$1" = -c ] && exec "{sys.executable}" "$@"; echo "python $*" >> "$LOG"\n'
+        '[ "$2" != sample_report ] || exit "${REPORT:-0}"',
     }
     for name, script in programs.items():
         (folder / name).write_text(f"#!/bin/sh\n{script}\n", "utf-8")
@@ -184,14 +185,31 @@ def start_of_the_backend(folder: Path, **variables: str) -> tuple[int, list[str]
     return done.returncode, log.read_text("utf-8").splitlines()
 
 
-SERVE = "uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --no-access-log key="
+SERVE = "uvicorn --factory monitored:create_app --host 0.0.0.0 --port 8000 --no-access-log key="
+DEMO_DATA = ["alembic upgrade head", "python -m app.seed", "python -m sample_report"]
 
 
 def test_the_backend_makes_its_tables_and_the_demo_data_before_it_answers(tmp_path: Path) -> None:
-    # NFR-12, FR-49: the accounts exist as soon as their password is in backend/.env.
+    # NFR-12, FR-49: accounts, matches and a report, as soon as the password is in backend/.env.
     key = "k" * 40
     code, lines = start_of_the_backend(tmp_path, JWT_SECRET=key, DEMO_PASSWORD="x")  # noqa: S106
-    assert (code, lines) == (0, ["alembic upgrade head", "python -m app.seed", SERVE + key])
+    assert (code, lines) == (0, [*DEMO_DATA, SERVE + key])
+
+
+def test_the_backend_starts_without_the_sample_report_too(tmp_path: Path) -> None:
+    code, lines = start_of_the_backend(tmp_path, DEMO_PASSWORD="x", REPORT="1")  # noqa: S106
+    assert (code, lines[:-1]) == (0, DEMO_DATA)
+    assert lines[-1].startswith(SERVE)
+
+
+def test_the_backend_finds_what_is_put_around_it() -> None:
+    # Beside the backend and not in its folder: these files belong to this layer.
+    backend = SERVICES["backend"]
+    assert backend["volumes"] == ["./ops/backend:/opt/tacticlens:ro"]
+    assert backend["environment"]["PYTHONPATH"] == "/opt/tacticlens"
+    started = re.findall(r"-m (\w+)\s|--factory (\w+):", backend["command"][-1])
+    ours = {f"{a or b}.py" for a, b in started}
+    assert ours == {file.name for file in (OPS / "backend").glob("*.py")}
 
 
 @pytest.mark.parametrize("empty", [{}, {"JWT_SECRET": "", "DEMO_PASSWORD": ""}])
@@ -459,18 +477,32 @@ def queries(node: Any) -> Iterator[str]:
             yield from queries(part)
 
 
-def dashboard() -> dict[str, Any]:
-    (path,) = (OPS / "grafana/dashboards").glob("*.json")
-    return json.loads(path.read_text("utf-8"))
+def dashboard(name: str) -> dict[str, Any]:
+    return json.loads((OPS / f"grafana/dashboards/{name}.json").read_text("utf-8"))
+
+
+DASHBOARDS = ("application", "ai-layer")
+
+
+def test_every_dashboard_is_tested() -> None:
+    files = {file.stem for file in (OPS / "grafana/dashboards").iterdir()}
+    assert files == set(DASHBOARDS)
+
+
+# The name of a series and its labels. A value can hold a brace: route="/api/teams/{team_id}".
+SERIES = re.compile(r'(tacticlens_\w+)(?:\{((?:[^"}]|"[^"]*")*)\})?')
 
 
 def assert_exported(expressions: list[str]) -> None:
     series = exported()
     assert expressions
     for expression in expressions:
-        for name, labels in re.findall(r"(tacticlens_\w+)(?:\{([^}]*)\})?", expression):
+        for name, labels in SERIES.findall(expression):
             assert name in series, (name, expression)
-            asked = set(re.findall(r"(\w+)\s*(?:=~|!~|!=|=)", labels))
+            # The backend has only those about its requests (tests/test_backend_monitoring.py).
+            of_backend = 'job="tacticlens-backend"' in labels
+            assert name.startswith("tacticlens_http_") or not of_backend, expression
+            asked = set(re.findall(r'(\w+)\s*(?:=~|!~|!=|=)\s*"', labels)) - {"job"}
             assert asked <= series[name], (name, asked - series[name])
         # Labels that a sum is split by. "job" and "instance" come from Prometheus.
         used = set().union(*(series[n] for n in re.findall(r"tacticlens_\w+", expression)), ())
@@ -478,14 +510,28 @@ def assert_exported(expressions: list[str]) -> None:
             assert {label.strip() for label in group.split(",")} <= used, expression
 
 
-def test_ob10_the_dashboard_asks_for_metrics_that_the_service_has() -> None:
-    assert_exported(list(queries(dashboard())))
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_ob10_the_dashboard_asks_for_metrics_that_the_service_has(name: str) -> None:
+    assert_exported(list(queries(dashboard(name))))
 
 
-def test_ob10_no_event_falls_between_two_bars() -> None:
+def test_ob10_a_query_about_http_requests_says_whose_they_are() -> None:
+    # The backend and the AI service count them under the same names.
+    asked = [q for name in DASHBOARDS for q in queries(dashboard(name))]
+    asked += list(queries(read("prometheus/alerts.yml")))
+    jobs = {job["job_name"] for job in read("prometheus/prometheus.yml")["scrape_configs"]}
+    series = [labels for q in asked for name, labels in SERIES.findall(q) if "_http_" in name]
+    assert series
+    for labels in series:
+        (job,) = re.findall(r'\bjob="([^"]+)"', labels) or [None]
+        assert job in jobs, labels
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_ob10_no_event_falls_between_two_bars(name: str) -> None:
     # An increase needs two samples in its window. Windows as long as a bar leave out what
     # happens between the last sample of one bar and the first of the next.
-    for query in queries(dashboard()):
+    for query in queries(dashboard(name)):
         assert "[$__interval]" not in query, query
 
 
@@ -510,9 +556,29 @@ def test_ob10_every_alert_has_a_test_of_its_own() -> None:
         assert (rule["alert"], False) in tested, rule["alert"]
 
 
-def test_ob10_the_dashboard_shows_what_the_requirements_ask_for() -> None:
+def test_ob10_the_dashboard_of_the_application_shows_what_the_requirements_ask_for() -> None:
+    # FR-48 and NFR-18: requests, errors and latency, also of the reads that NFR-04 is about.
+    asked = [q for q in queries(dashboard("application")) if 'job="tacticlens-backend"' in q]
+    text = "\n".join(asked)
+    assert "tacticlens_http_requests_total" in text
+    assert 'status=~"5.."' in text
+    assert "tacticlens_http_request_duration_seconds_bucket" in text
+    assert 'route="/api/matches/{match_id}/metrics"' in text
+
+
+def test_grafana_opens_with_the_application_and_leads_to_the_ai_layer() -> None:
+    # The page "Monitoring" of the web client links to Grafana as the application dashboard.
+    home = SERVICES["grafana"]["environment"]["GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH"]
+    assert home == "/var/lib/tacticlens/dashboards/application.json"
+    assert dashboard("application")["uid"] != dashboard("ai-layer")["uid"]
+    for name in DASHBOARDS:
+        (link,) = dashboard(name)["links"]
+        assert (link["type"], link["tags"]) == ("dashboards", dashboard(name)["tags"])
+
+
+def test_ob10_the_dashboard_of_the_ai_layer_shows_what_the_requirements_ask_for() -> None:
     # FR-48 and NFR-18: requests, errors and latency; calls, latency, tokens and cost.
-    text = "\n".join(queries(dashboard()))
+    text = "\n".join(queries(dashboard("ai-layer")))
     for name in (
         "tacticlens_http_requests_total",
         "tacticlens_http_request_duration_seconds_bucket",
@@ -525,13 +591,24 @@ def test_ob10_the_dashboard_shows_what_the_requirements_ask_for() -> None:
         assert name in text, name
 
 
-def test_prometheus_reads_the_service_and_grafana_reads_prometheus() -> None:
+def test_a_change_of_the_alerts_reaches_a_prometheus_that_runs_already() -> None:
+    # Docker does not start a container anew because a file that it reads has changed. After a
+    # "git pull" the old targets and alerts would stay until somebody thinks of it.
+    assert "--config.auto-reload" in SERVICES["prometheus"]["command"]
+    assert "./ops/prometheus:/etc/prometheus:ro" in SERVICES["prometheus"]["volumes"]
+
+
+def test_prometheus_reads_both_services_and_grafana_reads_prometheus() -> None:
     config = read("prometheus/prometheus.yml")
-    (job,) = [job for job in config["scrape_configs"] if job["job_name"] == "tacticlens-ai"]
-    assert job["static_configs"] == [{"targets": ["ai:8000"]}]
+    targets = {job["job_name"]: job["static_configs"] for job in config["scrape_configs"]}
+    assert targets == {
+        "tacticlens-ai": [{"targets": ["ai:8000"]}],
+        "tacticlens-backend": [{"targets": ["backend:8000"]}],
+    }
     assert config["rule_files"] == ["alerts.yml"]
 
     (source,) = read("grafana/provisioning/datasources/prometheus.yml")["datasources"]
     assert source["url"] == "http://prometheus:9090"
-    asked = set(re.findall(r'"type": "prometheus",\s*"uid": "([^"]+)"', json.dumps(dashboard())))
-    assert asked == {source["uid"]}
+    for name in DASHBOARDS:
+        text = json.dumps(dashboard(name))
+        assert set(re.findall(r'"type": "prometheus",\s*"uid": "([^"]+)"', text)) == {source["uid"]}

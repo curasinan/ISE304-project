@@ -1,5 +1,6 @@
 import pytest
 from celery.exceptions import Retry
+from sqlalchemy.exc import OperationalError
 
 from app import job_queue
 
@@ -26,6 +27,26 @@ def test_a_failed_attempt_is_repeated_later(worker, monkeypatch):
     with pytest.raises(Retry):
         worker.import_match.run("bad")
     assert waits == [5]
+
+
+def test_a_job_waits_for_the_database(worker, monkeypatch):
+    away = OperationalError("SELECT 1", {}, Exception("connection refused"))
+    retries = []
+
+    def run_attempt(_engine, _job_id):
+        raise away
+
+    def retry(exc, countdown):
+        retries.append((exc, countdown))
+        return Retry()
+
+    monkeypatch.setattr(worker.import_match, "retry", retry)
+    monkeypatch.setattr(worker, "run_attempt", run_attempt)
+    with pytest.raises(Retry):
+        worker.import_match.run("job-1")
+    assert retries == [(away, 15)]
+    # The database can be away for longer than a few retries.
+    assert worker.import_match.max_retries is None
 
 
 def test_the_api_sends_what_the_worker_knows(worker, monkeypatch):

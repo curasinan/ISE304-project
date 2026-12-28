@@ -31,6 +31,7 @@ def test_list_of_a_season(demo):
 def test_match_with_its_line_up(demo):
     match = demo.player.get(MATCH).json()
     assert (match["season_label"], match["periods"]) == ("2026/27", [1, 2])
+    assert match["team_id"] == "team-itu"
     assert [p["side"] for p in match["players"]] == ["home"] * 11 + ["away"] * 11
     assert match["players"][1] == {
         "player_id": "player-3",

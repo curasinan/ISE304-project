@@ -150,6 +150,7 @@ class MatchPlayer(BaseModel):
 
 
 class MatchDetail(MatchSummary):
+    team_id: str  # the team whose library holds the match
     season_label: str
     periods: list[int]
     players: list[MatchPlayer]

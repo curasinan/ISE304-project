@@ -6,6 +6,7 @@ import { downloadReport, useDeleteReport, useReport, useShareReport } from '../.
 import type { ReportSummary } from '../../api/types'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { Confirm } from '../../components/ui/Confirm'
 import { QueryError } from '../../components/ui/QueryError'
 import { SampleBadge } from '../matches/SampleBadge'
 import { ReportSectionsView } from './ReportSectionsView'
@@ -96,22 +97,16 @@ export function ReportPreview({ summary, isCoach }: { summary: ReportSummary; is
       </header>
 
       {isDeleting && (
-        <div
-          role="group"
-          aria-label="Confirm the deletion"
-          className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm"
-        >
-          <span className="mr-auto">
+        <div className="mb-5">
+          <Confirm
+            label="Confirm the deletion"
+            action="Delete report"
+            disabled={deleteReport.isPending}
+            onCancel={() => setIsDeleting(false)}
+            onConfirm={remove}
+          >
             Delete this report?{shared_with_players && ' The players can no longer read it either.'} This cannot be undone.
-          </span>
-          <span className="flex gap-3">
-            <Button autoFocus variant="secondary" className="py-2" onClick={() => setIsDeleting(false)}>
-              Cancel
-            </Button>
-            <Button className="py-2" disabled={deleteReport.isPending} onClick={remove}>
-              Delete report
-            </Button>
-          </span>
+          </Confirm>
         </div>
       )}
       {error && (

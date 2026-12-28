@@ -100,6 +100,15 @@ uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 
+### Team
+
+The page Team (UI-02) uses the member API, described in `backend/README.md`: every member sees the list; a coach invites,
+changes roles, removes members, links player accounts and adds seasons. The API has no list of the players of a team, so
+the client reads them from the line-ups of all matches of the team.
+Not on the screen: the AI quota of the team, because the API gives it only to the administrator, and whether an account
+is deactivated, because the member list does not say it.
+The mock API sends no invitation e-mails; it prints the link in the browser console.
+
 ### Reports
 
 The page Reports (UI-08) uses `/api/reports` and `/api/teams/{id}/opponents`, described in `backend/README.md`. A coach

@@ -9,6 +9,8 @@ interface MockInvitation extends Invitation {
   token: string
   team_id: string
   status: 'pending' | 'accepted' | 'expired'
+  /** Missing in data that an older version stored. */
+  expires_at?: string
 }
 
 interface MockDb {
@@ -56,6 +58,8 @@ function sampleUser(id: string, name: string, email: string, memberships: Member
   return { user_id: id, name, email, is_admin: isAdmin, memberships, password: SAMPLE_PASSWORD }
 }
 
+export const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
+
 function createSeed(): MockDb {
   return {
     users: [
@@ -91,6 +95,7 @@ function createSeed(): MockDb {
         team_name: 'ITU Football',
         role: 'player',
         status: 'pending',
+        expires_at: inDays(5),
       },
       {
         token: 'expired-invitation',
@@ -99,6 +104,7 @@ function createSeed(): MockDb {
         team_name: 'ITU Football',
         role: 'player',
         status: 'expired',
+        expires_at: inDays(-2),
       },
       {
         token: 'analyst-invitation',
@@ -107,6 +113,7 @@ function createSeed(): MockDb {
         team_name: 'ITU Football',
         role: 'analyst',
         status: 'pending',
+        expires_at: inDays(5),
       },
     ],
     resetTokens: [],

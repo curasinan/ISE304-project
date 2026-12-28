@@ -1,9 +1,12 @@
 import type { MetricId } from '../../api/types'
 
-interface Metric {
+/** The colours of two compared players. */
+export const PLAYER_COLORS = ['#1f8a50', '#4f6fd0']
+
+export interface Metric {
   id: MetricId
   label: string
-  unit?: '%'
+  unit?: '%' | ' m'
   decimals?: number
   teamOnly?: boolean
   playerOnly?: boolean

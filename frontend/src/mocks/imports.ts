@@ -122,7 +122,7 @@ function nextStep(job: StoredJob): StoredJob {
 const toJob = ({ source_match_id: _id, match_date: _date, season_label: _season, ...job }: StoredJob): ImportJob => job
 
 /** The user and the season, or the error for somebody who may not import into this team. */
-function checkTeam(request: Request, teamId: unknown, seasonId?: unknown) {
+export function checkTeam(request: Request, teamId: unknown, seasonId?: unknown) {
   const user = currentUser(request)
   if (!user) return { error: unauthorized() }
   const membership = user.memberships.find((m) => m.team_id === teamId)
@@ -200,7 +200,7 @@ export function checkFile(text: string, isCsv: boolean, teams: string[]): FileIs
   ])
 }
 
-const plain = (text: string) => text.toLowerCase().normalize('NFKD').replaceAll(/\p{M}/gu, '')
+export const plain = (text: string) => text.toLowerCase().normalize('NFKD').replaceAll(/\p{M}/gu, '')
 
 export const importHandlers = [
   http.get('*/api/import-sources/:source/matches', ({ request, params }) => {

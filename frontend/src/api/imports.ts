@@ -34,7 +34,7 @@ export function useImportJobs(teamId: string) {
   // A new match changes everything that is read from the library.
   useEffect(() => {
     if (!imported) return
-    for (const key of ['matches', 'import-offers', 'library-players', 'opponents']) {
+    for (const key of ['matches', 'import-offers', 'library-players', 'opponents', 'scouting']) {
       queryClient.invalidateQueries({ queryKey: [key] })
     }
   }, [imported, queryClient])

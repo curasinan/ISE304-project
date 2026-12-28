@@ -1,5 +1,5 @@
-import type { MetricId, MetricValues } from '../../api/types'
-import { barLengths, formatMetric, METRICS } from './metrics'
+import type { MetricValues } from '../../api/types'
+import { barLengths, formatMetric, type Metric } from './metrics'
 
 export interface ComparedItem {
   id: string
@@ -9,10 +9,10 @@ export interface ComparedItem {
 }
 
 /** One pair of bars per metric, each with its name and value. */
-export function ComparisonChart({ items, metricIds }: { items: ComparedItem[]; metricIds: MetricId[] }) {
+export function ComparisonChart({ items, metrics }: { items: ComparedItem[]; metrics: Metric[] }) {
   return (
     <div className="space-y-5">
-      {METRICS.filter((metric) => metricIds.includes(metric.id)).map((metric) => {
+      {metrics.map((metric) => {
         const lengths = barLengths(
           metric,
           items.map((item) => item.values[metric.id]),

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useImportOffers, useStartImport } from '../../api/imports'
 import type { ImportOffer, ImportSource } from '../../api/types'
@@ -6,22 +6,12 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { QueryError } from '../../components/ui/QueryError'
 import { TextField } from '../../components/ui/TextField'
+import { useSettled } from '../../components/ui/useSettled'
 import { ImportError } from './ImportError'
 import { SeasonField } from './SeasonField'
 import { SOURCE_LABELS, type ImportTarget } from './target'
 
 const SOURCES: ImportSource[] = ['statsbomb', 'metrica', 'idsse']
-const SEARCH_DELAY_MS = 300
-
-/** The value after it has not changed for a moment, so that not every letter asks the API. */
-function useSettled(value: string) {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), SEARCH_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [value])
-  return settled
-}
 
 /** Chooses a match of an open data source and imports it (UC-04). */
 export function OpenDataImport({ membership, season, onStarted }: ImportTarget) {

@@ -7,12 +7,12 @@ invitations, matches and metrics.
 |---|---|---|
 | 1.1 | Database schema and migrations | Done; tables of the optional scope and the chat are not made yet |
 | 1.2 | Registration, login, JWT, password reset | Done |
-| 1.3 | Roles, teams, invitations, linked players | Done; the web client has no page for the members yet |
+| 1.3 | Roles, teams, invitations, linked players | Done |
 | 3.3 | Metrics API | Done on sample matches, with a first version of the metrics (see below) |
 | 2.3 | Import jobs (Celery) | Done in the API; the web client has no page yet |
-| 6.1 | Metric query tools for the assistant | Open |
-| 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model, and the web client has no page yet |
-| 10.1 | Admin API | Done; the AI use stays 0 and a quota is not enforced until the AI layer uses this database |
+| 6.1 | Metric query tools for the assistant | Done in the AI layer (Sinan), which reads the metrics API with the token of the user |
+| 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model |
+| 10.1 | Admin API | Done; the AI layer writes its use into this database and enforces the quotas |
 
 ## Start on one computer
 
@@ -73,8 +73,8 @@ contract tests of `e2e/` run against the started service:
 
 The imports are described in [docs/import-api.md](docs/import-api.md).
 
-The admin API has the paths and bodies of `frontend/README.md` on the branch of WBS-10.2. One
-answer is added to them: 409 `last_coach`, because a team always keeps a coach.
+The admin API has the paths and bodies of `frontend/README.md`. One answer is added to
+them: 409 `last_coach`, because a team always keeps a coach.
 
 The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py`.
 
@@ -82,9 +82,10 @@ The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py
 
 - `backend/Dockerfile` listens on port 8000, runs the migrations first and has a health check.
 - It needs `DATABASE_URL` and **`JWT_SECRET`** (at least 32 characters); without the secret it does
-  not start. `docker-compose.yml` does not pass `JWT_SECRET` yet.
+  not start. `docker-compose.yml` takes the secret from `backend/.env`; without one it makes a new
+  secret at every start, and everybody has to log in again.
 - `WEB_URL` is the address of the web client for the links in e-mails, `SMTP_*` the mail server.
-- Demo data: `docker compose exec -e DEMO_PASSWORD=... backend python -m app.seed`.
+- Demo data: write `DEMO_PASSWORD` into `backend/.env`; `docker compose up --detach` then adds them.
 
 ## How an import runs
 
@@ -95,6 +96,7 @@ The API checks the request, writes a row in `import_jobs` and puts its ID into t
 
 - A failed attempt is repeated twice, after 5 and 30 seconds. Then the job is `failed`, with the
   reason.
+- When the database is away, the job waits in the queue and tries again every 15 seconds.
 - When the process of a job dies, the next one takes over. When the whole container dies, that
   happens after ten minutes.
 - An uploaded file is kept, compressed, in its job until the match is stored.
@@ -123,10 +125,10 @@ The API checks the request, writes a row in `import_jobs` and puts its ID into t
   AI layer needs an endpoint that takes the statistics and returns the text, and has to accept the
   tokens of this backend (docs/contracts.md, sections 1 and 4).
 - **AI cost and quotas (Sinan).** The administrator's quota is in `teams.monthly_ai_quota_micro_usd`
-  (null: the default), and the use is read from `ai_usage`. The gateway still keeps both in its own
-  SQLite file. It needs a `UsageStore` on this database (docs/contracts.md, section 2); until then
-  a changed quota has no effect on the assistant (FR-37, FR-41). The default quota and the budget
-  are `AI_DEFAULT_QUOTA_USD` and `AI_MONTHLY_BUDGET_USD` and have to be the same on both sides.
+  (null: the default), and the use is read from `ai_usage`. The gateway uses the same two
+  tables (docs/contracts.md, section 2), so a changed quota counts at once (FR-37, FR-41). The
+  default quota and the budget are `AI_DEFAULT_QUOTA_USD` and `AI_MONTHLY_BUDGET_USD` and have to
+  be the same on both sides.
 - **Storage (FR-41)** is an estimate: rows of events and reports times their usual size.
 - **Differences from the ER diagram.** Added: `events.recipient_id` (pass network), scores of a
   match, shirt number and line-up order, `users.token_version` (ends sessions). The quota is in

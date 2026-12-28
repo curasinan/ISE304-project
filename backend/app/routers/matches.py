@@ -51,6 +51,7 @@ def get_match(match_id: str, user: CurrentUser, db: Db) -> MatchDetail:
     )
     return MatchDetail(
         **MatchSummary.model_validate(match).model_dump(),
+        team_id=match.team_id,
         season_label=match.season.label,
         periods=list(periods),
         players=[

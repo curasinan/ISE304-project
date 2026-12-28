@@ -522,4 +522,4 @@ expected = "The prompt comes from the repository, its version is computed from i
 id = "OB-10"
 section = "D"
 title = "Dashboard and alerts"
-expected = "Every metric that the Grafana dashboard and the Prometheus alerts name is one that the service exports."
+expected = "Every metric that the Grafana dashboards and the Prometheus alerts name is one that the AI service or the backend exports, and every alert has a test of its own."

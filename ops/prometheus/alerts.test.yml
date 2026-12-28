@@ -126,3 +126,69 @@ tests:
             exp_annotations:
               summary: "82% of the budget of this month is spent."
               description: At the limit every question is refused until the next month (config/models.toml, system_monthly_usd).
+
+  - name: the backend is gone
+    interval: 1m
+    input_series:
+      - {series: 'up{job="tacticlens-backend", instance="backend:8000"}', values: "1 1 1 0 0 0"}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: BackendDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: BackendDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tacticlens-backend, instance: "backend:8000"}
+            exp_annotations:
+              summary: The backend does not answer.
+              description: Nobody can log in, and no question can be answered. Look at the log of the container backend and at PostgreSQL (container db).
+
+  - name: every tenth request to the backend fails; the checks of Docker hide nothing
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-backend", route="/api/reports", method="POST", status="500"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-backend", route="/api/matches", method="GET", status="200"}', values: "0+9x30"}
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-backend", route="/api/health", method="GET", status="200"}', values: "0+600x30"}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: BackendRequestsFail
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: More than one request in twenty to the backend fails.
+              description: The table "Failed requests by address" of the application dashboard shows which. The log of the container backend has the error.
+
+  - name: a single error, requests that are refused, and errors of the AI service are none of the backend
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-backend", route="/api/reports", method="POST", status="500"}', values: "0x20 1x10"}
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-backend", route="/api/auth/me", method="GET", status="401"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_requests_total{job="tacticlens-ai", route="/assistant/ask", method="POST", status="503"}', values: "0+5x30"}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: BackendRequestsFail, exp_alerts: []}
+
+  - name: the metrics of a match take 2 seconds
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET", le="1.0"}', values: "0x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET", le="2.5"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET", le="+Inf"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_count{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET"}', values: "0+1x30"}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: MatchMetricsSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: The metrics of a match take longer than 1 second (NFR-04).
+              description: More than one read in twenty took longer. The assistant reads the same address, so its answers get slower too.
+
+  - name: the metrics are fast enough while another address is slow
+    interval: 1m
+    input_series:
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET", le="1.0"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET", le="+Inf"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_count{job="tacticlens-backend", route="/api/matches/{match_id}/metrics", method="GET"}', values: "0+1x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/reports", method="POST", le="1.0"}', values: "0x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/reports", method="POST", le="+Inf"}', values: "0+9x30"}
+      - {series: 'tacticlens_http_request_duration_seconds_count{job="tacticlens-backend", route="/api/reports", method="POST"}', values: "0+9x30"}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: MatchMetricsSlow, exp_alerts: []}

@@ -1,7 +1,8 @@
-# What somebody has to look at. The dashboard shows the alerts that fire; nothing sends a
+# What somebody has to look at. The dashboards show the alerts that fire; nothing sends a
 # message (docs/deploy.md says how to add that).
 #
-# Every counter starts at zero with all its series, so the first error is an increase too.
+# The counters start at zero with every error that the alerts ask about, so the first one is an
+# increase too.
 
 groups:
   - name: tacticlens-ai
@@ -63,3 +64,34 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of the budget of this month is spent."
           description: At the limit every question is refused until the next month (config/models.toml, system_monthly_usd).
+
+  - name: tacticlens-backend
+    rules:
+      - alert: BackendDown
+        expr: up{job="tacticlens-backend"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The backend does not answer.
+          description: Nobody can log in, and no question can be answered. Look at the log of the container backend and at PostgreSQL (container db).
+
+      - alert: BackendRequestsFail
+        expr: |
+          sum(increase(tacticlens_http_requests_total{job="tacticlens-backend", route!="/api/health", status=~"5.."}[15m]))
+            / sum(increase(tacticlens_http_requests_total{job="tacticlens-backend", route!="/api/health"}[15m])) > 0.05
+          and sum(increase(tacticlens_http_requests_total{job="tacticlens-backend", route!="/api/health", status=~"5.."}[15m])) >= 3
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: More than one request in twenty to the backend fails.
+          description: The table "Failed requests by address" of the application dashboard shows which. The log of the container backend has the error.
+
+      - alert: MatchMetricsSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(tacticlens_http_request_duration_seconds_bucket{job="tacticlens-backend", route="/api/matches/{match_id}/metrics"}[15m]))) > 1
+          and sum(increase(tacticlens_http_request_duration_seconds_count{job="tacticlens-backend", route="/api/matches/{match_id}/metrics"}[15m])) >= 5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The metrics of a match take longer than 1 second (NFR-04).
+          description: More than one read in twenty took longer. The assistant reads the same address, so its answers get slower too.

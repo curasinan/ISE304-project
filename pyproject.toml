@@ -38,7 +38,7 @@ build-backend = "uv_build"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "scripts", "evals"]
+src = ["src", "tests", "scripts", "evals", "ops/backend"]
 
 [tool.ruff.lint]
 # Explicit selection: since ruff 0.16 the default set is ~400 rules and changes
@@ -54,7 +54,7 @@ allowed-confusables = ["ı"]
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["scripts", "tests", "evals"]
+pythonpath = ["scripts", "tests", "evals", "ops/backend"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -70,9 +70,9 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-# All code of this layer: the service, the evaluation and the scripts, also files that no
-# test imports. Code that only runs in another process counts as not covered.
-source = ["src/tacticlens_ai", "evals", "scripts"]
+# All code of this layer: the service, the evaluation, the scripts and what docker-compose.yml
+# puts around the backend, also files that no test imports. Code that only runs in another process counts as not covered.
+source = ["src/tacticlens_ai", "evals", "scripts", "ops/backend"]
 branch = true
 
 [tool.coverage.report]

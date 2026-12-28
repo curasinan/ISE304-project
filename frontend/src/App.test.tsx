@@ -93,6 +93,12 @@ describe('layout', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('names the data sources and shows the logo of StatsBomb (NFR-17)', async () => {
+    renderApp('/matches', { as: 'user-murat' })
+    expect(await screen.findByText(/StatsBomb Open Data, Metrica Sports, IDSSE/)).toBeInTheDocument()
+    expect(screen.getByAltText('StatsBomb')).toBeInTheDocument()
+  })
+
   it('has a page for unknown addresses', async () => {
     renderApp('/unknown')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()

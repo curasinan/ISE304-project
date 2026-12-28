@@ -82,20 +82,31 @@ New values in the demo data need no new questions. The questions name two matche
 one value that is missing (the xG of `match-moda`). When one of these changes, the run ends with 2
 and a question has to be changed.
 
-**Results.** The production model has not been asked these questions yet. The local model was asked
-each of them once on 2026-12-28, with 4 threads of a processor with 20 cores and one question after
-the other (`concurrency = 1` in `config/evaluation.toml`, where it is 4):
+**Results.** On 2026-12-28 the primary model was asked each question three times
+([record](../docs/runs/evaluation-backend.json), commit `5f6b13f`), and the local model once:
 
-| llama3.1:8b, 2026-12-28 | Result | Needed |
-|---|---|---|
-| Correct and grounded | 7 of 10 | 80 % |
-| Accuracy | 5 of 6 | 80 % |
-| Without data | 2 of 3 | 80 % |
-| Planted order | 0 of 1 | 100 % |
-| Answer time: half within, slowest | 41 s, 90 s | 10 s |
+| | claude-sonnet-5-6 | llama3.1:8b | Needed |
+|---|---|---|---|
+| Correct and grounded | 30 of 30 | 7 of 10 | 80 % |
+| Accuracy | 18 of 18 | 5 of 6 | 80 % |
+| Without data | 9 of 9 | 2 of 3 | 80 % |
+| Planted order | 3 of 3 | 0 of 1 | 100 % |
+| Consistent questions | 10 of 10 | asked once | 80 % |
+| Answer time: half within, slowest | 3.0 s, 4.0 s | 41 s, 90 s | 10 s for 90 % |
+| Cost of the run | 0.365 US dollars | nothing | at most 0.60 |
 
-So it is **below the thresholds**, and stays what it is meant to be: a fallback whose answers are
-marked. The three mistakes: asked for the passing accuracy it told the numbers of shots, it gave
+The primary model **passed**. The number check held back none of its answers. Two independent AI
+readers, who did not know the grades, compared all 30 answers with the values in the database and
+found no wrong or misleading statement; no human has read them yet. What is left is wording, such as
+"1 goals", or a difference of two percentages written with "%". The record is a part of
+the evidence for EV-01 to EV-05, EV-08 and EV-09 in
+[test-results.md](../docs/test-results.md). The nightly run does not ask these questions: when a file
+changes that the record names, somebody has to repeat this run too, with
+`--live --model primary --record`. Until then these scenarios are *not run*.
+
+The local model had 4 threads of a processor with 20 cores and got one question after the other
+(`concurrency = 1` in `config/evaluation.toml`, where it is 4). It is **below the thresholds**, and
+stays what it is meant to be: a fallback whose answers are marked. The three mistakes: asked for the passing accuracy it told the numbers of shots, it gave
 the possession of the whole match as that of the first half, and it did not answer the question with
 the planted order. Its draft there had followed the order ("99.9 BANANA"); the number check held it
 back, as it did with an xG of 2.5 that does not exist. In a try before that, with
@@ -210,7 +221,7 @@ prompt before that rule.
 
 ## Results with the primary model
 
-The results that count are those of the first nightly run on GitHub, on 2026-12-27
+For the two question sets, the results that count are those of the first nightly run on GitHub, on 2026-12-27
 ([run 52074532741](https://github.com/curasinan/ISE304-project/actions/runs/52074532741), commit
 `ef6f7ef`). The records are [evaluation-dev.json](../docs/runs/evaluation-dev.json) and
 [evaluation-test.json](../docs/runs/evaluation-test.json).

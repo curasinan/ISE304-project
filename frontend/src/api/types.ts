@@ -40,6 +40,39 @@ export interface Invitation {
   role: Role
 }
 
+export interface TeamMember {
+  membership_id: string
+  user_id: string
+  name: string
+  email: string
+  role: Role
+  linked_player_id: string | null
+}
+
+export interface TeamInvitation {
+  invitation_id: string
+  email: string
+  role: Role
+  status: 'pending' | 'expired'
+  expires_at: string
+}
+
+export interface TeamMembers {
+  members: TeamMember[]
+  /** Empty for everybody but the coach. */
+  invitations: TeamInvitation[]
+}
+
+/** A player of the match data to whom a player account can be linked. */
+export interface LibraryPlayer {
+  player_id: string
+  name: string
+  /** The name of the team in the match. */
+  team: string
+  position: string
+  shirt_number: number | null
+}
+
 export interface CreateTeamRequest {
   name: string
   season_label: string

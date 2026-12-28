@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { renderApp, submitLogin } from '../../test/renderApp'
 
@@ -25,7 +25,7 @@ describe('create an account (UC-01)', () => {
     await user.type(screen.getByLabelText('Team name'), 'Ada United')
     await user.click(screen.getByRole('button', { name: 'Create team' }))
 
-    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Ada United' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /Ada United/, selected: true })).toBeInTheDocument()
   })
 
@@ -54,8 +54,8 @@ describe('open an invitation (UC-01 A1, UC-03 A1)', () => {
     await submitRegistration(user, 'Kerem Demir', 'kickoff2026')
     await screen.findByText(/Your account was created/)
     await submitLogin(user, 'kerem.demir@itu.edu.tr', 'kickoff2026')
-    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
-    expect(screen.getByText('player')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ITU Football' })).toBeInTheDocument()
+    expect(within(screen.getAllByRole('banner')[0]).getByText('player')).toBeInTheDocument()
   })
 
   it('lets an existing user sign in and accept', async () => {
@@ -63,8 +63,8 @@ describe('open an invitation (UC-01 A1, UC-03 A1)', () => {
     await user.click(await screen.findByRole('link', { name: 'Sign in to accept' }))
     await submitLogin(user, 'elif.demir@example.com')
     await user.click(await screen.findByRole('button', { name: 'Accept invitation' }))
-    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
-    expect(screen.getByText('analyst')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ITU Football' })).toBeInTheDocument()
+    expect(within(screen.getAllByRole('banner')[0]).getByText('analyst')).toBeInTheDocument()
   })
 
   it('refuses an invitation of somebody else', async () => {

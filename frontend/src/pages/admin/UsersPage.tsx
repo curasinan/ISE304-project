@@ -4,8 +4,8 @@ import { toApiError } from '../../api/client'
 import type { AdminMembership, AdminUser, Role } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Alert } from '../../components/ui/Alert'
-import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
+import { Confirm } from '../../components/ui/Confirm'
 import { QueryError } from '../../components/ui/QueryError'
 import { matchesSearch } from './format'
 import { SearchField } from './SearchField'
@@ -192,21 +192,15 @@ export function UsersPage() {
                   {change?.user.user_id === user.user_id && (
                     <tr>
                       <td colSpan={4} className="pb-4">
-                        <div
-                          role="group"
-                          aria-label="Confirm the change"
-                          className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3"
+                        <Confirm
+                          label="Confirm the change"
+                          action={change.button}
+                          disabled={isSaving}
+                          onCancel={() => setChange(null)}
+                          onConfirm={() => confirm(change)}
                         >
-                          <span className="mr-auto">{change.question}</span>
-                          <span className="flex gap-3">
-                            <Button autoFocus variant="secondary" className="py-2" onClick={() => setChange(null)}>
-                              Cancel
-                            </Button>
-                            <Button className="py-2" disabled={isSaving} onClick={() => confirm(change)}>
-                              {change.button}
-                            </Button>
-                          </span>
-                        </div>
+                          {change.question}
+                        </Confirm>
                       </td>
                     </tr>
                   )}

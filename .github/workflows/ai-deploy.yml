@@ -1,0 +1,47 @@
+# Deploys main to the server after every merge (FR-47) and asks the public address.
+#
+# It does nothing until the owner of the repository has set the variable DEPLOY_HOST, and stops
+# deploying when the variable is removed (docs/deploy.md, "In a cloud"). In this file the key of
+# the server reaches one step, and only on main; a pull request never runs it. Who may push a
+# branch to this repository could still read the key with a workflow of their own.
+name: AI layer (deployment)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One after the other, and none is cut off in the middle of a new start.
+concurrency:
+  group: ai-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy main to the server
+    if: ${{ vars.DEPLOY_HOST != '' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bring the server to this commit
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          (umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy)
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$DEPLOY_USER@$DEPLOY_HOST" "sh '$DEPLOY_PATH/scripts/deploy.sh' '$GITHUB_SHA'"
+      - name: Ask the public address
+        env:
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+        run: python3 scripts/check_public.py "$DEPLOY_URL"

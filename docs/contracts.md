@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.20 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.21 (2026-12-29). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.20 records in section 6 the failed
+yet is in the status table in `README.md`. Version 0.21 records in sections 6 and 8 the files of the deployment to a server; nothing is
+deployed. Version 0.20 records in section 6 the failed
 evaluations of 2026-12-27 and 2026-12-28 and decision 7, on starting such an evaluation again.
 Version 0.19 records the worker of the import jobs
 (section 8) and what the assistant can say about an imported match (section 3). Version 0.18 records in section 8 what is around the backend
@@ -1060,7 +1061,9 @@ below hold in any case:
   image build and a start of the containers of the whole system), `ai-audit.yml` (NFR-01;
   it fails for any known vulnerability in the packages of the service, and for a high or
   critical one in those of the evaluation),
-  `ai-eval-pr.yml` and `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, with the
+  `ai-eval-pr.yml`, `ai-eval-nightly.yml` and `ai-deploy.yml` (deploys `main` to a server
+  over SSH; it has not run yet and does nothing without the variable `DEPLOY_HOST`; section 8).
+  `ai-ci.yml` has passed on GitHub, with the
   coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
   (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed three more times, for two pull
@@ -1083,7 +1086,8 @@ below hold in any case:
   renames one of these jobs has to change the rule too, or no pull request can be merged.
   `ai-audit.yml` stays out of the rule, and Mehmet's review of pull request 21 agrees: a newly
   published vulnerability turns it red without any change here, and it would then block every merge.
-- Lint, tests and the image build need no secret.
+- Lint, tests and the image build need no secret. The deployment needs the secrets
+  `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`; they are not set yet (`docs/deploy.md`).
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
   merge is never allowed without a result. Proposal: when the secret is
@@ -1272,8 +1276,9 @@ and the checks and tests that name them have to go too. Without `sample_report.p
   still: Celery has no address that Prometheus could read. `docker compose ps` and
   `scripts/check_stack.py` show whether it is healthy, and the list of imports shows jobs that wait.
 - WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
-  the steps in `docs/deploy.md` and deploys nothing, on the decision of its owner. Open: when,
-  and where.
+  the steps in `docs/deploy.md` and has the files for them (`docker-compose.cloud.yml`,
+  `scripts/deploy.sh`, the workflow `ai-deploy.yml`). Nothing is deployed until the owner names
+  a server in the settings of the repository. Open: when, and where.
 - With Langfuse keys, questions, answers and tool results leave the system for
   Langfuse (EU region by default). They can contain names of players; no user, team
   or match ID is sent. `TACTICLENS_TRACE_CONTENT=false` keeps the texts here. Open

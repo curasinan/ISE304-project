@@ -22,6 +22,7 @@ ROOT = Path(__file__).parents[1]
 FILES = sorted((ROOT / ".github/workflows").glob("ai-*.yml"))
 PR, NIGHTLY, CI, AUDIT = "ai-eval-pr", "ai-eval-nightly", "ai-ci", "ai-audit"
 # FR-43: below 80 % the build fails.
+SOURCES = ["src/tacticlens_ai", "evals", "scripts", "ops/backend"]
 TESTS_WITH_COVERAGE = (
     "uv run --locked pytest --cov --cov-fail-under=80 --cov-report=term-missing:skip-covered"
 )
@@ -150,7 +151,7 @@ def test_the_tests_that_need_a_database_are_not_skipped_in_the_build() -> None:
 
 def test_the_coverage_counts_all_code_of_this_layer_and_none_of_the_tests() -> None:
     settings = Coverage(data_file=None, config_file=str(ROOT / "pyproject.toml"))
-    assert settings.get_option("run:source") == ["src/tacticlens_ai", "evals", "scripts"]
+    assert settings.get_option("run:source") == SOURCES
     assert settings.get_option("run:branch") is True
     # Each of these would raise the number without a single new test.
     for left_out in ("run:omit", "run:include", "report:omit", "report:include"):
@@ -159,7 +160,7 @@ def test_the_coverage_counts_all_code_of_this_layer_and_none_of_the_tests() -> N
     assert settings.get_option("report:precision") == 2
 
 
-@pytest.mark.parametrize("source", ["src/tacticlens_ai", "evals", "scripts"])
+@pytest.mark.parametrize("source", SOURCES)
 def test_a_file_that_no_test_imports_is_counted_too(source: str) -> None:
     # coverage finds such a file only when every folder below the source is a package.
     files = [f for f in (ROOT / source).rglob("*.py") if "node_modules" not in f.parts]
@@ -182,6 +183,19 @@ def test_the_alerts_are_tested_with_the_prometheus_that_is_shipped() -> None:
         "docker compose run --rm --no-deps --entrypoint promtool prometheus "
         "test rules /etc/prometheus/alerts.test.yml"
     )
+
+
+def test_the_build_asks_the_assistant_about_the_demo_matches_of_the_backend() -> None:
+    lines = commands(CI)
+    order = [
+        # First without backend/.env, as after a fresh clone (NFR-16), then with demo accounts.
+        "python3 scripts/check_stack.py --without-ollama",
+        'echo "DEMO_PASSWORD=$(openssl rand -hex 16)-1a" > backend/.env',
+        "docker compose up --detach --wait --wait-timeout 120 backend",
+        'docker compose logs backend | grep "Sample report made."',
+        "uv run --locked python evals/run_real_tools.py",  # without --live: it costs nothing
+    ]
+    assert [line for line in lines if line in order] == order
 
 
 def test_the_tests_that_need_promptfoo_are_not_skipped_in_the_build() -> None:

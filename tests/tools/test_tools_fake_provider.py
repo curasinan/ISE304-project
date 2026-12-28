@@ -70,6 +70,13 @@ async def test_as02_shots_returns_the_shot_statistics_and_xg_of_one_team(
 
     assert values(own) == {"shots": 14, "shots_on_target": 6, "goals": 2, "xg": 1.87}
     assert [type(stat.value) for stat in own.stats] == [int, int, int, float]
+    # The model reads the names, and nothing else would notice that two of them are exchanged.
+    assert {stat.id: (stat.name, stat.unit) for stat in own.stats} == {
+        "shots": ("Shots", ""),
+        "shots_on_target": ("Shots on target", ""),
+        "goals": ("Goals", ""),
+        "xg": ("xG", ""),
+    }
     assert {stat.team for stat in own.stats} == {"Kartal SK"}
 
 
@@ -85,6 +92,14 @@ async def test_as02_player_summary_returns_the_statistics_of_one_player(
         "shots": 4,
         "goals": 1,
         "xg": 0.92,
+    }
+    assert {stat.id: (stat.name, stat.unit) for stat in output.stats} == {
+        "minutes": ("Minutes played", ""),
+        "passes": ("Passes", ""),
+        "progressive_passes": ("Progressive passes", ""),
+        "shots": ("Shots", ""),
+        "goals": ("Goals", ""),
+        "xg": ("xG", ""),
     }
     assert {stat.player for stat in output.stats} == {"Emre Demir"}
     assert {stat.team for stat in output.stats} == {"Kartal SK"}

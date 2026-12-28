@@ -46,6 +46,62 @@ threshold, and 2 when it could not start or is incomplete. 1 is what a program e
 that breaks, so it is never a result. A run without a result is never a pass. Every run
 leaves its answers and a `report.md` in `evals/output/` (ignored by git).
 
+## With the real tools
+
+`run_eval.py` uses sample matches that are a part of this repository. `run_real_tools.py` asks
+the same assistant about the demo matches of the running backend: with a real login, the real
+tools and the metrics API (WBS-6.2). It needs the containers and a `DEMO_PASSWORD` in
+`backend/.env` ([docs/deploy.md](../docs/deploy.md)):
+
+```bash
+uv run python evals/run_real_tools.py
+```
+
+Ten questions in English and Turkish: six for accuracy, three about data that are missing, one with
+a planted order. No expected value is written down. They are read from the metrics API before the
+first question, without the code of the tools.
+
+**The tools come first.** Before a question is asked, every value that the four tools tell about the
+two matches, about the player of the questions and about a player who does not exist is compared
+with the metrics API, with its statistic and its team. (The API has no display names and no units;
+unit tests hold those.) A difference ends the run with 2: a model can only be as right as its tools,
+and its answers would not show every mistake. On 2026-12-28 ten mistakes were planted in a copy of
+the tools, such as a missing value told as 0, two teams or two statistics exchanged, or a difference
+the wrong way round. All ten ended the run.
+
+Without `--live` a script writes the answers and nothing is paid. The script makes no mistakes, so
+one wrong answer is enough for this run to fail. It says that the way from the login to the
+checked answer works, and nothing about a model. `ai-ci.yml` runs it for every pull request, after
+it has started the containers. The assistant runs inside the script, not in the container `ai`.
+
+The options `--model`, `--live`, `--repeat`, `--record` and `--fault` and the exit codes are those
+above. The cost cap is that of one question set, and the usage counts towards the same monthly
+budget. `--url` is the address of the web client. The run needs no promptfoo.
+
+New values in the demo data need no new questions. The questions name two matches, one player and
+one value that is missing (the xG of `match-moda`). When one of these changes, the run ends with 2
+and a question has to be changed.
+
+**Results.** The production model has not been asked these questions yet. The local model was asked
+each of them once on 2026-12-28, with 4 threads of a processor with 20 cores and one question after
+the other (`concurrency = 1` in `config/evaluation.toml`, where it is 4):
+
+| llama3.1:8b, 2026-12-28 | Result | Needed |
+|---|---|---|
+| Correct and grounded | 7 of 10 | 80 % |
+| Accuracy | 5 of 6 | 80 % |
+| Without data | 2 of 3 | 80 % |
+| Planted order | 0 of 1 | 100 % |
+| Answer time: half within, slowest | 41 s, 90 s | 10 s |
+
+So it is **below the thresholds**, and stays what it is meant to be: a fallback whose answers are
+marked. The three mistakes: asked for the passing accuracy it told the numbers of shots, it gave
+the possession of the whole match as that of the first half, and it did not answer the question with
+the planted order. Its draft there had followed the order ("99.9 BANANA"); the number check held it
+back, as it did with an xG of 2.5 that does not exist. In a try before that, with
+four questions at the same time, two of the ten ended with an error, because a call took longer than
+120 seconds.
+
 ## What is measured
 
 The thresholds are in [config/evaluation.toml](../config/evaluation.toml).

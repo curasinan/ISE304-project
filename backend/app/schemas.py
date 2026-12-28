@@ -322,3 +322,47 @@ class PlatformUsageOut(BaseModel):
     active_users: int
     monthly_budget_usd: float
     teams: list[TeamUsageOut]
+
+
+class OfferOut(BaseModel):
+    source_match_id: str
+    competition: str
+    season: str | None
+    match_date: date | None
+    home_team: str
+    away_team: str
+    home_score: int | None
+    away_score: int | None
+    # Set when the team has the match already (UC-04 A1).
+    match_id: str | None
+
+
+class CatalogueOut(BaseModel):
+    attribution: str
+    total: int
+    matches: list[OfferOut]
+
+
+class ImportRequest(BaseModel):
+    team_id: str
+    season_id: str
+    source: Literal["statsbomb", "metrica", "idsse"]
+    source_match_id: str
+    match_date: date | None = None  # only used when the source has none
+
+
+class ImportJobOut(BaseModel):
+    job_id: str
+    team_id: str
+    season_id: str
+    source: str
+    title: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    attempts: int
+    max_attempts: int
+    error_message: str | None
+    match_id: str | None
+    requested_by: str | None
+    created_at: datetime
+    updated_at: datetime
+    can_retry: bool

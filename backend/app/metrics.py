@@ -14,7 +14,7 @@ LENGTH, WIDTH = 105.0, 68.0
 SHOOT_OUT = 5  # the period of a penalty shoot-out; it counts for nothing here
 DEFENSIVE = {"tackle", "interception", "challenge", "foul"}
 # Everything else is an action with the ball (heatmap, average positions).
-NOT_AN_ACTION = {"substitution"}
+NOT_AN_ACTION = {"substitution", "card", "other"}
 
 Values = dict[str, float | int | None]
 
@@ -67,6 +67,9 @@ def _count(events: Sequence[Event], condition: Callable[[Event], bool]) -> int:
 
 def _team_values(own: Sequence[Event], other: Sequence[Event]) -> Values:
     own_passes, other_passes = _passes(own), _passes(other)
+    shots = _shot_values(own)
+    # The goals of a team are the score of the match, those of its players are not.
+    shots["goals"] += sum(e.type == "own_goal" for e in other)
     # The opponent's own 60 % of the pitch, seen from each team's direction of attack.
     allowed = _count(other_passes, lambda p: p.x <= 0.6 * LENGTH)
     defended = _count(own, lambda e: e.type in DEFENSIVE and e.x >= 0.4 * LENGTH)
@@ -75,7 +78,7 @@ def _team_values(own: Sequence[Event], other: Sequence[Event]) -> Values:
     return {
         "possession": percent(len(own_passes), len(own_passes) + len(other_passes)),
         **_pass_values(own),
-        **_shot_values(own),
+        **shots,
         "ppda": round(allowed / defended, 1) if defended else None,
         "field_tilt": percent(own_third, own_third + other_third),
     }

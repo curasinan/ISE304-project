@@ -55,10 +55,6 @@ services:
       # What the admin panel shows. The limits that count are in config/models.toml.
       AI_DEFAULT_QUOTA_USD: "5"
       AI_MONTHLY_BUDGET_USD: "45"
-      PYTHONPATH: /opt/tacticlens
-    # monitored.py adds GET /metrics for Prometheus, sample_report.py a report to the demo data.
-    # Both stand around the backend, which is not changed by them.
-    volumes: ["./ops/backend:/opt/tacticlens:ro"]
     # Without JWT_SECRET, the key that signs the logins is a new one at every start. There is no
     # fixed one here: whoever reads it could log in as anybody.
     command:
@@ -71,12 +67,9 @@ services:
           export JWT_SECRET
         fi
         alembic upgrade head
-        if [ -n "$$DEMO_PASSWORD" ]; then
-          python -m app.seed
-          python -m sample_report || echo "The backend starts without the sample report."
-        fi
+        if [ -n "$$DEMO_PASSWORD" ]; then python -m app.seed; fi
         # Without the list of all requests: the address of an invitation holds its token.
-        exec uvicorn --factory monitored:create_app --host 0.0.0.0 --port 8000 --no-access-log
+        exec uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --no-access-log
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -84,6 +77,28 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  worker:  # the import jobs, one after the other in two processes
+    build: ./backend
+    image: tacticlens-backend:local  # the image of the backend
+    restart: unless-stopped
+    environment:  # it needs no secret
+      DATABASE_URL: *database
+      REDIS_URL: redis://redis:6379/0
+    command: [celery, -A, app.worker, worker, --concurrency, "2", --loglevel, INFO]
+    healthcheck:  # instead of the one in the image, which asks the API
+      test: [CMD-SHELL, "celery -A app.worker inspect ping -d celery@$$HOSTNAME"]
+      interval: 60s
+      timeout: 20s
+      start_period: 60s
+      start_interval: 5s
+    depends_on: {backend: {condition: service_healthy}}  # it makes the tables
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s  # an import that is running may finish
     logging: *logging
 
   db:
@@ -181,7 +196,6 @@ services:
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
-      - --config.auto-reload  # Docker does not notice that a file has changed
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
     ports: ["127.0.0.1:${TACTICLENS_PROMETHEUS_PORT:-9190}:9090"]
@@ -202,13 +216,13 @@ services:
     ports: ["127.0.0.1:${TACTICLENS_GRAFANA_PORT:-3100}:3000"]
     environment:
       # Whoever can open the page may look, and nobody can change anything: there is no
-      # account at all, so there is no default password either. The dashboards are files.
+      # account at all, so there is no default password either. The dashboard is a file.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_AUTH_BASIC_ENABLED: "false"
       GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/tacticlens/dashboards/application.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/tacticlens/dashboards/ai-layer.json
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"

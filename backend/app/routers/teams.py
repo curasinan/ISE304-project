@@ -22,9 +22,11 @@ from app.schemas import (
     MembershipOut,
     SeasonOut,
     SeasonRequest,
+    SeasonSummaryOut,
     TeamInvitationOut,
     TeamMembersOut,
 )
+from app.season_summary import season_summary
 from app.security import clean_email, new_link_token
 
 router = APIRouter(prefix="/api", tags=["teams"])
@@ -49,6 +51,18 @@ def add_season(team_id: str, body: SeasonRequest, user: CurrentUser, db: Db) -> 
     except IntegrityError:
         raise ApiError(409, "season_exists", "The team has this season already.", "label") from None
     return SeasonOut.model_validate(season)
+
+
+@router.get("/teams/{team_id}/seasons/{season_id}/players")
+def get_season_summary(team_id: str, season_id: str, user: CurrentUser, db: Db) -> SeasonSummaryOut:
+    """The player summaries of the season (FR-12): both teams of every match in the library."""
+    team_membership(db, user, team_id, "coach", "analyst")
+    season = db.scalar(select(Season).filter_by(season_id=season_id, team_id=team_id))
+    if season is None:
+        raise ApiError(404, "season_not_found", "The team has no such season.")
+    return SeasonSummaryOut(
+        season_id=season_id, label=season.label, **season_summary(db, season_id)
+    )
 
 
 @router.get("/teams/{team_id}/members")

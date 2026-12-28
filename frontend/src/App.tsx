@@ -15,6 +15,7 @@ import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
+import { ImportPage } from './pages/import/ImportPage'
 import { ComparePage } from './pages/matches/ComparePage'
 import { HeatmapsPage } from './pages/matches/HeatmapsPage'
 import { MatchesPage } from './pages/matches/MatchesPage'
@@ -31,6 +32,7 @@ import { TeamPage } from './pages/team/TeamPage'
 const PAGES: Record<string, ReactNode> = {
   '/team': <TeamPage />,
   '/matches': <MatchesPage />,
+  '/import': <ImportPage />,
   '/analyst': <AnalystPage />,
   '/reports': <ReportsPage />,
 }

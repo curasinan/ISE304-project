@@ -100,6 +100,15 @@ uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 
+### Import
+
+The page Import (UI-03) uses the API of `backend/docs/import-api.md`: coaches and analysts import a match of an open
+data source or upload a file in the template. The list of the jobs asks again every 2 seconds while one is not
+finished. Difference from UI-03: the progress bar only shows that a job is running, because the API has no percentage.
+In the mock API (`src/mocks/imports.ts`) the matches of the lists are invented, only some rules of an uploaded file are
+checked, and every imported match gets the same sample events and the score 2 – 1, marked "Sample data". A failed job is
+there to try "Retry import".
+
 ### Overview of a match
 
 The first tab of a match (UI-04) shows the metrics of both teams and the table of the players, read from

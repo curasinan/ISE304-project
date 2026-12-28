@@ -17,6 +17,17 @@
   --color-brand-700: #18703f;
 
   --color-away: #d0602b;
+
+  /* A progress bar without a percentage: a third of the bar moves through it. */
+  --animate-slide: slide 1.6s ease-in-out infinite;
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
 }
 
 @layer base {

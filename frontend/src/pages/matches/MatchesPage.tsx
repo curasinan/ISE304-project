@@ -7,7 +7,7 @@ import { SampleBadge } from './SampleBadge'
 import { TeamDot } from './TeamDot'
 
 export function MatchesPage() {
-  const { season } = useTeam()
+  const { membership, season } = useTeam()
   const { data: matches, error, refetch } = useMatches(season?.season_id)
 
   return (
@@ -18,6 +18,14 @@ export function MatchesPage() {
       {matches?.length === 0 && (
         <p className="rounded-xl border border-dashed border-line bg-white py-16 text-center text-sm text-muted">
           There are no matches in this season yet.
+          {membership?.role !== 'player' && (
+            <>
+              {' '}
+              <Link to="/import" className="font-semibold text-brand-700 hover:underline">
+                Import a match
+              </Link>
+            </>
+          )}
         </p>
       )}
       <ul className="space-y-3">

@@ -5,6 +5,7 @@ import { db } from '../../mocks/db'
 import { server } from '../../mocks/server'
 import { renderApp } from '../../test/renderApp'
 import { splitShare } from './metrics'
+import { playerLabel } from './players'
 
 const OVERVIEW = '/matches/match-kadikoy/overview'
 
@@ -127,13 +128,20 @@ describe('player summary (UC-06, FR-12)', () => {
           has_tracking: false,
           season_label: '2026/27',
           periods: [1, 2],
-          players: [{ player_id: 'new', name: 'Ali Kara', side: 'home', position: 'GK', shirt_number: null }],
+          players: [{ player_id: 'new', name: 'Ali Kara', side: 'home', position: '-', shirt_number: null }],
         }),
       ),
     )
     await openOverview()
-    expect(cells(/Ali Kara/)).toEqual(['–', 'GK', '–', '–', '–', '–', '–', '–'])
+    expect(cells(/Ali Kara/)).toEqual(['–', '–', '–', '–', '–', '–', '–', '–'])
     expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['LB', 'Can Aydın (LB)'],
+    ['-', 'Can Aydın'],
+  ])('labels a player with the position %s', (position, label) => {
+    expect(playerLabel({ name: 'Can Aydın', position })).toBe(label)
   })
 })
 

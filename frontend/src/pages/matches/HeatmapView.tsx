@@ -3,13 +3,14 @@ import type { HeatmapFilter, MatchDetail } from '../../api/types'
 import { HEAT_COLORS } from '../../components/pitch/colors'
 import { Heatmap } from '../../components/pitch/Heatmap'
 import { QueryError } from '../../components/ui/QueryError'
+import { playerLabel } from './players'
 import { teamName } from './shots'
 
 /** The heatmap of a team or a player with its caption. */
 export function HeatmapView({ match, filter }: { match: MatchDetail; filter: HeatmapFilter }) {
   const { data, error, refetch } = useHeatmap(match.match_id, filter)
   const player = match.players.find((p) => p.player_id === filter.player_id)
-  const subject = player ? `${player.name} (${player.position})` : teamName(match, filter.side)
+  const subject = player ? playerLabel(player) : teamName(match, filter.side)
 
   if (error) return <QueryError error={error} onRetry={refetch} />
   return (

@@ -490,7 +490,7 @@ evidence = "run"
 id = "OB-05"
 section = "D"
 title = "docker compose up"
-expected = "One command starts the web client, the backend, PostgreSQL, Redis, the AI service, Ollama, Prometheus and Grafana, the web client reaches the backend and the AI service, and the AI service asks the backend about a token."
+expected = "One command starts the web client, the backend, the worker for its imports, PostgreSQL, Redis, the AI service, Ollama, Prometheus and Grafana, the web client reaches the backend and the AI service, and the AI service asks the backend about a token."
 evidence = "run"
 
 [[scenario]]

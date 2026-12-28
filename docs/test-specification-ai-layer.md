@@ -44,8 +44,8 @@ another team) uses the flow of UC-06, because UC-11 has none for this case.
 | Test tooling, only in this file | None (`TR-01` to `TR-18`) | 18 |
 | **All scenarios** | | **78** |
 
-`BB-01` to `BB-26` and `BB-47` to `BB-58` belong to the team's end-to-end and API tests (`e2e/`); the
-next free number is `BB-59`. The unit tests of the frontend continue from `UNIT-20`.
+`BB-01` to `BB-26` and `BB-47` to `BB-65` belong to the team's end-to-end and API tests (`e2e/`); the
+next free number is `BB-66`. The unit tests of the frontend continue from `UNIT-20`.
 
 ## 2. Test plan
 
@@ -82,7 +82,8 @@ scenario falls back to *not run* and the run has to be repeated.
   backend: that it starts, that it can be reached, and that the AI layer asks it about a token. The
   questions of E2E-02 and E2E-03 are asked there too, about a match of the backend. `ai-ci.yml` also
   asks ten questions about the matches of the real backend, with scripted answers
-  ([evals/README.md](../evals/README.md#with-the-real-tools)); this check has no scenario.
+  ([evals/README.md](../evals/README.md#with-the-real-tools)), and lets the worker import a match
+  (`scripts/check_import.py`); these two checks have no scenario of their own.
 
 ### 2.3 Black box testing
 
@@ -148,14 +149,14 @@ number in brackets is the number of test functions.
 | BB-43 | EV-06 | Threshold gate | UC-16 A1 | FR-39 | `evals/test_evals_gate.py` (1); `evals/test_evals_run.py` (2) |
 | BB-44 | EV-10 | Run that cannot finish | UC-16 E1, a run that is reported as failed | FR-39 | `evals/test_evals_gate.py` (3); `evals/test_evals_host.py` (2); `evals/test_evals_run.py` (4) |
 | BB-45 | OB-06 | Continuous integration | UC-17 main, steps 2 and 3 | FR-43 (in part), NFR-15 (in part) | Recorded run |
-| BB-46 | OB-05 | docker compose up | UC-18 A1, without the worker for the import jobs | FR-46 (in part), NFR-16 (in part) | Recorded run |
+| BB-46 | OB-05 | docker compose up | UC-18 A1 | FR-46, NFR-16 (in part) | Recorded run |
 
 AS-03, AS-05, AS-06 and AS-09 are tested at the outer interface of the assistant
 (`AssistantService.ask`), whose answer the endpoint passes on unchanged; AS-11, AS-16 and AS-18 there
 and at the endpoint. Some tests of AS-03 and AS-05 call the number check or the run of a tool directly.
-OB-05 shows FR-46 with the backend, but without the worker for the import jobs (WBS-2.3), which does
-not exist yet. OB-06 shows only the part
-of FR-43 that belongs to this layer.
+OB-05 shows that every container of FR-46 starts and is healthy, the worker for the import jobs
+(WBS-2.3) included. That the worker does a job is shown by `scripts/check_import.py` in OB-06, which
+otherwise shows only the part of FR-43 that belongs to this layer.
 
 **Flows of these use cases that no scenario of this layer covers:**
 
@@ -219,13 +220,13 @@ available. Mehmet asks the team who has it.
 |  | `observability` | `events.py` (`Observers`), `metrics.py` (`ServiceMetrics`), `tracing.py` (`LangfuseTracing`), `prompts.py`, `logs.py`, `monitoring.py` | A failing monitor changes no answer; no ID, text or secret where it does not belong |
 |  | Root of the package | `main.py` (`create_app`, `build_app`), `settings.py` (`Settings`) | The service starts from its settings and stops on a wrong one |
 |  | `evals/evaluation` | `checks.py`, `gate.py`, `run.py`, `metered.py`, `host.py`, `dataset.py`, `config.py`, `library.py`, `promptfoo_hooks.py`, `stand_in.py` | Grading by code; threshold; cost cap |
-|  | `scripts` | `gen_test_results.py`, `check_stack.py`, `push_prompt.py` | The report never shows a test as passed that did not run |
+|  | `scripts` | `gen_test_results.py`, `check_stack.py`, `check_import.py`, `push_prompt.py` | The report never shows a test as passed that did not run |
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 914 test functions; with their parameters pytest counts more test cases (the
+The suite has 928 test functions; with their parameters pytest counts more test cases (the
 number is in [test-results.md](test-results.md)). 678 functions belong to a scenario through
-their name, 236 do not. An ID stands for a scenario and not for a single function. The command
+their name, 250 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -294,14 +295,15 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
 | `observability/test_tracing.py` | 10 | `observability/tracing.py` |
 | `test_backend_monitoring.py` | 13 | `ops/backend/monitored.py` |
-| `test_check_stack.py` | 11 | `scripts/check_stack.py` |
-| `test_containers.py` | 41 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_check_import.py` | 11 | `scripts/check_import.py` |
+| `test_check_stack.py` | 12 | `scripts/check_stack.py` |
+| `test_containers.py` | 42 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
 | `test_sample_report.py` | 6 | `ops/backend/sample_report.py` |
 | `test_settings.py` | 12 | `settings.py`, `.env.example` |
-| `test_workflows.py` | 19 | `ai-` files in `.github/workflows/` |
+| `test_workflows.py` | 20 | `ai-` files in `.github/workflows/` |
 
 **What is replaced, and why**
 
@@ -314,7 +316,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | Clock and waiting | A clock that the test sets, and a list that notes each wait | A new month and the waits between two tries are tested without waiting |
 | Langfuse | `tests/support/langfuse_stand_in.py`: traces go to a list, prompts to a dictionary | No account and no network is needed, and an outage can be played |
 | promptfoo, in most tests of a whole evaluation run | A function that asks the questions itself, or one that only notes that it was called. The tests that end in `_through_promptfoo` start the real one | The tests are faster and also run without Node.js |
-| Docker, in the tests of `check_stack.py` | A function that returns prepared output | The tests run on a computer without Docker |
+| Docker, in the tests of `check_stack.py` and `check_import.py` | A function that returns prepared output | The tests run on a computer without Docker |
 | Network | Blocked for every test; an attempt fails the test | No test can cause a cost by mistake |
 
 Not replaced, because they are fast and give the same result each time: SQLite, PostgreSQL (on a
@@ -381,7 +383,7 @@ belongs to the frontend. The test has to be planned for the whole system.
 
 ### 4.1 Implementation summary and test coverage
 
-- **Build:** the branch `feat/application-monitoring`, on `main` after pull request 24. A recorded
+- **Build:** the branch `feat/import-worker-checks`, on `main` after pull request 28. A recorded
   run names its own commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`; the demo matches of the
@@ -417,10 +419,10 @@ together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on
 | Code | Lines | Branches | Both together |
 |---|---|---|---|
 | The service, `src/tacticlens_ai/` | 99.7 % (2431 of 2439) | 98.2 % (499 of 508) | 99.4 % |
-| The evaluation, `evals/` | 97.3 % (1383 of 1421) | 93.0 % (385 of 414) | 96.3 % |
-| The scripts, `scripts/` | 97.2 % (555 of 571) | 95.9 % (186 of 194) | 96.9 % |
+| The evaluation, `evals/` | 97.4 % (1384 of 1421) | 93.2 % (386 of 414) | 96.5 % |
+| The scripts, `scripts/` | 97.4 % (667 of 685) | 95.4 % (206 of 216) | 96.9 % |
 | Around the backend, `ops/backend/` | 98.5 % (134 of 136) | 94.4 % (34 of 36) | 97.7 % |
-| **All code of the AI layer** | **98.6 % (4503 of 4567)** | **95.8 % (1104 of 1152)** | **98.0 %** |
+| **All code of the AI layer** | **98.6 % (4616 of 4681)** | **95.8 % (1125 of 1174)** | **98.1 %** |
 
 Code that runs only in another process counts as not covered, although a test starts it. The number
 says which code the tests run, not that its results are right; the scenarios show that. The answers of
@@ -449,12 +451,13 @@ the table in 4.1. The two scenarios that need the real model have their values f
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
 set. The local model is much slower: in
-E2E-02 the same question took 18, 40 and 117 seconds on the processor of a busy computer, and in an
+E2E-02 the same question took 47, 93 and 128 seconds on the processor of a busy computer, and in an
 earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10
 seconds of NFR-05 were not met there. All numbers of the three answers were right. One sentence
-contradicts itself: "a higher passing accuracy of 80.3%, but the opponent was slightly better at
-82.7%". The number check does not see that. Asked the ten questions about the matches of the
-backend, the local model had 7 right and was below the thresholds of the evaluation
+turns the pressing around: "We pressed more intensively because our PPDA was 9.8", and then "This
+means the opponent was less pressed by us". The number check does not see that. Asked the ten
+questions about the matches of the backend, the local model had 7 right and was below the thresholds
+of the evaluation
 ([evals/README.md](../evals/README.md#with-the-real-tools)).
 
 ## 5. Decisions

@@ -78,16 +78,19 @@ jobs:
       - name: Build the images and start the system
         run: >-
           docker compose up --build --detach --wait --wait-timeout 240
-          frontend backend db redis ai prometheus grafana
+          frontend backend worker db redis ai prometheus grafana
       - name: Look at the running containers from outside
         run: python3 scripts/check_stack.py --without-ollama
-      # The start above had no backend/.env. Now with the demo accounts, for the sample report
-      # and for the tools of the assistant on the metrics of the backend.
+      # The start above had no backend/.env. Now with the demo accounts, for the sample report,
+      # the import and the tools of the assistant on the metrics of the backend.
       - name: Start the backend with the demo accounts
         run: |
           echo "DEMO_PASSWORD=$(openssl rand -hex 16)-1a" > backend/.env
           docker compose up --detach --wait --wait-timeout 120 backend
           docker compose logs backend | grep "Sample report made."
+      # A healthy container says only that the worker listens. This gives it a job.
+      - name: Import a match and take it out again
+        run: python3 scripts/check_import.py
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # A script writes the answers. The login, the tools and the numbers are real.
       - name: Ask the assistant about the demo matches

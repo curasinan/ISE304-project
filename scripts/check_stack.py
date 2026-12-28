@@ -69,7 +69,7 @@ def containers() -> list[dict[str, Any]]:
     return [json.loads(line) for line in done.stdout.splitlines()]
 
 
-def _published_port(service: str) -> int | None:
+def published_port(service: str) -> int | None:
     """Where Docker has published it: the port can be changed in the shell and in .env."""
     for container in containers():
         if container["Service"] == service:
@@ -83,7 +83,7 @@ def ask(
     service: str, path: str, *, body: dict[str, Any] | None = None, token: str | None = None
 ) -> tuple[int, str]:
     """The status and the text of an answer; status 0 when there is none."""
-    port = _published_port(service)
+    port = published_port(service)
     if port is None:
         return 0, f"{service} is not running"
     request = urllib.request.Request(
@@ -168,7 +168,7 @@ def _metrics_stay_inside() -> bool:
 
 
 def checks(*, ollama: bool) -> Iterator[Check]:
-    names = ["frontend", "backend", "db", "redis", "ai", "prometheus", "grafana"]
+    names = ["frontend", "backend", "worker", "db", "redis", "ai", "prometheus", "grafana"]
     for name in [*names, "ollama"] if ollama else names:
         yield f"container {name} is healthy", lambda name=name: _container_works(name)
     if ollama:

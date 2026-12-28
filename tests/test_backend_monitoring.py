@@ -120,7 +120,7 @@ async def test_the_first_request_of_a_route_is_an_increase(app: monitored.Monito
     # Prometheus sees no increase in a series that starts with 1, and in a demo many an address
     # is asked for once.
     page = await samples(app)
-    for status in (200, 401, 403, 404, 409, 410, 422, 500):
+    for status in (200, 401, 403, 404, 409, 410, 413, 422, 500, 502, 503):
         assert page[requests(METRICS, "GET", status)] == 0
     assert page[requests("unmatched", "GET", 404)] == 0
     assert page[requests("/api/invitations/{token}/accept", "POST", 204)] == 0

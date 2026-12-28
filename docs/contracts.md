@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.18 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.19 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,8 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.18 records in section 8 what is around the backend
+yet is in the status table in `README.md`. Version 0.19 records the worker of the import jobs
+(section 8) and what the assistant can say about an imported match (section 3). Version 0.18 records in section 8 what is around the backend
 in its container: the numbers for the monitoring, the dashboard of the application and the sample
 report. Version 0.17 records in section 6 that a merge also needs
 the API contract tests, and that the audit stays out of that rule. Version 0.16 records in section 6 the audit of this
@@ -585,15 +586,25 @@ user may see. It keeps nothing between two calls.
 | `GET /api/matches/{id}/metrics` | The values of both teams and of all players |
 | `GET /api/matches/{id}`, for `player_summary` only | The names and the sides of the players |
 
-- **Whose match.** The backend shows a user the matches of all of their teams, and
-  `GET /api/matches/{id}` does not say to which team a match belongs. The seasons of the team do.
-  Without this check a member of two teams could ask about a match of one team with the quota of
-  the other. With a `team_id` in that answer one request would be enough; Zeynep has been asked
-  for it.
+- **Whose match.** The backend shows a user the matches of all of their teams, so the provider
+  looks for the match in the seasons of the team that asks. Without this check a member of two
+  teams could ask about a match of one team with the quota of the other. Since pull request 33
+  `GET /api/matches/{id}` has a `team_id`, so one request would be enough. The provider does not
+  use it yet: a change there makes the recorded evaluation out of date, and waits until after the
+  delivery.
 - **Whose side.** `"own"` is the side whose name is the name of the team, without regard to case,
   as in the reports of the backend. Only when no side has that name, the marks of Turkish letters
   do not matter either. When the team did not play in the match, `team_metrics`, `shots` and
   `compare_teams` have no data. `player_summary` needs no side and answers.
+- **Imported matches.** *Known limit:* a match from the open data (FR-06) is a match of two other
+  teams, so the point above holds for it: the assistant answers about its players and not about its
+  teams. For a file about a match of its own a team gets both, when its name is written there as in
+  TacticLens. The open data also have full names, such as "Lionel Andrés Messi Cuccittini": "Messi"
+  finds this player, "Lionel Messi" does not. Both were seen on 2026-12-28 with a match that the
+  worker had imported. Names with a number, such as `Player1` of Metrica or "Player 10" in the
+  template for an upload, meet the limit of the number check (question 5 below): an answer that
+  repeats the name is held back. A change touches the tools, and with them the recorded evaluations;
+  it waits until after the delivery.
 - **Rounding.** The backend rounds: percentages and PPDA to 1 decimal, xG to 2. Its database
   holds the raw values. Nothing is rounded here, so an answer has the numbers of the match page.
   A difference is calculated from the rounded values, as a reader of the page would do it.
@@ -672,7 +683,9 @@ Still open:
    team called "Kartal 2", or a shirt number inside a player name, makes every
    answer that repeats the name fail. Can the backend keep shirt numbers out of
    the names, and does it check the names that users type in? A name is text
-   that a user of the platform wrote, and it reaches the model.
+   that a user of the platform wrote, and it reaches the model. Since the import
+   exists, such names do come: two of the Metrica matches call their players
+   `Player1`, and an uploaded file is not checked for them.
 
 ## 4. Gateway for other LLM features (offered to: Zeynep)
 
@@ -1148,8 +1161,8 @@ The Project Plan assigns three work items for the whole system to Sinan:
 containers start with one command), "Cloud deployment and CD" (WBS-12.2:
 deployed to a cloud environment, a CD pipeline deploys from main) and "App
 monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
-demo data loaded). The first is done, but for the worker of the import jobs (WBS-2.3), which
-does not exist yet. The third is done on one computer: the dashboards of the application and of the
+demo data loaded). The first is done, with the worker of the import jobs (WBS-2.3) that Zeynep has
+added. The third is done on one computer: the dashboards of the application and of the
 AI layer, the demo data and a sample report. The second is open.
 
 ### The containers of the whole system *(implemented)*
@@ -1172,7 +1185,7 @@ What the backend brings and what the compose file gives it:
 - `backend/Dockerfile`; the service listens on `0.0.0.0:8000`, and its paths begin with `/api`.
   Errors are `{"code": ..., "message": ..., "field"?: ...}`. `GET /api/health` is its health
   check.
-- `DATABASE_URL`, `REDIS_URL` (for the import jobs to come), `WEB_URL` for the links in e-mails,
+- `DATABASE_URL`, `REDIS_URL` (the queue of the import jobs), `WEB_URL` for the links in e-mails,
   and the two amounts of section 2 come from the compose file. It starts after both databases
   can answer.
 - The secrets `JWT_SECRET` and `DEMO_PASSWORD`, and the mail server, come from `backend/.env`.
@@ -1193,11 +1206,24 @@ What the backend brings and what the compose file gives it:
 What the proxy asks of the backend:
 
 - An answer comes within 60 seconds. After that the proxy sends 503, although the backend
-  goes on, and a user who tries again would import a match twice. Longer work is a job in the
-  queue. An upload may have up to 60 MB, so that the backend itself can refuse a file of more
+  goes on, and the user does not learn what came of it. Longer work, such as an import, is a job in
+  the queue. An upload may have up to 60 MB, so that the backend itself can refuse a file of more
   than 50 MB (FR-07).
-- The Celery worker (WBS-2.3) will be a second container of the same image. It needs the name of
-  the Celery application.
+
+The worker of the import jobs (WBS-2.3) is a second container of the same image, `worker`:
+
+- It gets the addresses of the database, with its password, and of the queue, and nothing from
+  `backend/.env`. It starts when the backend is healthy, because the backend makes the tables. It
+  publishes nothing.
+- It is healthy when Celery answers a ping. That a job gets through is shown by
+  `scripts/check_import.py`: it uploads the template of the backend as the demo coach, waits for
+  the match, looks at its metrics and deletes it. `ai-ci.yml` runs it for every pull request.
+- Its downloads of open data go to `/tmp`, in the memory of the container, and are gone after a new
+  start. The matches are in the database.
+- Tried on 2026-12-28 with the containers: when its process or the whole container is killed in the
+  middle of a job, the job is done again, at once or after about ten minutes. Without Redis the
+  backend refuses an import with 503. While PostgreSQL is away, the job waits in the queue and is
+  tried again every 15 seconds (pull request 33).
 
 ### Around the backend: its numbers and the sample report *(implemented)*
 
@@ -1224,8 +1250,9 @@ and the checks and tests that name them have to go too. Without `sample_report.p
 
 ### Open
 
-- The Celery worker (WBS-2.3) has no numbers in the monitoring. When it exists, it can be added
-  with one entry in `ops/prometheus/prometheus.yml`.
+- The worker of the import jobs has no numbers in the monitoring, and no alert says that it stands
+  still: Celery has no address that Prometheus could read. `docker compose ps` and
+  `scripts/check_stack.py` show whether it is healthy, and the list of imports shows jobs that wait.
 - WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
   the steps in `docs/deploy.md` and deploys nothing, on the decision of its owner. Open: when,
   and where.

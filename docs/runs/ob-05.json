@@ -1,15 +1,15 @@
 {
   "title": "docker compose up on one computer",
-  "recorded_at": "2026-12-28T14:10:18+03:00",
-  "commit": "e1c2524-dirty",
+  "recorded_at": "2026-12-28T20:27:06+03:00",
+  "commit": "f42fcb0-dirty",
   "command": "docker compose up --build --detach; uv run python scripts/check_stack.py --record",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
     "Dockerfile": "0ae40c446f3d070e26c749efb4de6813328568268763e72b18c5744b4f6ab94e",
     "config/logging.json": "9f95f8453ec2341ee2c79e140290f51c7bc41b506f58db3c856da00b6637e24c",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
-    "docker-compose.yml": "d6b9b13e6f32ce0ff33cf22e4832179654c333e7a619d030a8e3c0f435a7f669",
-    "ops/backend/monitored.py": "bfe3d123bd2bd0ff3a33720dc3afb801b70dbf96fa3f6e439dc84abbc2b631bb",
+    "docker-compose.yml": "c074b482ce94c3385bfdf5474c266180a0c58e6e716c28a2bf848d2f60a3a163",
+    "ops/backend/monitored.py": "4ffcf65c5c64d35d91a15dff2c7e7b6ba6442ba876219a65f24d86928516b32c",
     "ops/backend/sample_report.py": "a540e43908c2dd658100866370ebb3006ee8e3c2dbb8b440bb3e14a1ec88c04d",
     "ops/frontend/Dockerfile": "5267591966410125457cac6513ce5961ed29f35739920a82dac6e5628a79d8a3",
     "ops/frontend/Dockerfile.dockerignore": "aa1c5fd86ae46a9265a9fe6ec159cc59a174d63c91acdc7ecd13f962bb4d0fdb",
@@ -31,7 +31,7 @@
   "scenarios": {
     "OB-05": {
       "status": "PASS",
-      "actual": "23 of 23 checks of the running containers passed"
+      "actual": "24 of 24 checks of the running containers passed"
     }
   }
 }

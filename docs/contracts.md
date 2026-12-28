@@ -902,8 +902,9 @@ Response, HTTP 200:
   twice after a rate limit, a server error or a lost connection, so up to nine
   requests can reach Claude for one question.
 - In the first evaluation (60 answers from two Claude models, 2026-12-23) half of
-  the answers took at most 2.0 seconds and the slowest took 4.9. The local model
-  is not measured. The configured limits allow almost 14 minutes in the worst
+  the answers took at most 2.0 seconds and the slowest took 4.9. The local model is much slower:
+  half of its ten answers took at most 41 seconds and the slowest took 90 (2026-12-28,
+  `evals/README.md`). The configured limits allow almost 14 minutes in the worst
   case: 7 for Claude (three calls of three attempts of 45 seconds, and the waits between them), 6
   for the local model (three calls of 120 seconds) and 50 seconds for the
   metrics provider. A client should wait at least two minutes, show that the

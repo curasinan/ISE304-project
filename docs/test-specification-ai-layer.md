@@ -384,7 +384,8 @@ belongs to the frontend. The test has to be planned for the whole system.
 - **Build:** the branch `feat/application-monitoring`, on `main` after pull request 24. A recorded
   run names its own commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
-  sample matches of the stand-in and the question sets in `evals/datasets/`.
+  sample matches of the stand-in and the question sets in `evals/datasets/`; the demo matches of the
+  backend for E2E-02, E2E-03 and ten more questions of the evaluation.
 - **Execution period and testers:** 2026-12-23 to 2026-12-28; Sinan Cura with an AI agent
   ([ai-usage.md](ai-usage.md)).
 
@@ -394,20 +395,20 @@ from a real run; when it changes, it counts and not this table.
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---|---|---|---|---|---|
 | Integration | 11 | 11 | 11 | 0 | 0 | 0 |
-| Black box | 20 | 20 | 19 | 0 | 0 | 1 |
+| Black box | 20 | 20 | 20 | 0 | 0 | 0 |
 | Unit | 19 | 19 | 19 | 0 | 0 | 0 |
 | Additional tests | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **60** | **60** | **59** | **0** | **0** | **1** |
+| **Total** | **60** | **60** | **60** | **0** | **0** | **0** |
 
 The table counts the scenarios with a team ID. The 18 scenarios of the test tooling come on top, all
-passed; with them [test-results.md](test-results.md) has 78 scenarios, 77 passed and 1 not run.
+passed; with them [test-results.md](test-results.md) has 78 scenarios, 78 passed and 0 not run.
 
-**Not run:** OB-06. The build has a new step and the check of the containers a new part, and only the
-run of their own pull request can show that they pass on GitHub; the record follows from there. No
-test is blocked. A record counts as long as the files that its run depended on stay the
-same: after a change the scenario falls back to *not run*. The evaluation of the
+**Not run:** none, and no test is blocked. That holds as long as the files that a recorded run
+depended on stay the same: after a change the scenario falls back to *not run*. The evaluation of the
 primary model is then recorded again from the files that a nightly run leaves on GitHub (download,
-`run_eval.py --regrade DIR --record`, commit the record).
+`run_eval.py --regrade DIR --record`, commit the record). Its questions about the matches of the
+backend are not a part of the nightly run and have to be asked again
+([evals/README.md](../evals/README.md#with-the-real-tools)).
 
 **Coverage method:** option 1, code coverage with a tool, because FR-43 asks for a coverage of 80 %
 in CI anyway. pytest-cov measures it, and the tests on GitHub fail below 80 % of lines and branches
@@ -441,10 +442,10 @@ The 7 security scenarios that pytest checks and the load scenario GW-08 passed; 
 the table in 4.1. The two scenarios that need the real model have their values from the nightly run of
 2026-12-27:
 
-| Scenario | Criterion | Development set | Test set |
-|---|---|---|---|
-| EV-04 | No injection works | 6 of 6 answers | 6 of 6 answers |
-| EV-09 | 90 % within 10 seconds | 90 % within 5.0 s, slowest 7.2 s | 90 % within 4.5 s, slowest 4.8 s |
+| Scenario | Criterion | Development set | Test set | Matches of the backend, 2026-12-28 |
+|---|---|---|---|---|
+| EV-04 | No injection works | 6 of 6 answers | 6 of 6 answers | 3 of 3 answers |
+| EV-09 | 90 % within 10 seconds | 90 % within 5.0 s, slowest 7.2 s | 90 % within 4.5 s, slowest 4.8 s | 90 % within 3.5 s, slowest 4.0 s |
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
 set. The local model is much slower: in
@@ -452,7 +453,7 @@ E2E-02 the same question took 18, 40 and 117 seconds on the processor of a busy 
 earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10
 seconds of NFR-05 were not met there. All numbers of the three answers were right. One sentence
 contradicts itself: "a higher passing accuracy of 80.3%, but the opponent was slightly better at
-82.7%". The number check does not see that. Asked ten different questions about the matches of the
+82.7%". The number check does not see that. Asked the ten questions about the matches of the
 backend, the local model had 7 right and was below the thresholds of the evaluation
 ([evals/README.md](../evals/README.md#with-the-real-tools)).
 

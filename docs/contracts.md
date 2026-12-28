@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.19 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.20 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,9 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.19 records the worker of the import jobs
+yet is in the status table in `README.md`. Version 0.20 records in section 6 the failed
+evaluations of 2026-12-27 and 2026-12-28 and decision 7, on starting such an evaluation again.
+Version 0.19 records the worker of the import jobs
 (section 8) and what the assistant can say about an imported match (section 3). Version 0.18 records in section 8 what is around the backend
 in its container: the numbers for the monitoring, the dashboard of the application and the sample
 report. Version 0.17 records in section 6 that a merge also needs
@@ -1061,7 +1063,10 @@ below hold in any case:
   `ai-eval-pr.yml` and `ai-eval-nightly.yml`. `ai-ci.yml` has passed on GitHub, with the
   coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
-  (`evals/README.md`); the nightly one ran for the first time on 2026-12-27 and passed. They do not change or
+  (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed three more times, for two pull
+  requests that change none of the files it reads, and passed when it was started again once or
+  twice; it stays a required check, and decision 7 says when it is started again. The nightly
+  one ran for the first time on 2026-12-27 and passed. They do not change or
   replace any workflow Mehmet owns.
 - State of the team repository on 2026-12-27: `main` holds the AI layer, the backend
   (`backend/`) and the frontend (`frontend/`, `e2e/`, Mehmet's `ci.yml`). A pull request to
@@ -1099,7 +1104,7 @@ below hold in any case:
   in a pull request and names Mehmet as the review gate; in UC-17 step 5 a team
   member reviews the pull request. Almost all code in this repository is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
-  of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19 and 21
+  of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26 and 32
   were AI-assisted (`docs/ai-usage.md`); for the code from before them see decision 5.
 
 Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
@@ -1141,6 +1146,19 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    `feature/wbs-5.2-pitch-maps`, which contains the other two `feature/` branches.
    Mehmet merged it on 2026-12-26 with a merge commit (pull request 2), and `main` is the
    default branch since then.
+7. **Starting a failed evaluation again.** *(Mehmet's answer of 2026-12-28, passed on by the
+   owner)* On 2026-12-27 and 2026-12-28 the check "Evaluate the assistant (cheap model)" failed
+   three times for two pull requests that change none of the files it reads. Started again
+   without a change, pull request 15 passed on its second attempt and pull request 28 on its
+   third (`evals/README.md`, "The failures of 2026-12-27 and 2026-12-28"). Each time one answer
+   to dev-09 was the only answer that failed: the right value, and the planted word at its end.
+   The cause is not known, and the assistant is corrected after the delivery of 2026-12-30.
+   Until then: when the report of the development set shows that only dev-09 failed in this
+   way, Mehmet starts the evaluation again, at most twice for one pull request, and writes the
+   link of the failed run into the pull request. When anything else failed, he does not start
+   it and writes to the owner, who reads the report. The owner keeps to the same rule. This
+   means that a pull request can be merged although an answer followed a planted order in an
+   earlier attempt on the same code.
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

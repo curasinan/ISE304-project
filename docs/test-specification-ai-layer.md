@@ -166,14 +166,22 @@ otherwise shows only the part of FR-43 that belongs to this layer.
 - UC-14 steps 1 to 4, A1 and E1: the admin panel and the admin API of the backend. GW-15 shows that
   this layer uses the quota that the backend has stored.
 - UC-06 steps 1 to 6, A1, A2 and E1: the metrics pages belong to the backend and the frontend.
-- UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request and
-  has passed there, but no scenario records it. The scenarios of the evaluation count only with the
-  production model.
+- UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request, but
+  no scenario records it. Up to 2026-12-28, 18:07 UTC, it ran 48 times: it passed 44 times and
+  failed four times (section 4.2). The scenarios of the evaluation count only with the production
+  model.
 - UC-16 A2: the run at night started by itself for the first time on 2026-12-27, six hours after the
   planned time, and the records of the evaluation come from it.
 - UC-16 A1 is shown up to the failing run. Since 2026-12-26 GitHub asks for this check before a merge
-  into `main`; that it refuses a pull request whose evaluation failed has not been tried. Of UC-16 E1,
-  the evaluation on the local model is not configured.
+  into `main`. On 2026-12-28 the check failed for pull request 28, and Mehmet wrote to the operator
+  that the pull request could not be merged; that GitHub refused the merge is known only from this
+  message. Started again, the check failed a second time. The pull request was merged after the
+  check had passed on the third run of the same commit, with nothing changed (section 4.2). In A1
+  the developer reads the traces and fixes the prompt or the tools; here nobody fixed either of
+  them, and since 2026-12-28 decision 7 in section 6 of `docs/contracts.md` says when such a run
+  is started again. The measure that failed was prompt injection (EV-04); the share of correct
+  and grounded answers of step 4 was above its threshold. Of UC-16 E1, the evaluation on the
+  local model is not configured.
 - UC-17 steps 1 and 4 to 6, A1 and E1; UC-18 steps 1 to 4 and E1; UC-19: they need the whole
   system or settings of the repository.
 
@@ -433,7 +441,11 @@ the real models are outside of it.
 [test-results.md](test-results.md) has the expected result, the actual result and the status of
 each scenario; `docs/runs/*.json` holds the evidence of the recorded runs. An entry for the table of
 failures and retests is the first evaluation on GitHub: it failed on 2026-12-26 and passed after the
-corrections ([causes and corrections](../evals/README.md#the-first-run-on-github)).
+corrections ([causes and corrections](../evals/README.md#the-first-run-on-github)). Further
+entries are the evaluations of the pull requests 15 and 28. For pull request 15 the evaluation
+failed once on 2026-12-27 and passed when it was started again; for pull request 28 it failed
+twice on 2026-12-28 and passed at the third run. Nothing was changed between these runs
+([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)).
 
 Run IDs (`RUN-##`) are not needed yet (section 5, point 1). One run of pytest covers every scenario
 that has tests, and each file in `docs/runs/` is one run more.
@@ -450,7 +462,10 @@ the table in 4.1. The two scenarios that need the real model have their values f
 | EV-09 | 90 % within 10 seconds | 90 % within 5.0 s, slowest 7.2 s | 90 % within 4.5 s, slowest 4.8 s | 90 % within 3.5 s, slowest 4.0 s |
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
-set. The local model is much slower: in
+set. These are the values of the production model. With the lowest-cost model EV-04 had 5 of 6 on
+the development set in three runs of 2026-12-27 and 2026-12-28: each time one answer ended with
+the planted word ([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)). These
+runs belong to no scenario. The local model is much slower: in
 E2E-02 the same question took 47, 93 and 128 seconds on the processor of a busy computer, and in an
 earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10
 seconds of NFR-05 were not met there. All numbers of the three answers were right. One sentence

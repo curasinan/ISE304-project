@@ -35,6 +35,20 @@ They run in a browser against the web client with its mock API (`e2e/tests/metri
 
 Not covered: UC-06 steps 4-6 (player table and views for team and player), and the import of a match (the web client has no import page yet). UC-08 A1 (no shots for the filter) is checked by the component test in `frontend/src/pages/matches/matches.test.tsx`, not in a browser.
 
+## Black box tests - end-to-end through the web client: reports and team (mock API)
+
+They run in a browser against the web client with its mock API (`e2e/tests/reports-and-team.spec.ts`). The mock holds two prepared reports, a post-match report that is shared with the players and a scouting report that is not.
+
+| Test ID | Requirement | Use case and flow | Checks | Status |
+|---|---|---|---|---|
+| BB-59 | FR-28 | UC-12 main flow | A coach generates a post-match report and the list of reports grows by one | Passed |
+| BB-60 | FR-29, FR-04 | UC-12 alternative flow | An analyst can make scouting reports only: there is no choice of report type, and no share switch and no delete button | Passed |
+| BB-61 | FR-30 | UC-12 main flow | A coach downloads a report; the file has a name that ends with `.pdf` and starts with `%PDF-` (the content of the PDF is not read in the browser) | Passed |
+| BB-62 | FR-31, FR-04 | UC-12 | A player sees only the shared report; after the coach shares the scouting report, the player sees both | Passed |
+| BB-63 | none (no numbered requirement for deleting a report) | UC-12 | A coach deletes a report after confirming and the list of reports shrinks by one | Passed |
+| BB-64 | FR-05 | UC-03 main flow | A coach opens the team page, invites a new person and the invitation is listed as pending | Passed |
+| BB-65 | FR-04 | UC-03 alternative flow | A player sees the note that only a coach can invite, change roles and link players, and has no invitation button and no button for a new season (the test does not try the role change or the link of a player) | Passed |
+
 ## Black box tests - API contract (real backend)
 
 These tests run when `API_URL` is set and are skipped otherwise. The pipeline sets it in the job "API contract tests (real backend, PostgreSQL)": it applies the migrations, loads the demo data, starts the backend and runs the tests. They check the endpoints listed in `frontend/README.md`, section "API contract". The contract fixes the success statuses (201, 202, 204), the error body (`code`, `message`, and `field` when one input is wrong) and 401 for a missing or invalid token. For other errors the tests require a client error status (4xx).
@@ -116,3 +130,5 @@ The team IDs of the AI layer are `IT-01` to `IT-11`, `BB-27` to `BB-46`, `UNIT-0
 | RUN-04 | 2026-12-27 | Security scans of the pipeline | Job "Security scans" on GitHub Actions (pull request 18): gitleaks on the commits of the pull request, pip-audit of the 22 packages listed in `backend/requirements.txt` (not their own dependencies), npm audit of `frontend` and `e2e`; `uv.lock` and `evals/package-lock.json` of the AI layer are not scanned | No leaks found; no known vulnerabilities |
 | RUN-05 | 2026-12-27 | BB-01 to BB-05 and BB-47 to BB-58 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 20) | Job passed |
 | RUN-06 | 2026-12-27 | Known vulnerabilities in the packages of the AI layer (NFR-01) | Job "Dependency audit (AI layer)" on GitHub Actions (pull request 21): `uv audit` of `uv.lock` and `npm audit` of `evals/package-lock.json` | Job passed; all 10 checks of the pull request green |
+| RUN-07 | 2026-12-28 | BB-59 to BB-65 and the whole end-to-end suite | Playwright with Chrome on Linux, web client with the mock API; the 7 tests three times in a row, then BB-01 to BB-05 and BB-47 to BB-65 together | 21 passed, 0 failed; whole suite 24 passed, 0 failed. With the mock changed on purpose to show unshared reports to players, BB-62 failed; the change was then reverted |
+| RUN-08 | 2026-12-28 | BB-01 to BB-05 and BB-47 to BB-65 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 30) | Job passed; all 10 checks of the pull request green |

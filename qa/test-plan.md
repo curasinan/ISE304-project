@@ -57,7 +57,7 @@ Boundary values: password length 7 and 8; file size 50 MB and one byte more.
 
 ### 4.2 Black box test cases
 
-The cases are in `test-register.md` with their use case and flow. The end-to-end cases (BB-01 to BB-05 and BB-47 to BB-58) run in a browser against the web client with its mock API. The API contract cases (BB-06 to BB-26) run against the backend. The cases of the AI layer (BB-27 to BB-46) are in `docs/test-specification-ai-layer.md`.
+The cases are in `test-register.md` with their use case and flow. The end-to-end cases (BB-01 to BB-05 and BB-47 to BB-65) run in a browser against the web client with its mock API. The API contract cases (BB-06 to BB-26) run against the backend. The cases of the AI layer (BB-27 to BB-46) are in `docs/test-specification-ai-layer.md`.
 
 ## 5. White box testing
 

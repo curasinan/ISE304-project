@@ -367,3 +367,36 @@ class ImportJobOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     can_retry: bool
+
+
+class ScoutingPlayer(BaseModel):
+    """One player in one season; the values are described in docs/scouting-api.md."""
+
+    profile_id: str
+    origin: Literal["library", "open_data"]
+    name: str
+    team: str
+    competition: str | None
+    season: str
+    gender: Literal["female", "male"] | None
+    position: str | None
+    matches: int
+    minutes: int | None
+    totals: Metrics
+    profile: Metrics | None  # null when the player has too few minutes
+
+
+class SimilarPlayer(ScoutingPlayer):
+    score: float
+
+
+class ScoutingPlayersOut(BaseModel):
+    attribution: str
+    total: int
+    players: list[ScoutingPlayer]
+
+
+class SimilarOut(BaseModel):
+    attribution: str
+    player: ScoutingPlayer
+    similar: list[SimilarPlayer]

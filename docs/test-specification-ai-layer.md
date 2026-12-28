@@ -44,8 +44,8 @@ another team) uses the flow of UC-06, because UC-11 has none for this case.
 | Test tooling, only in this file | None (`TR-01` to `TR-18`) | 18 |
 | **All scenarios** | | **78** |
 
-`BB-01` to `BB-26` and `BB-47` to `BB-65` belong to the team's end-to-end and API tests (`e2e/`); the
-next free number is `BB-66`. The unit tests of the frontend continue from `UNIT-20`.
+`BB-01` to `BB-26` and `BB-47` to `BB-71` belong to the team's end-to-end and API tests (`e2e/`); the
+next free number is `BB-72`. The unit tests of the frontend continue from `UNIT-20`.
 
 ## 2. Test plan
 

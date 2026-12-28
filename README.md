@@ -3,7 +3,8 @@
 TacticLens is a match-analysis web platform for amateur football teams. This
 README describes one part of it, the AI platform layer, and how to start the whole system.
 The repository also holds the team's web client ([frontend/](frontend/README.md)), the
-backend ([backend/](backend/README.md)) and the end-to-end tests (`e2e/`).
+backend ([backend/](backend/README.md)), the end-to-end tests (`e2e/`) and the team's test plan,
+test register and requirement matrix (`qa/`).
 
 | Part | What it does | Status |
 |---|---|---|

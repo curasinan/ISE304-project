@@ -22,12 +22,14 @@ import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
 import { PassingPage } from './pages/matches/PassingPage'
 import { ShotsPage } from './pages/matches/ShotsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ReportsPage } from './pages/reports/ReportsPage'
 import { CreateTeamPage } from './pages/team/CreateTeamPage'
 
 /** The pages of the menu that exist already. */
 const PAGES: Record<string, ReactNode> = {
   '/matches': <MatchesPage />,
   '/analyst': <AnalystPage />,
+  '/reports': <ReportsPage />,
 }
 
 export function App() {

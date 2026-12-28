@@ -51,13 +51,18 @@ older version shows only the team ITU Football until its local storage is cleare
 
 ### The real assistant service
 
-Set `VITE_MOCK_ASSISTANT=false` in `.env.development.local` and restart `npm run dev`. Questions then go through the Vite
-proxy to http://localhost:8100, the address in `docker-compose.yml`; everything else can stay on the mock API. The
-service has to know the token of the sample coach, in its `.env`:
-`DEV_AUTH_TOKENS={"mock-token-user-murat": {"user_id": "user-murat", "teams": {"team-itu": "coach"}}}`
+With `npm run dev` the page AI analyst can ask the real service while everything else stays on the mock API:
 
-The sample data of the service contain the matches of `team-itu`. They are a copy
-(`src/tacticlens_ai/tools/fixtures/matches.json`), so a change of the numbers in `src/mocks` has to be made there too.
+1. Set `VITE_MOCK_ASSISTANT=false` in `.env.development.local` and restart `npm run dev`. The Vite proxy passes the
+   questions on to http://localhost:8100.
+2. Start the service without containers, as described in section 5 of `docs/contracts.md` ("The chat page"). The section
+   has the line for the token of the sample coach and the command.
+
+The service in `docker-compose.yml` does not work for this: it asks the backend whose token it is, and the backend does
+not know the sample accounts.
+
+Without the backend the service answers from its own sample data, which contain the matches of `team-itu`. They are a
+copy (`src/tacticlens_ai/tools/fixtures/matches.json`), so a change of the numbers in `src/mocks` has to be made there too.
 
 When deployed, the reverse proxy passes `/assistant/` of the same origin on to the service, so no CORS settings are needed.
 
@@ -94,6 +99,14 @@ Errors are JSON with `code`, `message` and, when one input is wrong, `field`. Th
 uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
+
+### Reports
+
+The page Reports (UI-08) uses `/api/reports` and `/api/teams/{id}/opponents`, described in `backend/README.md`. A coach
+makes, shares and deletes reports, an analyst makes scouting reports, and a player reads the shared ones.
+With the mock API the sentences are shorter than the real ones and the PDF is one page that says that it is a sample.
+The status "Generation failed" of UI-08 is not in the list, because the API does not keep a failed report; the error is
+shown under the buttons with "Try again".
 
 ### Assistant
 

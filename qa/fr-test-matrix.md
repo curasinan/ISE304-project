@@ -27,7 +27,7 @@ State values: **Written** (tests exist; the register gives the status of each), 
 | FR-17 Responsive client | Must | Component tests; navigation at desktop and tablet widths | UNIT, BB (UI) | BB-01, BB-47 | Partly written (both widths planned) |
 | FR-18 Shot map, heatmap | Must | Component tests; render for the sample match | UNIT | BB-48 to BB-50; `frontend/src/pages/matches/matches.test.tsx` (markers, filters, heatmap, empty pitch) | Written |
 | FR-19 xG on shot map | Must | Values equal the API values | UNIT | BB-48; `frontend/src/pages/matches/matches.test.tsx` (one marker per shot with the xG of the API, size grows with xG) | Written |
-| FR-20 Pass network | Must | Component test with the sample match | UNIT | - | Planned |
+| FR-20 Pass network | Must | Component test with the sample match | UNIT | `frontend/src/pages/matches/passing.test.tsx` | Written |
 | FR-21 Comparison charts | Must | Chart values equal the API values | UNIT | - | Planned |
 | FR-22 2D replay | Could | Manual and component test | UNIT, manual | - | Planned |
 | FR-23 Metric query tools | Must | Unit test of every tool; schema validation | UNIT | Scenarios AS-01, AS-02 | Written |
@@ -46,16 +46,16 @@ State values: **Written** (tests exist; the register gives the status of each), 
 | FR-36 Record tokens and cost | Must | Usage rows exist for a sample request | UNIT, IT | Scenarios GW-07, GW-13, GW-15 | Written |
 | FR-37 Cost quota | Must | Quota just above one request refuses the next | UNIT, IT | Scenarios GW-09, GW-16, AS-18 | Written |
 | FR-38 Trace LLM calls | Should | Every call has a trace with a prompt version | IT | Scenarios OB-04, OB-09 | Written (tracing with a live service needs keys) |
-| FR-39 Evaluation on every pull request | Must | A deliberately wrong answer fails the threshold; nightly run uses the production model | CI | `ai-eval-pr.yml`, `ai-eval-nightly.yml` | Written (workflows have not run on GitHub yet) |
+| FR-39 Evaluation on every pull request | Must | A deliberately wrong answer fails the threshold; nightly run uses the production model | CI | `ai-eval-pr.yml`, `ai-eval-nightly.yml`; scenario EV-06 (BB-43): `evals/test_evals_gate.py`, `evals/test_evals_run.py` | Written (both workflows have run on GitHub) |
 | FR-40 Administration | Must | API and E2E tests; a non-admin is refused | BB (API, UI) | Backend: `test_everybody_else_is_refused`, `test_list_of_users`, `test_deactivation_applies_at_once_and_ends_old_sessions`, `test_changing_the_role_in_a_team`; `frontend/src/pages/admin/admin.test.tsx` | Partly written (E2E of the admin panel planned) |
 | FR-41 Storage and quota setting | Must | API test; the changed quota takes effect | BB (API) | Backend: `test_quota`, `test_an_invalid_quota_keeps_the_old_one`, `test_ai_use_of_a_month`; AI layer: the quota of the admin API counts from the next question | Written |
 | FR-42 Cost dashboard | Could | Dashboard values equal recorded usage | IT | - | Planned |
 | FR-43 CI gates | Must | A pull request with a failing test or coverage below 80 % cannot be merged | CI | `ci.yml`, `ai-ci.yml` | Partly written (coverage gates of 80 % in the web client, the backend and the AI layer; a failing test or coverage below 80 % blocks a merge only for the checks that are marked Required in the repository settings: on 2026-12-27 these were the AI evaluation, the tests of the AI layer, the frontend, the backend and the end-to-end tests; the API contract tests are made Required by the repository owner after their merge; the lint and the image build of the AI layer, the security scans and the dependency audit of the AI layer are not Required) |
 | FR-44 Automated test levels | Must | Test reports in CI; E2E covers login, import, metrics, assistant | CI, BB (UI) | UI: BB-01 to BB-05, BB-47 to BB-58; API: BB-06 to BB-26 in the pipeline job "API contract tests (real backend, PostgreSQL)" | Partly written (login, metrics and assistant flows are covered; the import flow waits for the import page) |
 | FR-45 Validate metrics and xG | Must | Validation results are in the Test Report | Validation | - | Partly written (metric counts against the sources: 250 StatsBomb matches and three Metrica games were recomputed in a review run on 2026-12-27, the IDSSE tests were not run there; the xG validation report of the data and model package states the Brier score and the calibration against the baseline) |
-| FR-46 Containers, one command | Must | Clean-machine smoke test | System | - | Planned |
+| FR-46 Containers, one command | Must | Clean-machine smoke test | System | Scenario OB-05 (BB-46): `docker compose up`, record `docs/runs/ob-05.json`; `tests/test_containers.py` | Partly written (OB-05 ran without the worker of the import jobs; the clean-machine test of the final version is planned) |
 | FR-47 Cloud deployment | Must | A merge to main updates the public URL; smoke test | System | - | Planned |
-| FR-48 Dashboards | Should | Dashboards show data after a test run | System | - | Planned |
+| FR-48 Dashboards | Should | Dashboards show data after a test run | System | Scenario OB-10 (IT-11): `tests/test_containers.py`; dashboard `ops/grafana/dashboards/ai-layer.json` | Partly written (IT-11 checks the files of Prometheus and Grafana) |
 | FR-49 Demo data | Must | Demo rehearsal on the deployed system | System | - | Planned |
 
 ## Non-functional requirements
@@ -77,9 +77,9 @@ State values: **Written** (tests exist; the register gives the status of each), 
 | NFR-13 Grounded answers | Automated evaluation against ground truth in CI | Evaluation | Partly written (scenarios EV-01, EV-08) |
 | NFR-14 AI cost | Usage records; monthly cost report; quota test | IT | Partly written (scenarios GW-09, GW-16, EV-07) |
 | NFR-15 Maintainability | CI quality gates; coverage at least 80 % | CI | Partly written (coverage gates of 80 % in the three parts of the pipeline) |
-| NFR-16 One-command start | Clean-machine smoke test; CD run | System | Planned |
+| NFR-16 One-command start | Clean-machine smoke test; CD run | System | Partly written (OB-05 ran without the worker of the import jobs; the clean-machine test of the final version is planned) |
 | NFR-17 Licence and attribution | Review of data sources and attribution text | Review | Planned |
-| NFR-18 Observability | Dashboards show data after a test run | System | Partly written (scenarios OB-02, OB-03, OB-08; dashboards planned) |
+| NFR-18 Observability | Dashboards show data after a test run | System | Partly written (scenarios OB-02, OB-03, OB-08, OB-10; the dashboard files are checked, data after a test run is planned) |
 
 ## Gaps found while writing the API tests
 

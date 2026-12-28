@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.17 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.18 (2026-12-28). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -17,7 +17,9 @@ Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
 The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.17 records in section 6 that a merge also needs
+yet is in the status table in `README.md`. Version 0.18 records in section 8 what is around the backend
+in its container: the numbers for the monitoring, the dashboard of the application and the sample
+report. Version 0.17 records in section 6 that a merge also needs
 the API contract tests, and that the audit stays out of that rule. Version 0.16 records in section 6 the audit of this
 layer's packages and the checks that a merge needs. Version 0.15 lets the assistant read the metrics of
 the backend (section 3), with the token of the user (section 1). Version 0.14 joins this layer with the backend: the
@@ -1098,7 +1100,7 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    plan are in section 5 of that file.*
 2. **Coverage (FR-43).** The AI layer has a threshold of 80 % of its own, measured with
    pytest-cov in `ai-ci.yml`. *Done:* lines and branches together, for `src/tacticlens_ai/`,
-   `evals/` and `scripts/`. On 2026-12-26 it was 98 % for all three and 99 % for the
+   `evals/` and `scripts/`, and since 2026-12-28 also for `ops/backend/`. On 2026-12-26 it was 98 % for all three and 99 % for the
    service alone; Mehmet had measured 99 % on `main`. The numbers are in section 4.1 of
    [test-specification-ai-layer.md](test-specification-ai-layer.md).
 3. **Required check.** `ai-eval-pr.yml` becomes a required check after the secret
@@ -1146,8 +1148,8 @@ containers start with one command), "Cloud deployment and CD" (WBS-12.2:
 deployed to a cloud environment, a CD pipeline deploys from main) and "App
 monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
 demo data loaded). The first is done, but for the worker of the import jobs (WBS-2.3), which
-does not exist yet. Of the third, the dashboards of the AI layer and the demo data are done. The
-second is open.
+does not exist yet. The third is done on one computer: the dashboards of the application and of the
+AI layer, the demo data and a sample report. The second is open.
 
 ### The containers of the whole system *(implemented)*
 
@@ -1178,7 +1180,9 @@ What the backend brings and what the compose file gives it:
   one in the compose file would let everybody who reads it log in as the administrator.
 - The start makes or changes the tables (`alembic upgrade head`), loads the demo data when
   there is a `DEMO_PASSWORD` (`python -m app.seed`, FR-49; it does nothing the second time) and
-  only then answers. When one of the steps fails, the container ends, and its log says why.
+  only then answers. When one of the steps fails, the container ends, and its log says why. Between
+  the demo data and the first answer comes the sample report (below); when that fails, the backend
+  starts without it.
 - The AI service starts when the backend is healthy, because the backend makes the tables that
   it writes to. After that the two do not depend on each other to run: while one is away, the
   other one answers what it can.
@@ -1194,12 +1198,33 @@ What the proxy asks of the backend:
 - The Celery worker (WBS-2.3) will be a second container of the same image. It needs the name of
   the Celery application.
 
+### Around the backend: its numbers and the sample report *(implemented)*
+
+Two files of `ops/backend/` are mounted into the container of the backend. Nothing in `backend/`
+is changed, and its image and its tests do not know them. Zeynep has not been asked yet; both can
+move into the backend, or be taken out. Without `monitored.py`, the backend starts with
+`app.main:create_app` again and Grafana opens with `ai-layer.json` (both in `docker-compose.yml`),
+and its entry in `ops/prometheus/prometheus.yml`, the dashboard and the alerts of the application,
+and the checks and tests that name them have to go too. Without `sample_report.py`, its lines in
+`docker-compose.yml` and `ai-ci.yml` and its tests go.
+
+- `monitored.py` starts the application of the backend and counts its requests:
+  `tacticlens_http_requests_total` (`route`, `method`, `status`) and
+  `tacticlens_http_request_duration_seconds` (`route`, `method`), the names that the AI service
+  uses too. `route` is the pattern of the address, such as `/api/matches/{match_id}/metrics`, or
+  `unmatched`. It depends on `app.main.create_app()` and on the list of addresses that FastAPI
+  makes. A router has to have its whole prefix itself (`APIRouter(prefix="/api/...")`), as all of
+  them do today; with a part of it in `include_router`, its requests would be counted under another
+  name than the dashboard asks for. The numbers are at `/metrics` on port 8000, inside the network of the containers only.
+- `sample_report.py` makes the sample report that FR-49 asks for next to the demo data. It uses
+  the API as the demo coach would: log in, look whether the team has a report, make one about
+  `match-kadikoy` (`POST /api/reports`) and share it with the players. It writes to no table
+  itself. With reports in the demo data of the backend this file is not needed any more.
+
 ### Open
 
-- WBS-12.3 asks for application dashboards and LLM dashboards. This repository
-  has metrics, alerts and a Grafana dashboard for the AI layer only. Another
-  service can be added to the same Prometheus with one entry in
-  `ops/prometheus/prometheus.yml`. Open: who builds the application dashboards.
+- The Celery worker (WBS-2.3) has no numbers in the monitoring. When it exists, it can be added
+  with one entry in `ops/prometheus/prometheus.yml`.
 - WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
   the steps in `docs/deploy.md` and deploys nothing, on the decision of its owner. Open: when,
   and where.

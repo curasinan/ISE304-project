@@ -75,11 +75,14 @@ scenario falls back to *not run* and the run has to be repeated.
 
 - **Tested here:** the packages of `src/tacticlens_ai/` (gateway, usage, tools, assistant, api,
   auth, observability), the evaluation in `evals/`, the scripts in `scripts/`, the workflows of this
-  layer, and the containers of the whole system: that they start and reach each other.
+  layer, and the containers of the whole system: that they start and reach each other. Also the two
+  files of `ops/backend/`, which count the requests of the backend and make the sample report.
 - **Not tested here:** what the backend, the metrics engine and the frontend of the team do. The
   tests run with stand-ins for them (section 2.4.2). Only the containers (OB-05) run with the real
   backend: that it starts, that it can be reached, and that the AI layer asks it about a token. The
-  questions of E2E-02 and E2E-03 are asked there too, about a match of the backend.
+  questions of E2E-02 and E2E-03 are asked there too, about a match of the backend. `ai-ci.yml` also
+  asks ten questions about the matches of the real backend, with scripted answers
+  ([evals/README.md](../evals/README.md#with-the-real-tools)); this check has no scenario.
 
 ### 2.3 Black box testing
 
@@ -196,7 +199,7 @@ the cases are listed here.
 | IT-08 | OB-03 | Metrics endpoint | Gateway, assistant, HTTP layer, metrics | FR-48, NFR-18 | UC-18 step 5 | `api/test_api_ops.py` (4); `observability/test_events.py` (10); `observability/test_metrics.py` (13) |
 | IT-09 | OB-04 | Tracing with Langfuse (needs keys) | Running service, local model, Langfuse | FR-38 | UC-11 step 5 | Recorded run |
 | IT-10 | OB-07 | Monitoring that fails | Gateway, assistant, metrics, tracing | FR-38, FR-48 | None | `observability/test_events.py` (2); `observability/test_tracing.py` (2); `test_main.py` (1) |
-| IT-11 | OB-10 | Dashboard and alerts | Metrics, files of Prometheus and Grafana | FR-48 | UC-18 step 5 | `test_containers.py` (5) |
+| IT-11 | OB-10 | Dashboard and alerts | Metrics, files of Prometheus and Grafana | FR-48 | UC-18 step 5 | `test_containers.py` (7) |
 
 ### 2.4 White box testing
 
@@ -220,9 +223,9 @@ available. Mehmet asks the team who has it.
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 863 test functions; with their parameters pytest counts more test cases (the
-number is in [test-results.md](test-results.md)). 676 functions belong to a scenario through
-their name, 187 do not. An ID stands for a scenario and not for a single function. The command
+The suite has 914 test functions; with their parameters pytest counts more test cases (the
+number is in [test-results.md](test-results.md)). 678 functions belong to a scenario through
+their name, 236 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -285,17 +288,20 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `evals/test_evals_gate.py` | 20 | `evals/evaluation/gate.py`, `evals/evaluation/config.py` |
 | `evals/test_evals_host.py` | 11 | `evals/evaluation/host.py` |
 | `evals/test_evals_metered.py` | 2 | `evals/evaluation/metered.py` |
+| `evals/test_evals_real_tools.py` | 24 | `evals/evaluation/real_tools.py` |
 | `evals/test_evals_run.py` | 17 | `evals/evaluation/run.py`, `evals/evaluation/promptfoo_hooks.py` |
 | `gateway/test_gateway_quota.py` | 1 | `gateway/gateway.py`, `gateway/errors.py` |
 | `observability/test_logging.py` | 5 | `observability/logs.py` |
 | `observability/test_tracing.py` | 10 | `observability/tracing.py` |
+| `test_backend_monitoring.py` | 13 | `ops/backend/monitored.py` |
 | `test_check_stack.py` | 11 | `scripts/check_stack.py` |
-| `test_containers.py` | 36 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_containers.py` | 41 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
+| `test_sample_report.py` | 6 | `ops/backend/sample_report.py` |
 | `test_settings.py` | 12 | `settings.py`, `.env.example` |
-| `test_workflows.py` | 18 | `ai-` files in `.github/workflows/` |
+| `test_workflows.py` | 19 | `ai-` files in `.github/workflows/` |
 
 **What is replaced, and why**
 
@@ -375,8 +381,8 @@ belongs to the frontend. The test has to be planned for the whole system.
 
 ### 4.1 Implementation summary and test coverage
 
-- **Build:** `d34561e`, the `main` after pull request 21. A recorded run names its own commit in
-  `docs/runs/`.
+- **Build:** the branch `feat/application-monitoring`, on `main` after pull request 24. A recorded
+  run names its own commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`.
 - **Execution period and testers:** 2026-12-23 to 2026-12-28; Sinan Cura with an AI agent
@@ -388,16 +394,18 @@ from a real run; when it changes, it counts and not this table.
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---|---|---|---|---|---|
 | Integration | 11 | 11 | 11 | 0 | 0 | 0 |
-| Black box | 20 | 20 | 20 | 0 | 0 | 0 |
+| Black box | 20 | 20 | 19 | 0 | 0 | 1 |
 | Unit | 19 | 19 | 19 | 0 | 0 | 0 |
 | Additional tests | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **60** | **60** | **60** | **0** | **0** | **0** |
+| **Total** | **60** | **60** | **59** | **0** | **0** | **1** |
 
 The table counts the scenarios with a team ID. The 18 scenarios of the test tooling come on top, all
-passed; with them [test-results.md](test-results.md) has 78 scenarios, 78 passed and 0 not run.
+passed; with them [test-results.md](test-results.md) has 78 scenarios, 77 passed and 1 not run.
 
-**Not run:** none, and no test is blocked. That holds as long as the files that a recorded run
-depended on stay the same: after a change the scenario falls back to *not run*. The evaluation of the
+**Not run:** OB-06. The build has a new step and the check of the containers a new part, and only the
+run of their own pull request can show that they pass on GitHub; the record follows from there. No
+test is blocked. A record counts as long as the files that its run depended on stay the
+same: after a change the scenario falls back to *not run*. The evaluation of the
 primary model is then recorded again from the files that a nightly run leaves on GitHub (download,
 `run_eval.py --regrade DIR --record`, commit the record).
 
@@ -408,9 +416,10 @@ together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on
 | Code | Lines | Branches | Both together |
 |---|---|---|---|
 | The service, `src/tacticlens_ai/` | 99.7 % (2431 of 2439) | 98.2 % (499 of 508) | 99.4 % |
-| The evaluation, `evals/` | 97.8 % (1095 of 1120) | 94.7 % (320 of 338) | 97.1 % |
-| The scripts, `scripts/` | 97.2 % (547 of 563) | 95.9 % (186 of 194) | 96.8 % |
-| **All code of the AI layer** | **98.8 % (4073 of 4122)** | **96.6 % (1005 of 1040)** | **98.4 %** |
+| The evaluation, `evals/` | 97.3 % (1383 of 1421) | 93.0 % (385 of 414) | 96.3 % |
+| The scripts, `scripts/` | 97.2 % (555 of 571) | 95.9 % (186 of 194) | 96.9 % |
+| Around the backend, `ops/backend/` | 98.5 % (134 of 136) | 94.4 % (34 of 36) | 97.7 % |
+| **All code of the AI layer** | **98.6 % (4503 of 4567)** | **95.8 % (1104 of 1152)** | **98.0 %** |
 
 Code that runs only in another process counts as not covered, although a test starts it. The number
 says which code the tests run, not that its results are right; the scenarios show that. The answers of
@@ -439,10 +448,13 @@ the table in 4.1. The two scenarios that need the real model have their values f
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
 set. The local model is much slower: in
-E2E-02 the same question took 42, 55 and 131 seconds on the processor of a busy computer, and in an
-earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10 seconds of NFR-05 were not met
-there. All numbers of the three answers were right. One sentence explained a number wrongly: a value
-below that of the opponent was "in our favour". The number check does not see that.
+E2E-02 the same question took 18, 40 and 117 seconds on the processor of a busy computer, and in an
+earlier try, under more load, one of four questions ended with an error after 242 seconds. So the 10
+seconds of NFR-05 were not met there. All numbers of the three answers were right. One sentence
+contradicts itself: "a higher passing accuracy of 80.3%, but the opponent was slightly better at
+82.7%". The number check does not see that. Asked ten different questions about the matches of the
+backend, the local model had 7 right and was below the thresholds of the evaluation
+([evals/README.md](../evals/README.md#with-the-real-tools)).
 
 ## 5. Decisions
 

@@ -8,10 +8,10 @@ backend ([backend/](backend/README.md)) and the end-to-end tests (`e2e/`).
 | Part | What it does | Status |
 |---|---|---|
 | S0 Scaffold | Tooling, scenario catalog, generated test report, contracts proposal | Done |
-| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 42 to 131 seconds. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
-| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)), from sample data. Since 2026-12-27 it reads the matches of the backend; so far only the local model has answered from them ([record](docs/runs/e2e-02.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| A Gateway | Single entry point to the models: routing, timeout, bounded retry, fallback to a local model, usage records, monthly quota per team | Implemented and unit-tested with a mocked provider, then reviewed once by independent AI reviewers. Ran against the real primary model ([record](docs/runs/e2e-01.json)). With Claude out of reach, the real local model answered one question three times ([record](docs/runs/e2e-02.json)); on the processor of a busy computer that took 18 to 117 seconds, and 42 to 131 the day before. In an earlier try, under more load, one of four questions got no answer in time. A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
+| B Analyst assistant | `POST /assistant/ask`: answers questions only from tool results and checks every number against them | Implemented and unit-tested with a mocked model and sample match data, then reviewed once by independent AI reviewers. Answered one real question on the primary model ([record](docs/runs/e2e-01.json)), from sample data. Since 2026-12-27 it reads the matches of the backend; so far only the local model has answered from them ([record](docs/runs/e2e-02.json)), and it is below the thresholds of the evaluation there, with 7 of 10 answers right. A free check with scripted answers compares the tools with the metrics API of the backend in every pull request ([details](evals/README.md#with-the-real-tools)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
 | C Evaluation | 20 questions through promptfoo, graded by code, with a pass threshold and a cost cap per run ([evals/README.md](evals/README.md)) | Implemented and tested with scripted answers, then reviewed once by independent AI reviewers. The primary model passed both question sets in the first nightly run on GitHub, on 2026-12-27 ([results](evals/README.md#results-with-the-primary-model)). On GitHub the evaluation of a pull request failed on its first run; with the causes corrected it passed on the second ([details](evals/README.md#the-first-run-on-github)). A teammate reviewed it with the help of an AI and not line by line (pull request 5) |
-| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose for the whole system with Prometheus and Grafana, GitHub Actions for lint, tests, image build and a dependency audit ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the images and started everything, the backend included, on one computer, and all 22 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests with coverage, images and containers passed on GitHub ([record](docs/runs/ob-06.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5). The dependency audit came after that, on 2026-12-27; before its pull request it had run on one computer only |
+| D Observability and deployment | Langfuse tracing, `/health`, `/metrics`, Docker Compose for the whole system with Prometheus and Grafana (dashboards for the application and for the AI layer), GitHub Actions for lint, tests, image build and a dependency audit ([docs/deploy.md](docs/deploy.md)) | Implemented and unit-tested, then reviewed once by independent AI reviewers. `docker compose up` built the images and started everything, the backend included, on one computer, and all 23 checks passed ([record](docs/runs/ob-05.json)). The traces of one question arrived in Langfuse ([record](docs/runs/ob-04.json)), and the workflow for lint, tests with coverage, images and containers passed on GitHub ([record](docs/runs/ob-06.json)). A teammate reviewed it with the help of an AI and not line by line (pull request 5). The dependency audit came after that, on 2026-12-27; before its pull request it had run on one computer only |
 
 Authentication, the database schema, the metrics engine and the frontend belong
 to other team members. What this layer needs from them is written down as
@@ -183,11 +183,15 @@ docker compose up --build
 starts the whole system on this computer: the web client at <http://localhost:8180>, the
 backend, PostgreSQL, Redis, the AI service (port 8100), Ollama with the local model, Prometheus
 and Grafana (port 3100). To log in there has to be an account: with a `DEMO_PASSWORD` in
-`backend/.env` the backend makes the demo accounts. [docs/deploy.md](docs/deploy.md) has the
+`backend/.env` the backend makes the demo accounts, the demo matches and a sample report.
+[docs/deploy.md](docs/deploy.md) has the
 command for that, the details, the keys, and the steps for a server.
 
 ## Monitoring
 
+- Grafana (<http://localhost:3100>) opens with the dashboard of the application: whether the
+  backend and the AI service are up, and the requests, errors and times of the backend. A second
+  dashboard shows the AI layer with its tokens and cost.
 - `GET /health` says whether the service can work; `GET /metrics` has the numbers for
   Prometheus. Neither needs a token, and neither calls a model.
 - With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` set, every model call is traced in
@@ -266,10 +270,12 @@ src/tacticlens_ai/   the package
   auth/              who sends a token: interface, question to the backend, and a development stand-in
   observability/     what the gateway and the assistant report: metrics, traces, JSON log lines
   settings.py        settings from the environment or .env
-evals/               the evaluation: question sets, checks, run_eval.py
+evals/               the evaluation: question sets, checks, run_eval.py; run_real_tools.py asks
+                     about the matches of the running backend
 tests/               unit tests, scenario catalog, test helpers
 scripts/             gen_test_results.py, check_stack.py, push_prompt.py
-ops/                 image and proxy of the web client; Prometheus and Grafana
+ops/                 image and proxy of the web client; Prometheus and Grafana; what stands around
+                     the backend in its container (request counters, sample report)
 Dockerfile, docker-compose.yml  the image of the AI service, and the containers of the whole system
 docs/                contracts.md, deploy.md, test-results.md, ai-usage.md; runs/ holds records of real runs
 .github/workflows/   lint, tests and containers; the dependency audit and the evaluation, for pull requests and every night

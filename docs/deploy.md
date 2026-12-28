@@ -32,11 +32,11 @@ of the code it needs `--build`.
 | Container | Address | What it is |
 |---|---|---|
 | `frontend` | <http://localhost:8180> | The web client; behind `/assistant/` the AI service, and behind `/api/` the backend |
-| `backend` | not published | Accounts, teams, matches, metrics, reports. It makes its tables, and loads the demo data once, before it answers |
+| `backend` | not published | Accounts, teams, matches, metrics, reports. Before it answers, it makes its tables, loads the demo data once, and makes a sample report while the demo team has none |
 | `db` | `localhost:15432` | PostgreSQL, with the usage records of the AI service too; database, user: `tacticlens`, password: `tacticlens-local` |
 | `redis` | `localhost:16379` | The queue of the background jobs |
 | `ai` | <http://localhost:8100/docs> | The AI service: `POST /assistant/ask`, `GET /health`, `GET /metrics` |
-| `grafana` | <http://localhost:3100> | The dashboard "TacticLens AI layer"; no login, nothing can be changed |
+| `grafana` | <http://localhost:3100> | The dashboards "TacticLens application" (opens first) and "TacticLens AI layer"; no login, nothing can be changed |
 | `prometheus` | <http://localhost:9190/alerts> | The numbers of the last 30 days, and the alerts |
 | `ollama` | not published | The local model, `llama3.1:8b` |
 | `ollama-pull` | – | Downloads the model once and ends |
@@ -66,7 +66,7 @@ What to put into `backend/.env` (`backend/.env.example` has all names):
 | Variable | Without it |
 |---|---|
 | `JWT_SECRET`, at least 32 characters | A new one at every start of the backend, so everybody has to log in again |
-| `DEMO_PASSWORD`, at least 8 characters with a letter and a number | No demo data. To load them later, add it and run `docker compose up --detach` again. It counts when they are loaded for the first time; a later change does nothing |
+| `DEMO_PASSWORD`, at least 8 characters with a letter and a number | No demo data and no sample report. To load them later, add it and run `docker compose up --detach` again. It counts when they are loaded for the first time; a later change does nothing |
 | `SMTP_HOST` and the other `SMTP_` names | No e-mail is sent, so nobody gets an invitation or a link for a new password |
 
 Put a value with a `$` in single quotes, or Docker Compose takes what follows for the name of a
@@ -127,15 +127,36 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build --deta
 
 ## Monitoring
 
-**Dashboard and alerts.** Grafana shows requests, errors, times, model calls, tokens and cost
-(FR-48, NFR-18). The alerts are in `ops/prometheus/alerts.yml`; Prometheus evaluates them and
-the dashboard lists those that fire. Nothing sends a message: for that, add an Alertmanager
-to `docker-compose.yml` and name it in `ops/prometheus/prometheus.yml`. Prometheus and
-Grafana read their files only when they start: after a change, run
-`docker compose restart prometheus grafana`.
+**Dashboards and alerts** (FR-48, NFR-18). Grafana has two dashboards, with a link from each to
+the other:
 
-The counters start at zero when the service starts. The cost of the month does not: it is
+- **TacticLens application**: whether the backend and the AI service are up, and the requests,
+  the errors and the times of the backend, for each address of its API. One panel is the time in
+  which 95 % of the requests for the metrics of a match are answered; NFR-04 allows one second.
+- **TacticLens AI layer**: questions, answer times, model calls, tokens and cost.
+
+The alerts are in `ops/prometheus/alerts.yml`; Prometheus evaluates them and the dashboards list
+those that fire. Three are about the backend: `BackendDown`, `BackendRequestsFail` (more than 5 %
+of the requests of 15 minutes, and at least three, end with a server error) and `MatchMetricsSlow` (NFR-04). Nothing
+sends a message: for that, add an Alertmanager to `docker-compose.yml` and name it in
+`ops/prometheus/prometheus.yml`.
+
+The numbers of the backend are counted by `ops/backend/monitored.py`, which stands around the
+application in the container and changes nothing in `backend/`. They are at `/metrics` of the
+container, which the web client does not pass on. A request is counted under the pattern of its
+address (`/api/matches/{match_id}`), so no ID and no token of an invitation gets there.
+
+The counters start at zero when a service starts. The cost of the month does not: it is
 read from the usage records.
+
+**After a change of a file in `ops/`:** Prometheus reads its files again by itself, and Grafana
+the dashboards, both within a minute. A change of the data source needs
+`docker compose restart grafana`, and one in `ops/backend/` needs `docker compose restart backend`.
+
+**Sample report** (FR-49). `ops/backend/sample_report.py` asks the backend for a report about the
+match ITU Football against Kadıköy United, as the demo coach, and shares it with the players. It
+does so only while the team has no report. When it fails, the backend starts without the report,
+and the log of `backend` says why.
 
 **Traces.** With the two Langfuse keys, every model call is traced with its prompt version,
 input, output, tokens, cost and time (FR-38). To find the reason for a wrong answer (US-28),
@@ -212,6 +233,7 @@ The system must not be reachable from the internet before the first point is set
    - `/metrics` of the AI service tells everybody the cost and the traffic; `frontend` does
      not pass it on;
    - let the proxy take uploads of at least 60 MB;
+   - `/metrics` of the backend is not passed on either: it tells everybody the traffic;
    - Grafana and Prometheus have no login. Look at them through an SSH tunnel:
      `ssh -L 3100:127.0.0.1:3100 -L 9190:127.0.0.1:9190 <machine>`;
    - set the time limit of the proxy to 15 minutes. One question makes several model calls, and
@@ -231,9 +253,9 @@ The system must not be reachable from the internet before the first point is set
    `docker compose up --build --detach`. The service is away for a few seconds; answers
    that are being written have 20 seconds to finish. The backend changes its tables when it
    starts.
-2. Run `docker compose restart prometheus grafana`. Docker does not notice that their files
-   have changed, and they would go on with the old alerts and the old dashboard source.
-3. Run `python3 scripts/check_stack.py` and look at the dashboard.
+2. Run `docker compose restart backend grafana`. Docker does not notice that the files in `ops/`
+   have changed, and these two could go on with the old ones.
+3. Run `python3 scripts/check_stack.py` and look at the dashboards.
 4. To go back, check out the noted commit and do the same again. The usage records stay. When
    the newer version has changed the tables, take the backup from before it as well.
 
@@ -241,7 +263,7 @@ The system must not be reachable from the internet before the first point is set
 
 | What you see | Where to look |
 |---|---|
-| `Permission denied` or `not readable` in the logs of `frontend`, `ai`, `prometheus` or `grafana`, or `No 'script_location' key found` in the log of `backend` | The repository was cloned with very strict file permissions (umask 077). `chmod -R a+rX backend config frontend ops`, then `chmod 600 backend/.env` if you have that file, then `docker compose up --build` |
+| `Permission denied` or `not readable` in the logs of `frontend`, `ai`, `prometheus` or `grafana`, or `No 'script_location' key found` or `Could not import module "monitored"` in the log of `backend` | The repository was cloned with very strict file permissions (umask 077). `chmod -R a+rX backend config frontend ops`, then `chmod 600 backend/.env` if you have that file, then `docker compose up --build` |
 | The web client says "This service is not available at the moment." | The container of that service is not running, or it did not answer in time: `docker compose ps`, then the logs of `frontend` and of the service |
 | Every question ends with `auth_unavailable` | The AI service gets no answer from the backend: `docker compose ps`, then the logs of `backend` |
 | The container `backend` starts again and again, and `ai` waits for it | Its log names the reason: a `JWT_SECRET` of less than 32 characters, a `DEMO_PASSWORD` that breaks the rule above, a `TACTICLENS_DB_PASSWORD` that was changed after the first start, or somebody has registered with the address of a demo account before the demo data were loaded (take `DEMO_PASSWORD` out again) |

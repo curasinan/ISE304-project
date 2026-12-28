@@ -109,6 +109,14 @@ In the mock API (`src/mocks/imports.ts`) the matches of the lists are invented, 
 checked, and every imported match gets the same sample events and the score 2 – 1, marked "Sample data". A failed job is
 there to try "Retry import".
 
+### Scouting
+
+The page Scouting (UC-13) uses the API of `backend/docs/scouting-api.md`: coaches and analysts search for a player in the
+matches of the team and in the open data, see the most similar players and compare two of them. The values in the table and
+in the chart are per 90 minutes. The comparison is on the page itself and not on the tab Compare, because that tab belongs
+to one match. In the mock API (`src/mocks/scouting.ts`) the players of the open data are invented and the others are
+counted from the sample matches; the scores follow the formula of the backend with rough numbers for the spread.
+
 ### Overview of a match
 
 The first tab of a match (UI-04) shows the metrics of both teams and the table of the players, read from

@@ -4,6 +4,7 @@ import { assistantHandlers } from './assistant'
 import { handlers } from './handlers'
 import { importHandlers } from './imports'
 import { reportHandlers } from './reports'
+import { scoutingHandlers } from './scouting'
 import { teamHandlers } from './team'
 
 // The AI analyst can use the real service while everything else stays on the mock API.
@@ -15,5 +16,6 @@ export const worker = setupWorker(
   ...reportHandlers,
   ...teamHandlers,
   ...importHandlers,
+  ...scoutingHandlers,
   ...(mockAssistant ? assistantHandlers : []),
 )

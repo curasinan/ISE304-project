@@ -6,12 +6,11 @@ import { Card } from '../../components/ui/Card'
 import { QueryError } from '../../components/ui/QueryError'
 import { SelectField } from '../../components/ui/SelectField'
 import { ComparisonChart, type ComparedItem } from './ComparisonChart'
-import { DEFAULT_METRICS, METRICS } from './metrics'
+import { DEFAULT_METRICS, METRICS, PLAYER_COLORS } from './metrics'
 import { PlayerOptions } from './PlayerOptions'
 import { useOpenMatch } from './useOpenMatch'
 
 const TEAM_COLORS = ['#1f8a50', '#d0602b']
-const PLAYER_COLORS = ['#1f8a50', '#4f6fd0']
 
 export function ComparePage() {
   const match = useOpenMatch()
@@ -36,7 +35,7 @@ export function ComparePage() {
             : []
         })
   const available = METRICS.filter((metric) => (mode === 'teams' ? !metric.playerOnly : !metric.teamOnly))
-  const chosen = available.map((metric) => metric.id).filter((id) => metricIds.includes(id))
+  const chosen = available.filter((metric) => metricIds.includes(metric.id))
 
   function toggle(id: MetricId) {
     setMetricIds(metricIds.includes(id) ? metricIds.filter((other) => other !== id) : [...metricIds, id])
@@ -69,7 +68,7 @@ export function ComparePage() {
         </div>
         {items.length < 2 && <Alert tone="info">Select two players to compare.</Alert>}
         {items.length === 2 && chosen.length === 0 && <Alert tone="info">Select at least one metric.</Alert>}
-        {items.length === 2 && <ComparisonChart items={items} metricIds={chosen} />}
+        {items.length === 2 && <ComparisonChart items={items} metrics={chosen} />}
       </Card>
       <Card title="Metrics">
         <fieldset className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm md:grid-cols-3 xl:grid-cols-1">

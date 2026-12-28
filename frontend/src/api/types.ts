@@ -252,6 +252,12 @@ export type MetricId =
   | 'xg'
   | 'ppda'
   | 'field_tilt'
+  // Only in the profiles of the scouting page.
+  | 'defensive_actions'
+  | 'clearances'
+  | 'dribbles'
+  | 'advance'
+  | 'width'
 
 /** Percentages are numbers from 0 to 100. Null or missing: not available. */
 export type MetricValues = Partial<Record<MetricId, number | null>>
@@ -379,4 +385,44 @@ export interface ImportJob {
   created_at: string
   updated_at: string
   can_retry: boolean
+}
+
+export type Gender = 'female' | 'male'
+
+/** One player in one season (backend/docs/scouting-api.md). */
+export interface ScoutingPlayer {
+  profile_id: string
+  /** A match in the library of the team, or the shared pool of open data. */
+  origin: 'library' | 'open_data'
+  name: string
+  team: string
+  competition: string | null
+  season: string
+  gender: Gender | null
+  position: string | null
+  matches: number
+  /** Null when the source has no line-ups. */
+  minutes: number | null
+  /** Sums over the season. */
+  totals: MetricValues
+  /** Values per 90 minutes and the usual place on the pitch; null when the player has too few minutes. */
+  profile: MetricValues | null
+}
+
+export interface ScoutingPlayers {
+  attribution: string
+  /** Of all players found; the list has at most 50. */
+  total: number
+  players: ScoutingPlayer[]
+}
+
+export interface SimilarPlayer extends ScoutingPlayer {
+  /** From 0 to 1, where 1 is the same profile; not a percentage. */
+  score: number
+}
+
+export interface SimilarPlayers {
+  attribution: string
+  player: ScoutingPlayer
+  similar: SimilarPlayer[]
 }

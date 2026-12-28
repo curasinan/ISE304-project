@@ -107,6 +107,7 @@ The web client has unit and component tests (Vitest and React Testing Library) i
 | Import page | `frontend/src/pages/import/import.test.tsx` | to be assigned |
 | Reports page | `frontend/src/pages/reports/reports.test.tsx` | to be assigned |
 | Team page | `frontend/src/pages/team/team.test.tsx` | to be assigned |
+| Scouting page | `frontend/src/pages/scouting/scouting.test.tsx` | to be assigned |
 | Pitch geometry | `frontend/src/components/pitch/geometry.test.ts` | to be assigned |
 
 The backend has its own pytest tests (`backend/tests/`, SQLite in memory; the same tests run on PostgreSQL with `TEST_DATABASE_URL`). Each function gets a `UNIT-##` or `IT-##` ID when the list is fixed. The ones that carry the access, password and report requirements:
@@ -118,6 +119,8 @@ The backend has its own pytest tests (`backend/tests/`, SQLite in memory; the sa
 | `test_matches.py` | Matches, shots, heatmap, pass network, metrics | `test_views_are_for_staff_of_the_team`, `test_only_the_coach_deletes_a_match_and_all_that_belongs_to_it`, `test_metrics_are_stored_until_the_match_data_change` |
 | `test_metrics.py` | Metrics from events with hand-computed fixtures | `test_ppda_counts_both_sides_in_the_same_zone`, `test_field_tilt`, `test_players_add_up_to_the_team` |
 | `test_reports.py` | Match and scouting reports, PDF, sharing | `test_every_number_in_the_text_is_a_computed_value`, `test_matches_of_another_team_are_not_used`, `test_only_shared_reports_reach_the_players` |
+| `test_scouting.py` | Search for players, similar players, roles | `test_who_may_search`, `test_players_of_other_teams_are_never_returned`, `test_too_few_minutes` |
+| `test_season_summary.py` | Player summary of a season | `test_a_season_is_the_sum_of_its_matches`, `test_who_may_see_a_season` |
 | `test_admin.py` | Administration, quota, AI use | `test_everybody_else_is_refused`, `test_quota`, `test_an_invalid_quota_keeps_the_old_one`, `test_ai_use_of_a_month` |
 | `test_app.py` | Health, error format, settings, mail | `test_health`, `test_an_unexpected_error_shows_no_details` |
 
@@ -150,3 +153,4 @@ The team IDs of the AI layer are `IT-01` to `IT-11`, `BB-27` to `BB-46`, `UNIT-0
 | RUN-08 | 2026-12-28 | BB-01 to BB-05 and BB-47 to BB-65 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 30) | Job passed; all 10 checks of the pull request green |
 | RUN-09 | 2026-12-28 | BB-66 to BB-71 and the whole end-to-end suite | Playwright with Chrome on Linux, web client with the mock API; the 6 tests three times in a row after the correction of BB-69, and the whole suite BB-01 to BB-05 and BB-47 to BB-71 before it | 18 passed, 0 failed; whole suite 30 passed, 0 failed. With the mock changed on purpose (any file accepted, a rejected file that still makes a job, no retry, the import link shown to players) BB-69, BB-70 and BB-71 failed; the changes were then reverted |
 | RUN-10 | 2026-12-28 | BB-01 to BB-05 and BB-47 to BB-71 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 34, after the correction of BB-69, BB-67 and BB-71) | Job passed; all 10 checks of the pull request green |
+| RUN-11 | 2026-12-29 | The whole suite on the merged state of pull requests 36 to 42 | `main` at `6bb1371`, run on one computer: web client (tsc, oxlint, build, Vitest), backend (pytest on SQLite, coverage gate 80 %, ruff), AI layer (pytest, ruff) and Playwright with Chrome (web client with the mock API) | Web client: 279 passed. Backend: 334 passed, coverage 97.83 %, 15 deselected by the default marker. AI layer: 2045 passed, 21 skipped (promptfoo not installed), 1 not run (the IPv6 case of `test_no_network.py`: this computer has no IPv6; it passes in the pipeline). End-to-end: 30 passed, 21 skipped (the tests that need the real service). tsc, oxlint, build and ruff clean |

@@ -11,9 +11,10 @@ log = logging.getLogger("tacticlens")
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, field: str | None = None):
+    def __init__(self, status: int, code: str, message: str, field: str | None = None, **extra):
         super().__init__(message)
         self.status, self.code, self.message, self.field = status, code, message, field
+        self.extra = extra  # more keys for the body
 
 
 def unauthorized() -> ApiError:
@@ -24,8 +25,10 @@ def forbidden(message: str = "Your role does not include this action.") -> ApiEr
     return ApiError(403, "forbidden", message)
 
 
-def _body(status: int, code: str, message: str, field: str | None = None) -> JSONResponse:
-    content = {"code": code, "message": message}
+def _body(
+    status: int, code: str, message: str, field: str | None = None, extra: dict | None = None
+) -> JSONResponse:
+    content = {"code": code, "message": message, **(extra or {})}
     if field:
         content["field"] = field
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
@@ -35,7 +38,7 @@ def _body(status: int, code: str, message: str, field: str | None = None) -> JSO
 def install(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def api_error(_: Request, e: ApiError):
-        return _body(e.status, e.code, e.message, e.field)
+        return _body(e.status, e.code, e.message, e.field, e.extra)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(_: Request, e: RequestValidationError):

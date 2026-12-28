@@ -36,7 +36,7 @@ DOCKERFILE = (ROOT / "Dockerfile").read_text("utf-8")
 FRONTEND_DOCKERFILE = (OPS / "frontend/Dockerfile").read_text("utf-8")
 # Without the comments: a setting that is only a comment does nothing.
 PROXY = re.sub(r"#.*", "", (OPS / "frontend/nginx.conf").read_text("utf-8"))
-BUILT_HERE = {"ai", "frontend", "backend"}
+BUILT_HERE = {"ai", "frontend", "backend", "worker"}
 
 
 def read(path: str) -> Any:
@@ -48,7 +48,7 @@ def read(path: str) -> Any:
 
 def test_one_file_names_the_containers_of_the_whole_system() -> None:
     # FR-46: backend, frontend, database and job queue; the rest belongs to the AI layer.
-    parts = {"backend", "frontend", "db", "redis"}
+    parts = {"backend", "worker", "frontend", "db", "redis"}
     assert set(SERVICES) == parts | {"ai", "ollama", "ollama-pull", "prometheus", "grafana"}
 
 
@@ -85,6 +85,7 @@ def test_nothing_is_published_beyond_this_computer() -> None:
     # Ollama has no login at all, and the browser reaches the backend through the frontend.
     assert {name for name, ports in published.items() if not ports} == {
         "backend",
+        "worker",
         "ollama",
         "ollama-pull",
     }
@@ -124,6 +125,18 @@ def test_the_backend_finds_the_database_and_the_queue() -> None:
     # While PostgreSQL prepares a new database it answers on its socket only. A check without
     # an address would call it ready, and then it starts again.
     assert "-h 127.0.0.1" in " ".join(database["healthcheck"]["test"])
+
+
+def test_the_worker_runs_the_import_jobs_of_the_backend() -> None:
+    # WBS-2.3: the same image, tables and queue; the jobs reach nobody without it.
+    worker, backend = SERVICES["worker"], SERVICES["backend"]
+    assert worker["image"] == backend["image"]
+    for name in ("DATABASE_URL", "REDIS_URL"):
+        assert worker["environment"][name] == backend["environment"][name]
+    assert worker["command"][:4] == ["celery", "-A", "app.worker", "worker"]
+    assert worker["depends_on"] == {"backend": {"condition": "service_healthy"}}
+    # The check of the image asks for the API, which the worker does not have.
+    assert "inspect ping" in worker["healthcheck"]["test"][-1]
 
 
 def test_the_links_in_the_mails_lead_to_the_web_client() -> None:
@@ -348,7 +361,7 @@ def test_the_service_does_not_run_as_root() -> None:
 
 
 def test_a_container_that_is_open_to_the_browser_can_change_nothing() -> None:
-    for name in ("ai", "backend", "frontend"):
+    for name in ("ai", "backend", "worker", "frontend"):
         assert SERVICES[name]["read_only"] is True, name
         assert SERVICES[name]["tmpfs"] == ["/tmp"], name  # noqa: S108
         assert SERVICES[name]["cap_drop"] == ["ALL"], name

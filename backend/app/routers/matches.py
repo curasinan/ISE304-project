@@ -5,12 +5,12 @@ from statistics import fmean
 
 from fastapi import APIRouter
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, Db, visible_match
-from app.metrics import LENGTH, NOT_AN_ACTION, SHOOT_OUT, WIDTH, compute_metrics
-from app.models import Appearance, Event, Match, Membership, MetricResult, Player, now
+from app.match_metrics import line_up, match_metrics
+from app.metrics import LENGTH, NOT_AN_ACTION, SHOOT_OUT, WIDTH
+from app.models import Event, Match, Membership, Player
 from app.schemas import (
     HeatmapOut,
     MatchDetail,
@@ -38,18 +38,6 @@ def list_matches(season_id: str, user: CurrentUser, db: Db) -> list[MatchSummary
         .order_by(Match.match_date.desc(), Match.match_id)
     )
     return [MatchSummary.model_validate(m) for m in matches]
-
-
-def line_up(db: Session, match_id: str) -> list[Appearance]:
-    """Home team first, each team in line-up order."""
-    return list(
-        db.scalars(
-            select(Appearance)
-            .filter_by(match_id=match_id)
-            .options(joinedload(Appearance.player))
-            .order_by(Appearance.side.desc(), Appearance.line_up_order)
-        )
-    )
 
 
 @router.get("/{match_id}")
@@ -91,7 +79,13 @@ def get_shots(match_id: str, user: CurrentUser, db: Db) -> list[ShotOut]:
     rows = db.execute(
         select(Event, Player.name)
         .join(Player, Player.player_id == Event.player_id)
-        .where(Event.match_id == match_id, Event.type == "shot", Event.period != SHOOT_OUT)
+        .where(
+            Event.match_id == match_id,
+            Event.type == "shot",
+            Event.period != SHOOT_OUT,
+            Event.x.is_not(None),
+            Event.y.is_not(None),
+        )
         .order_by(Event.side.desc(), Event.period, Event.minute, Event.second)
     )
     return [
@@ -147,15 +141,15 @@ def get_pass_network(
     until_substitution: bool = False,
 ) -> PassNetworkOut:
     visible_match(db, user, match_id, *STAFF)
-    first = db.scalar(
-        select(Event.minute)
+    first = db.execute(
+        select(Event.period, Event.minute)
         .where(Event.match_id == match_id, Event.side == side, Event.type == "substitution")
         .order_by(Event.period, Event.minute)
         .limit(1)
-    )
+    ).first()
     actions = _actions(db, match_id, side, period)
     if until_substitution and first is not None:
-        actions = [e for e in actions if e.minute < first]
+        actions = [e for e in actions if (e.period, e.minute) < tuple(first)]
 
     places: dict[str, list[Event]] = defaultdict(list)
     made, between = Counter(), Counter()
@@ -182,25 +176,9 @@ def get_pass_network(
         )
         for player_id, own in sorted(places.items())
     ]
-    return PassNetworkOut(first_substitution=first, nodes=nodes, links=links)
-
-
-def match_metrics(db: Session, match: Match) -> dict:
-    """The stored result, or a new one when the match data changed since (FR-13)."""
-    stored = db.scalar(select(MetricResult).filter_by(match_id=match.match_id, scope="match"))
-    if stored and stored.data_version == match.data_version:
-        return stored.metrics
-    events = db.scalars(select(Event).filter_by(match_id=match.match_id)).all()
-    metrics = compute_metrics(events, line_up(db, match.match_id))
-    if stored is None:
-        stored = MetricResult(match_id=match.match_id, scope="match")
-        db.add(stored)
-    stored.metrics, stored.data_version, stored.computed_at = metrics, match.data_version, now()
-    try:
-        db.commit()
-    except IntegrityError:  # another request stored the same result in the same moment
-        db.rollback()
-    return metrics
+    return PassNetworkOut(
+        first_substitution=first.minute if first else None, nodes=nodes, links=links
+    )
 
 
 @router.get("/{match_id}/metrics")

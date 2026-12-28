@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, Db, team_membership
 from app.errors import ApiError, forbidden
+from app.match_metrics import line_up, match_metrics
 from app.metrics import SHOOT_OUT
 from app.models import Event, Match, Membership, Report, ReportMatch, User
 from app.report_pdf import make_pdf
 from app.report_text import MatchData, post_match, scouting, side_in
-from app.routers.matches import STAFF, line_up, match_metrics
+from app.routers.matches import STAFF
 from app.schemas import OpponentOut, ReportOut, ReportRequest, ReportSummary, ShareRequest
 
 router = APIRouter(prefix="/api", tags=["reports"])

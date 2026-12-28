@@ -24,6 +24,7 @@ def settings():
         database_url=os.environ.get("TEST_DATABASE_URL", "sqlite://"),
         jwt_secret="a-secret-that-only-the-tests-use-0123456789",
         web_url="https://web.test/",
+        redis_url="redis://queue.test/0",
     )
 
 

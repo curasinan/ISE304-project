@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    LargeBinary,
     MetaData,
     String,
     TypeDecorator,
@@ -186,10 +187,20 @@ class ImportJob(Base):
     team_id: Mapped[str] = ref("teams.team_id")
     requested_by: Mapped[str | None] = ref("users.user_id", ondelete="SET NULL")
     match_id: Mapped[str | None] = ref("matches.match_id", ondelete="SET NULL")
+    season_id: Mapped[str] = ref("seasons.season_id")
+    source: Mapped[str] = mapped_column(String(20))
+    source_match_id: Mapped[str]
+    title: Mapped[str] = mapped_column(String(500))
+    match_date: Mapped[date]
+    # What the loader needs: IDs of the source, or the teams and the type of the file.
+    params: Mapped[dict] = mapped_column(Json)
+    # An uploaded file, compressed, until its match is stored. Only read when asked for.
+    file: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     status: Mapped[str] = mapped_column(String(20), default="queued")
     attempts: Mapped[int] = mapped_column(default=0)
     error_message: Mapped[str | None] = mapped_column(String(1000))
     created_at: Mapped[datetime] = mapped_column(default=now)
+    updated_at: Mapped[datetime] = mapped_column(default=now)
 
 
 class Player(Base):
@@ -218,7 +229,7 @@ class Appearance(Base):
     position: Mapped[str] = mapped_column(String(20))
     shirt_number: Mapped[int | None]
     line_up_order: Mapped[int]
-    minutes_played: Mapped[int]
+    minutes_played: Mapped[int | None]  # null when the source has no line-ups
 
     player: Mapped[Player] = relationship()
 

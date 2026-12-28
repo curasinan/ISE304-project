@@ -9,7 +9,7 @@ invitations, matches and metrics.
 | 1.2 | Registration, login, JWT, password reset | Done |
 | 1.3 | Roles, teams, invitations, linked players | Done; the web client has no page for the members yet |
 | 3.3 | Metrics API | Done on sample matches, with a first version of the metrics (see below) |
-| 2.3 | Import jobs (Celery) | Open; needs the loaders of WBS-2.1 and 2.2 |
+| 2.3 | Import jobs (Celery) | Done in the API; the web client has no page yet |
 | 6.1 | Metric query tools for the assistant | Open |
 | 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model, and the web client has no page yet |
 | 10.1 | Admin API | Done; the AI use stays 0 and a quota is not enforced until the AI layer uses this database |
@@ -28,6 +28,10 @@ alembic upgrade head
 python -m app.seed             # demo accounts and sample matches
 uvicorn --factory app.main:create_app --reload
 ```
+
+Imports also need the queue and the worker: `docker compose up -d redis`, `REDIS_URL` in `.env`,
+and in a second terminal `celery -A app.worker worker` (on Windows add `--pool solo`). Without
+the queue everything else works, and an import is refused with 503.
 
 The API describes itself at <http://localhost:8000/api/docs>. To use it from the web client, write
 `VITE_ENABLE_MOCKS=false` into `frontend/.env.development.local` and run `npm run dev` there. The
@@ -67,6 +71,8 @@ contract tests of `e2e/` run against the started service:
 | `PATCH /api/reports/{id}` | `shared_with_players` | the report without its sections (coach) |
 | `DELETE /api/reports/{id}` | | 204 (coach) |
 
+The imports are described in [docs/import-api.md](docs/import-api.md).
+
 The admin API has the paths and bodies of `frontend/README.md` on the branch of WBS-10.2. One
 answer is added to them: 409 `last_coach`, because a team always keeps a coach.
 
@@ -80,11 +86,32 @@ The bodies of the reports are `ReportOut` and `ReportSummary` in `app/schemas.py
 - `WEB_URL` is the address of the web client for the links in e-mails, `SMTP_*` the mail server.
 - Demo data: `docker compose exec -e DEMO_PASSWORD=... backend python -m app.seed`.
 
+## How an import runs
+
+The API checks the request, writes a row in `import_jobs` and puts its ID into the queue. The worker
+(`app/worker.py`, the service `worker` in `docker-compose.yml`) loads the match with
+`tacticlens_ml`, adds the xG and stores everything in one transaction together with the status
+`succeeded` (`app/importing.py`). Then it computes the metrics.
+
+- A failed attempt is repeated twice, after 5 and 30 seconds. Then the job is `failed`, with the
+  reason.
+- When the process of a job dies, the next one takes over. When the whole container dies, that
+  happens after ten minutes.
+- An uploaded file is kept, compressed, in its job until the match is stored.
+- Open data are downloaded into `TACTICLENS_DATA_DIR`, in the container a folder in `/tmp`.
+
 ## Decisions to confirm with the team
 
+- **Imports (Asaf).** Shirt numbers and positions are not in the common schema, so
+  `app/catalogue.py` reads them from the files of StatsBomb and IDSSE. Metrica has none, and no date
+  either: the user enters it. The tracking frames (FR-06) are not stored; `has_tracking` only says
+  that the source has them.
+- **Size of an upload.** Beside the 50 MB of FR-07, a file can have at most 20,000 events. A real
+  match has less than 5,000.
+
 - **Metrics (Asaf).** `app/metrics.py` counts the metrics from the events with the definitions of
-  the specification. It is a first version to make the API answer. The metrics engine (WBS-3.1,
-  3.2) replaces the function `compute_metrics`; the xG values are read from the events.
+  the specification. On 12 matches of StatsBomb, chosen at random, every team value was the same as
+  the one of `tacticlens_ml.metrics` (WBS-3.1, 3.2). The xG values are read from the events.
 - **Events (Asaf).** An import writes `matches`, `players`, `appearances` and `events` as
   `app/seed.py` does: metres on 105 x 68, attack towards x = 105, passes `complete` or
   `incomplete`, `situation` is `open_play` or the kind of set piece.

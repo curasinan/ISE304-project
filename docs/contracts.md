@@ -586,11 +586,12 @@ user may see. It keeps nothing between two calls.
 | `GET /api/matches/{id}/metrics` | The values of both teams and of all players |
 | `GET /api/matches/{id}`, for `player_summary` only | The names and the sides of the players |
 
-- **Whose match.** The backend shows a user the matches of all of their teams, and
-  `GET /api/matches/{id}` does not say to which team a match belongs. The seasons of the team do.
-  Without this check a member of two teams could ask about a match of one team with the quota of
-  the other. With a `team_id` in that answer one request would be enough; Zeynep has been asked
-  for it.
+- **Whose match.** The backend shows a user the matches of all of their teams, so the provider
+  looks for the match in the seasons of the team that asks. Without this check a member of two
+  teams could ask about a match of one team with the quota of the other. Since pull request 33
+  `GET /api/matches/{id}` has a `team_id`, so one request would be enough. The provider does not
+  use it yet: a change there makes the recorded evaluation out of date, and waits until after the
+  delivery.
 - **Whose side.** `"own"` is the side whose name is the name of the team, without regard to case,
   as in the reports of the backend. Only when no side has that name, the marks of Turkish letters
   do not matter either. When the team did not play in the match, `team_metrics`, `shots` and
@@ -1221,11 +1222,8 @@ The worker of the import jobs (WBS-2.3) is a second container of the same image,
   start. The matches are in the database.
 - Tried on 2026-12-28 with the containers: when its process or the whole container is killed in the
   middle of a job, the job is done again, at once or after about ten minutes. Without Redis the
-  backend refuses an import with 503.
-- *Known limit, seen on the same day:* when PostgreSQL does not answer at the moment the worker
-  takes a job, the job leaves the queue but is still shown as `queued`. After 20 minutes it can be
-  started again (`POST /api/imports/{id}/retry`). Zeynep has a correction for `app/worker.py` that
-  was tried with the containers; it is not a part of pull request 28.
+  backend refuses an import with 503. While PostgreSQL is away, the job waits in the queue and is
+  tried again every 15 seconds (pull request 33).
 
 ### Around the backend: its numbers and the sample report *(implemented)*
 

@@ -1,26 +1,27 @@
 {
   "title": "Run of ai-ci.yml on GitHub Actions",
-  "recorded_at": "2026-12-28T14:31:34+03:00",
-  "commit": "5f6b13f",
-  "command": "pull request 26; https://github.com/curasinan/ISE304-project/actions/runs/52285659497",
+  "recorded_at": "2026-12-28T20:44:03+03:00",
+  "commit": "f5197ec",
+  "command": "pull request 32; https://github.com/curasinan/ISE304-project/actions/runs/52350118572",
   "inputs": {
     ".dockerignore": "74de0b1b4d9336da7d83fb5f6ebaa66291ac902b98a9561e51a3fc3a7968b490",
-    ".github/workflows/ai-ci.yml": "90c22a89201947b464be17f731d4836ab58ca3ed0a329a2a0b7d17b113d40400",
+    ".github/workflows/ai-ci.yml": "e36258df47a364fe448794377078d9d0837165abac773b606c6283283a5c89ef",
     "Dockerfile": "0ae40c446f3d070e26c749efb4de6813328568268763e72b18c5744b4f6ab94e",
-    "docker-compose.yml": "d6b9b13e6f32ce0ff33cf22e4832179654c333e7a619d030a8e3c0f435a7f669",
+    "docker-compose.yml": "c074b482ce94c3385bfdf5474c266180a0c58e6e716c28a2bf848d2f60a3a163",
     "evals/package-lock.json": "cbc01295b612247643495075a0ed4f71bf5093d99b9d8298e343dd14954f7e11",
     "evals/package.json": "02597ca675ee519778cab615ffac9d6f3db9828a38094f66baf5598a8c6143d7",
     "ops/prometheus/alerts.test.yml": "8a00e42b1074d0b11cb3f666cb8b1ff96df06be303e73f7a35c80fff4a10ae12",
     "ops/prometheus/alerts.yml": "2e10c843e65fa2c3f86f8141ebed0271767ee257fd01187ae098e6ccf30f43bd",
     "ops/prometheus/prometheus.yml": "781e255aaa3b80096eab650f860d33a6c3757b250aa1af3045d1fb8ecd78280f",
     "pyproject.toml": "e9a338475b4610bc279c3eff7f1d01b74405293d28db33730271542082c374a4",
-    "scripts/check_stack.py": "0fe52fa408381d664f8f3f9f776759bc8f49576cb392fd06ccc6d15b3e2d0be9",
+    "scripts/check_import.py": "8da2c74ea5b6df301f27e6bcdb771994a5e2c99de0c28242f9c7dc94eab49816",
+    "scripts/check_stack.py": "aa876bb752f7c20b7eca6d5d3859bcdfd6c072eee994b24d6574ff4c127a9511",
     "uv.lock": "677b9b2d203c9d9898df51527c3ff01836da82beaf01d86e82f3ae09c715cc93"
   },
   "scenarios": {
     "OB-06": {
       "status": "PASS",
-      "actual": "All three jobs succeeded: lint; tests with mocked models, a real PostgreSQL and the coverage threshold of 80 %; and the build of the images with the tests of the alerts, a start of the containers, the backend included (without Ollama), the sample report, and ten questions to the assistant with the real tools and scripted answers. The workflow names no secret"
+      "actual": "All three jobs succeeded: lint; tests with mocked models, a real PostgreSQL and the coverage threshold of 80 %; and the build of the images with the tests of the alerts, a start of the containers, the backend and the worker of the imports included (without Ollama), the sample report, the import of a match, and ten questions to the assistant with the real tools and scripted answers. The workflow names no secret"
     }
   }
 }

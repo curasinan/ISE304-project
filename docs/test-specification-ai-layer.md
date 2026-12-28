@@ -397,17 +397,16 @@ from a real run; when it changes, it counts and not this table.
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---|---|---|---|---|---|
 | Integration | 11 | 11 | 11 | 0 | 0 | 0 |
-| Black box | 20 | 20 | 19 | 0 | 0 | 1 |
+| Black box | 20 | 20 | 20 | 0 | 0 | 0 |
 | Unit | 19 | 19 | 19 | 0 | 0 | 0 |
 | Additional tests | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **60** | **60** | **59** | **0** | **0** | **1** |
+| **Total** | **60** | **60** | **60** | **0** | **0** | **0** |
 
 The table counts the scenarios with a team ID. The 18 scenarios of the test tooling come on top, all
-passed; with them [test-results.md](test-results.md) has 78 scenarios, 77 passed and 1 not run.
+passed; with them [test-results.md](test-results.md) has 78 scenarios, 78 passed and 0 not run.
 
-**Not run:** OB-06, because `ai-ci.yml`, `docker-compose.yml` and `scripts/check_stack.py` have
-changed since its recorded run; it is recorded again after the build of the pull request. No test is
-blocked. The other results hold as long as the files that a recorded run depended on stay the same: after a change the scenario falls back to *not run*. The evaluation of the
+**Not run:** none, and no test is blocked. That holds as long as the files that a recorded run
+depended on stay the same: after a change the scenario falls back to *not run*. The evaluation of the
 primary model is then recorded again from the files that a nightly run leaves on GitHub (download,
 `run_eval.py --regrade DIR --record`, commit the record). Its questions about the matches of the
 backend are not a part of the nightly run and have to be asked again

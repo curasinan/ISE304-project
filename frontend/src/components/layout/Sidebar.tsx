@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom'
+import statsbombLogo from '../../assets/statsbomb.png'
 import type { Access } from '../../auth/access'
 import { Logo } from '../Logo'
 import { NAV_ITEMS } from './navigation'
@@ -42,9 +43,17 @@ export function Sidebar({ access, open, onClose }: SidebarProps) {
             </NavLink>
           ))}
         </nav>
-        <p className="mt-auto px-2 text-xs leading-relaxed text-white/60">
-          Data: StatsBomb Open Data, Metrica Sports, IDSSE/DFL open data.
-        </p>
+        <div className="mt-auto px-2 text-xs leading-relaxed text-white/60">
+          <p>Data: StatsBomb Open Data, Metrica Sports, IDSSE/DFL open data.</p>
+          {/* The terms of the open data ask for the logo; it is made for a light background. */}
+          <img
+            src={statsbombLogo}
+            alt="StatsBomb"
+            width={720}
+            height={115}
+            className="mt-3 h-auto w-36 rounded bg-white px-2.5 py-2"
+          />
+        </div>
       </aside>
     </>
   )

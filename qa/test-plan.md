@@ -50,14 +50,14 @@ Each partition follows a rule of the Requirements Specification. One representat
 | Reset link | Single use and time limited (UC-02 E1) | Unused link | Unknown link; used link; expired link | BB-20; used and expired: backend `test_reset_works_once_and_ends_old_sessions`, `test_expired_reset_link` |
 | Team data | Registered user creates a team (UC-03) | Name and season | Missing token | BB-21, BB-23 |
 | Invitation link | Pending link (UC-03 E2) | Pending link | Unknown link; expired link | BB-24, BB-26; expired: backend `test_expired_cancelled_and_replaced_invitations` |
-| Match file size (FR-07) | At most 50 MB | 50 MB or less | More than 50 MB | planned |
-| Match file content (FR-07) | Required columns, types, coordinate ranges, known event types | Valid file | Missing column; wrong type; coordinate out of range; unknown event type | planned |
+| Match file size (FR-07) | At most 50 MB | 50 MB or less | More than 50 MB | backend `test_a_file_that_is_too_large`; the page refuses it before the upload (component test) |
+| Match file content (FR-07) | Required columns, types, coordinate ranges, known event types | Valid file | Missing column; wrong type; coordinate out of range; unknown event type | backend `test_every_mistake_is_named_with_its_row_and_field`, `test_files_of_the_wrong_kind`; BB-68, BB-69 |
 
 Boundary values: password length 7 and 8; file size 50 MB and one byte more.
 
 ### 4.2 Black box test cases
 
-The cases are in `test-register.md` with their use case and flow. The end-to-end cases (BB-01 to BB-05 and BB-47 to BB-65) run in a browser against the web client with its mock API. The API contract cases (BB-06 to BB-26) run against the backend. The cases of the AI layer (BB-27 to BB-46) are in `docs/test-specification-ai-layer.md`.
+The cases are in `test-register.md` with their use case and flow. The end-to-end cases (BB-01 to BB-05 and BB-47 to BB-71) run in a browser against the web client with its mock API. The API contract cases (BB-06 to BB-26) run against the backend. The cases of the AI layer (BB-27 to BB-46) are in `docs/test-specification-ai-layer.md`.
 
 ## 5. White box testing
 
@@ -98,6 +98,6 @@ Every AI-generated change is reviewed in a pull request before it is merged (ris
 - Exact error statuses of the API (see `fr-test-matrix.md`, gaps).
 - The API contract tests cover only the error paths of UC-03; inviting and linking are tested in the backend tests.
 - Which checks are Required in the repository settings (FR-43): on 2026-12-27 the AI evaluation, the tests of the AI layer, the frontend, the backend and the end-to-end tests were; the API contract tests are made Required by the repository owner after their merge; the security scans and the dependency audit are not made Required before the delivery, because a newly published vulnerability would block every merge.
-- The match import has no web client page and no backend job yet, so its end-to-end and fault-injection tests (FR-06 to FR-08, NFR-10) are not written.
+- The import is tested in a browser with the mock API only (BB-66 to BB-71). Downloads from the real open data sources are not run in the pipeline, and the import page has not been run in a browser against the real backend. Fault injection (FR-08, NFR-10) is done in the backend tests with stand-ins.
 - The password rule is not stated in the Requirements Specification; the API tests take it from the web client (at least 8 characters, a letter and a digit). It should be written into FR-01 or confirmed with the backend.
 - Metric definitions and fixtures with the data and model owner.

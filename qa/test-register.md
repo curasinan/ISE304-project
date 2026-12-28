@@ -33,7 +33,7 @@ They run in a browser against the web client with its mock API (`e2e/tests/metri
 | BB-57 | FR-35 | UC-11 E2 | When all models fail there is an error message and no answer | Passed |
 | BB-58 | FR-04 | UC-11 pre-condition | The menu of a player holds only Team, Matches and Reports | Passed |
 
-Not covered: UC-06 steps 4-6 (player table and views for team and player), and the import of a match in a browser (the import page exists since pull request 31; its end-to-end test is not written yet). UC-08 A1 (no shots for the filter) is checked by the component test in `frontend/src/pages/matches/matches.test.tsx`, not in a browser.
+Not covered: UC-06 steps 4-6 (player table and views for team and player), and the import of a match in a browser against the real backend (BB-66 to BB-71 use the mock API). UC-08 A1 (no shots for the filter) is checked by the component test in `frontend/src/pages/matches/matches.test.tsx`, not in a browser.
 
 ## Black box tests - end-to-end through the web client: reports and team (mock API)
 
@@ -48,6 +48,19 @@ They run in a browser against the web client with its mock API (`e2e/tests/repor
 | BB-63 | none (no numbered requirement for deleting a report) | UC-12 | A coach deletes a report after confirming and the list of reports shrinks by one | Passed |
 | BB-64 | FR-05 | UC-03 main flow | A coach opens the team page, invites a new person and the invitation is listed as pending | Passed |
 | BB-65 | FR-04 | UC-03 alternative flow | A player sees the note that only a coach can invite, change roles and link players, and has no invitation button and no button for a new season (the test does not try the role change or the link of a player) | Passed |
+
+## Black box tests - end-to-end through the web client: import (mock API)
+
+They run in a browser against the web client with its mock API (`e2e/tests/import.spec.ts`). The mock lists invented matches, a job goes one step further each time the list of jobs is read, and it holds one failed job that can be started again.
+
+| Test ID | Requirement | Use case and flow | Checks | Status |
+|---|---|---|---|---|
+| BB-66 | FR-06 | UC-04 main flow | A coach chooses a match of an open dataset and starts the import; the job reaches Succeeded and the match opens | Passed |
+| BB-67 | FR-06 | UC-04 main flow, step 3 | A source without dates (Metrica) asks for the date of the match before the import starts | Passed |
+| BB-68 | FR-07 | UC-05 main flow, steps 1-4 | A coach uploads a correct CSV file with the data of the match and its job is listed | Passed |
+| BB-69 | FR-07 | UC-05 A1 | A file with mistakes is rejected; the rows and fields of the mistakes are listed and no job is made (the list of jobs is loaded anew to check this) | Passed |
+| BB-70 | FR-08 | UC-04 E1 | A failed import shows its reason and can be started again; it then succeeds | Passed |
+| BB-71 | FR-04 | UC-04 E2 (page level) | A player has no link to the import page and is refused when opening its address | Passed |
 
 ## Black box tests - API contract (real backend)
 
@@ -90,7 +103,10 @@ The web client has unit and component tests (Vitest and React Testing Library) i
 | Application routing | `frontend/src/App.test.tsx` | to be assigned |
 | Administration pages | `frontend/src/pages/admin/admin.test.tsx`, `format.test.ts` | to be assigned |
 | AI analyst page | `frontend/src/pages/analyst/analyst.test.tsx` | to be assigned |
-| Match pages | `frontend/src/pages/matches/matches.test.tsx`, `passing.test.tsx` | to be assigned |
+| Match pages | `frontend/src/pages/matches/matches.test.tsx`, `overview.test.tsx`, `passing.test.tsx` | to be assigned |
+| Import page | `frontend/src/pages/import/import.test.tsx` | to be assigned |
+| Reports page | `frontend/src/pages/reports/reports.test.tsx` | to be assigned |
+| Team page | `frontend/src/pages/team/team.test.tsx` | to be assigned |
 | Pitch geometry | `frontend/src/components/pitch/geometry.test.ts` | to be assigned |
 
 The backend has its own pytest tests (`backend/tests/`, SQLite in memory; the same tests run on PostgreSQL with `TEST_DATABASE_URL`). Each function gets a `UNIT-##` or `IT-##` ID when the list is fixed. The ones that carry the access, password and report requirements:
@@ -132,3 +148,5 @@ The team IDs of the AI layer are `IT-01` to `IT-11`, `BB-27` to `BB-46`, `UNIT-0
 | RUN-06 | 2026-12-27 | Known vulnerabilities in the packages of the AI layer (NFR-01) | Job "Dependency audit (AI layer)" on GitHub Actions (pull request 21): `uv audit` of `uv.lock` and `npm audit` of `evals/package-lock.json` | Job passed; all 10 checks of the pull request green |
 | RUN-07 | 2026-12-28 | BB-59 to BB-65 and the whole end-to-end suite | Playwright with Chrome on Linux, web client with the mock API; the 7 tests three times in a row, then BB-01 to BB-05 and BB-47 to BB-65 together | 21 passed, 0 failed; whole suite 24 passed, 0 failed. With the mock changed on purpose to show unshared reports to players, BB-62 failed; the change was then reverted |
 | RUN-08 | 2026-12-28 | BB-01 to BB-05 and BB-47 to BB-65 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 30) | Job passed; all 10 checks of the pull request green |
+| RUN-09 | 2026-12-28 | BB-66 to BB-71 and the whole end-to-end suite | Playwright with Chrome on Linux, web client with the mock API; the 6 tests three times in a row after the correction of BB-69, and the whole suite BB-01 to BB-05 and BB-47 to BB-71 before it | 18 passed, 0 failed; whole suite 30 passed, 0 failed. With the mock changed on purpose (any file accepted, a rejected file that still makes a job, no retry, the import link shown to players) BB-69, BB-70 and BB-71 failed; the changes were then reverted |
+| RUN-10 | 2026-12-28 | BB-01 to BB-05 and BB-47 to BB-71 | Job "End-to-end tests (Playwright)" on GitHub Actions (pull request 34, after the correction of BB-69, BB-67 and BB-71) | Job passed; all 10 checks of the pull request green |

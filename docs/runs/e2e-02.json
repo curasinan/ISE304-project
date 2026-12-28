@@ -1,13 +1,13 @@
 {
   "title": "Three questions to the real local model while Claude cannot be reached",
-  "recorded_at": "2026-12-28T14:10:31+03:00",
-  "commit": "e1c2524-dirty",
+  "recorded_at": "2026-12-28T20:29:03+03:00",
+  "commit": "f42fcb0-dirty",
   "command": "three times the same POST /assistant/ask to the containers of docker-compose.yml, with the login of the demo coach and the match match-kadikoy of the backend, through the web client's address; the AI service had a dummy key and the address of Claude set to a closed port; Ollama is the container of docker-compose.yml, on the processor with 4 threads (a script outside the repository)",
   "inputs": {
     "config/assistant.toml": "85fc7724b82b249c5dca8ba1a3c6abe139ca036b219c81acb39cdc426c60ab8e",
     "config/models.toml": "352022844372cbb39be2167681880d8076625b0694e5f206864a70dd41c57202",
     "config/prompts/assistant_system.md": "ac2e87694d7b6e47c5b1f8736000adc80bef35777f3e560df74db9be04a202d0",
-    "docker-compose.yml": "d6b9b13e6f32ce0ff33cf22e4832179654c333e7a619d030a8e3c0f435a7f669",
+    "docker-compose.yml": "c074b482ce94c3385bfdf5474c266180a0c58e6e716c28a2bf848d2f60a3a163",
     "src/tacticlens_ai/api/assistant.py": "adbbe0fb4b72d7e9601638135daae49b92bec728caaf46c9e0f0270841fd1c59",
     "src/tacticlens_ai/assistant/grounding.py": "c2d158381df4470d1c4b33a87c6b23c756d9d4bb732272927d3db154b00434fe",
     "src/tacticlens_ai/assistant/service.py": "033ea8edc09f7809427d6f2c7ee532fabc8f251032e786a4b9456ccc1a19c4fb",
@@ -28,7 +28,7 @@
   "scenarios": {
     "E2E-02": {
       "status": "PASS",
-      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 33 numbers of the answers are in the metrics of the backend, value and team right, and each answer names the right team as the one with the better chances. One answer contradicts itself in a sentence: 'a higher passing accuracy of 80.3%, but the opponent was slightly better at 82.7%'. It took 117, 40 and 18 s on a computer that was busy with other work (load 7 to 8 on 20 cores). In the run of 2026-12-27, one answer called a passing accuracy 2.4 points below the opponent's a difference 'in our favour', and the three took 131, 55 and 42 s; in earlier tries on that day, with sample data, one answer had both xG values right and named the wrong team as the one with the better chances. On 2026-12-26, one question under a load of 84 ended with HTTP 503 all_models_failed after 242 s, because the second call of the local model passed its limit of 120 s"
+      "actual": "HTTP 200 three times, from llama3.1:8b after three failed attempts at claude-sonnet-5-6, marked as a fallback answer; all 23 numbers of the answers are right: 20 are in the metrics of the backend, with the right team, and 3 are the differences that the tool calculates from them; each answer names the right team as the one with the better chances. One answer reads the pressing rightly and then says the opposite: 'We pressed more intensively because our PPDA was 9.8 [...] This means the opponent was less pressed by us'. It took 128, 93 and 47 s on a computer that was busy with other work (load 22 to 25 on 20 cores). In an earlier run on the same day one answer contradicted itself about the passing accuracy, and the three took 117, 40 and 18 s under a load of 7 to 8. In the run of 2026-12-27, one answer called a passing accuracy 2.4 points below the opponent's a difference 'in our favour', and the three took 131, 55 and 42 s; in earlier tries on that day, with sample data, one answer had both xG values right and named the wrong team as the one with the better chances. On 2026-12-26, one question under a load of 84 ended with HTTP 503 all_models_failed after 242 s, because the second call of the local model passed its limit of 120 s"
     }
   }
 }

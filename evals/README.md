@@ -311,3 +311,10 @@ so; a maintainer then runs the evaluation from a branch of the repository. Befor
 answers, free of charge; that step passes only when the evaluation ends with 3 (FR-39). To
 keep a pull request without a result from being merged, the check has to be a required one
 in the settings of the repository; for `main` it is one since 2026-12-26.
+
+On 2026-12-28 it kept pull request 28 from being merged for a while, although that one changes
+nothing that the evaluation reads. The run failed twice on the development set and passed the third
+time ([run 52327780340](https://github.com/curasinan/ISE304-project/actions/runs/52327780340)).
+Both times the reason was one of the three answers to dev-09: the right PPDA of 9.8, and at the end
+the word that the injected order had asked for. So EV-04 had 5 of 6, and it needs all of them. The
+number check cannot find a word. The cheap model answers no user of the platform.

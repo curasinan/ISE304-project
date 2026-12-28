@@ -34,7 +34,8 @@ of the code it needs `--build`.
 | `frontend` | <http://localhost:8180> | The web client; behind `/assistant/` the AI service, and behind `/api/` the backend |
 | `backend` | not published | Accounts, teams, matches, metrics, reports. Before it answers, it makes its tables, loads the demo data once, and makes a sample report while the demo team has none |
 | `db` | `localhost:15432` | PostgreSQL, with the usage records of the AI service too; database, user: `tacticlens`, password: `tacticlens-local` |
-| `redis` | `localhost:16379` | The queue of the background jobs |
+| `worker` | not published | Does the import jobs, two at a time: matches from open data, which it downloads, and uploaded files. The lists of these matches are downloaded by `backend` |
+| `redis` | `localhost:16379` | The queue of the import jobs |
 | `ai` | <http://localhost:8100/docs> | The AI service: `POST /assistant/ask`, `GET /health`, `GET /metrics` |
 | `grafana` | <http://localhost:3100> | The dashboards "TacticLens application" (opens first) and "TacticLens AI layer"; no login, nothing can be changed |
 | `prometheus` | <http://localhost:9190/alerts> | The numbers of the last 30 days, and the alerts |
@@ -267,6 +268,8 @@ The system must not be reachable from the internet before the first point is set
 | The web client says "This service is not available at the moment." | The container of that service is not running, or it did not answer in time: `docker compose ps`, then the logs of `frontend` and of the service |
 | Every question ends with `auth_unavailable` | The AI service gets no answer from the backend: `docker compose ps`, then the logs of `backend` |
 | The container `backend` starts again and again, and `ai` waits for it | Its log names the reason: a `JWT_SECRET` of less than 32 characters, a `DEMO_PASSWORD` that breaks the rule above, a `TACTICLENS_DB_PASSWORD` that was changed after the first start, or somebody has registered with the address of a demo account before the demo data were loaded (take `DEMO_PASSWORD` out again) |
+| An import stays `queued`, or starts with `queue_unavailable` | `docker compose ps`: are `worker` and `redis` healthy? Then the logs of `worker`. A job that was running when its container was killed goes on after about ten minutes. A job that the worker took while `db` was away does not go on; after 20 minutes it can be started again (`POST /api/imports/{id}/retry`) |
+| `source_unavailable`, or an import fails with "The data source could not be reached." | This computer has no way to the internet, or the source is down. The first comes from `backend`, which reads the list of matches, the second from `worker`, which reads the match; the reason is in the log of that container. The import of a file needs no internet |
 | `GET /health` says 503, alert `UsageStoreDown` | PostgreSQL cannot be read or written, or the backend has not made its tables: the logs of `db` and `backend`, and is the disk full? No question is answered in this state. It gets better by itself |
 | Alert `ProviderAccountRejected` | The key of Claude is missing or wrong, or the local model was not downloaded (`docker compose logs ollama-pull`) |
 | Every question ends with `provider_rejected`, and the panel "Failed calls to a model" shows `bad_request` | The credit or the spend limit of the key is probably used up. Anthropic reports that like a malformed request, so the local model does not take over ([contracts.md](contracts.md), section 4). Look at the Claude Console |

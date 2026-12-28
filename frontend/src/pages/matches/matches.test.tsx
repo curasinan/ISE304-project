@@ -21,10 +21,10 @@ async function openShots(path = SHOTS) {
 }
 
 describe('match list', () => {
-  it('opens the shot map of a match and marks sample data', async () => {
+  it('opens the overview of a match and marks sample data', async () => {
     const user = renderApp('/matches', { as: 'user-murat' })
     await user.click(await screen.findByRole('link', { name: /Kadıköy United/ }))
-    expect(await screen.findByRole('group', { name: 'Shot map' })).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Team metrics' })).toBeInTheDocument()
     expect(screen.getByText('Sample data')).toBeInTheDocument()
     expect(screen.getByText('Replay (no tracking data)')).toBeInTheDocument()
   })
@@ -53,7 +53,7 @@ describe('match list', () => {
 describe('match access', () => {
   it('shows a player only the overview', async () => {
     renderApp('/matches/match-kadikoy', { as: 'user-can' })
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your summary' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Shots & xG' })).not.toBeInTheDocument()
   })
 

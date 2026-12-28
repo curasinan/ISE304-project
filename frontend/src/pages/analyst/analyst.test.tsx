@@ -298,7 +298,7 @@ describe('access and matches', () => {
 
   it('does not offer the assistant to a player in a match', async () => {
     renderApp('/matches/match-kadikoy', { as: 'user-can' })
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your summary' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Ask the AI analyst' })).not.toBeInTheDocument()
   })
 

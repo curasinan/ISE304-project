@@ -44,3 +44,9 @@ export function barLengths({ unit }: Metric, values: (number | null | undefined)
   const max = unit === '%' ? 100 : Math.max(...values.map((value) => value ?? 0))
   return values.map((value) => (max > 0 ? ((value ?? 0) / max) * 100 : 0))
 }
+
+/** Part of the first value in percent; null when it cannot be told. */
+export function splitShare(first: number | null | undefined, second: number | null | undefined) {
+  if (first == null || second == null || first + second === 0) return null
+  return (first / (first + second)) * 100
+}

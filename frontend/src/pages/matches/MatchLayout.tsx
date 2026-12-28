@@ -1,5 +1,5 @@
 import { Files, Sparkles } from 'lucide-react'
-import { Link, NavLink, Navigate, Outlet, useParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
 import { useMatch } from '../../api/matches'
 import { useTeam } from '../../auth/TeamContext'
 import { QueryError } from '../../components/ui/QueryError'
@@ -82,10 +82,4 @@ export function MatchLayout() {
       <Outlet context={match} />
     </>
   )
-}
-
-/** Opens the first tab that has content for the role. */
-export function MatchStart() {
-  const { membership } = useTeam()
-  return <Navigate to={membership?.role === 'player' ? 'overview' : 'shots'} replace />
 }

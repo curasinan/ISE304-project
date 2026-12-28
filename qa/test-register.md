@@ -123,7 +123,7 @@ The backend has its own pytest tests (`backend/tests/`, SQLite in memory; the sa
 
 The data and model package has tests in `backend/tests/ml/` (loaders for the open data sets, the upload template, tracking, metrics, xG). Tests that read the open data sets through the network are marked `network`; they run on request (`pytest -m network`).
 
-The AI layer has its own unit and integration tests in the root `tests/` folder. Its scenario catalog (`tests/scenarios.toml`) gives each behavior a scenario ID, and a test belongs to a scenario through its name (`test_gw01_...` belongs to GW-01). Those scenario IDs and test names stay as they are. The table maps each scenario family to the Test Specification groups; each scenario or test receives its `UNIT-##` or `IT-##` ID here when the list is fixed.
+The AI layer has its own unit and integration tests in the root `tests/` folder. Its scenario catalog (`tests/scenarios.toml`) gives each behavior a scenario ID, and a test belongs to a scenario through its name (`test_gw01_...` belongs to GW-01). Those scenario IDs and test names stay as they are. The table maps each scenario family to the Test Specification groups and the IDs of the tests are listed below.
 
 | Scenario family | Scenario IDs | Subject | Level | Test IDs |
 |---|---|---|---|---|

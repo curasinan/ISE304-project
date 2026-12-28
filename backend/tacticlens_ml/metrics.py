@@ -85,7 +85,7 @@ def _of_type(events: Iterable[Event], event_type: EventType) -> list[Event]:
     return [e for e in events if e.type is event_type]
 
 
-def _pass_values(events: Iterable[Event]) -> dict[str, float | None]:
+def pass_values(events: Iterable[Event]) -> dict[str, float | None]:
     passes = _of_type(events, EventType.PASS)
     completed = sum(p.completed for p in passes)
     return {
@@ -96,7 +96,7 @@ def _pass_values(events: Iterable[Event]) -> dict[str, float | None]:
     }
 
 
-def _shot_values(events: Iterable[Event]) -> dict[str, float | None]:
+def shot_values(events: Iterable[Event]) -> dict[str, float | None]:
     shots = _of_type(events, EventType.SHOT)
     xg, shots_without_xg = _xg(shots)
     return {
@@ -110,7 +110,7 @@ def _shot_values(events: Iterable[Event]) -> dict[str, float | None]:
 
 def _team_metrics(team_id: str, own: list[Event], other: list[Event]) -> TeamMetrics:
     passes, other_passes = _of_type(own, EventType.PASS), _of_type(other, EventType.PASS)
-    shot_values = _shot_values(own)
+    shots = shot_values(own)
     own_goals_for = len(_of_type(other, EventType.OWN_GOAL))
 
     # Both sides of PPDA describe the same part of the pitch, each in the coordinates of its own team.
@@ -119,11 +119,11 @@ def _team_metrics(team_id: str, own: list[Event], other: list[Event]) -> TeamMet
     final_third, other_final_third = (
         sum(p.x is not None and p.x >= FINAL_THIRD_X for p in group) for group in (passes, other_passes)
     )
-    shot_values["goals"] += own_goals_for
+    shots["goals"] += own_goals_for
     return TeamMetrics(
         team_id=team_id,
-        **_pass_values(own),
-        **shot_values,
+        **pass_values(own),
+        **shots,
         possession=_ratio(len(passes), len(passes) + len(other_passes)),
         own_goals_for=own_goals_for,
         ppda=_ratio(build_up, pressure),
@@ -155,8 +155,8 @@ def match_metrics(match: Match) -> MatchMetrics:
                 name=player.name,
                 team_id=player.team_id,
                 minutes=None if player.seconds_played is None else player.seconds_played / 60,
-                **_pass_values(events),
-                **_shot_values(events),
+                **pass_values(events),
+                **shot_values(events),
             )
         )
     return MatchMetrics(match_id=match.match_id, attribution=match.attribution, teams=teams, players=players)

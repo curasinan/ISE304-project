@@ -86,7 +86,7 @@ Code coverage of the unit tests is measured with the coverage tool of each part 
 |---|---|---|
 | Security | Secret scanning (gitleaks, on the commits of every pull request) and dependency scanning (pip-audit of the listed backend packages, npm audit of the web client and the end-to-end tests) in CI, in place since pull request 18, and the dependency audit of the AI layer (`ai-audit.yml`, `uv.lock` and `evals/package-lock.json`) since pull request 21; the scans are not Required checks, because a newly published vulnerability would turn them red without a change of the team; cross-team access tests for every role; upload validation; prompt-injection cases in the evaluation suite | NFR-01 to NFR-03 |
 | Performance | Timing tests on a sample 90-minute match (API reads, first assistant response, first render of pitch views) | NFR-04, NFR-05, NFR-07 |
-| Load and stress | Not applicable: the specification sets no load or stress requirement | - |
+| Load and stress | Load: one test of the AI layer (`LOAD-01`, 20 concurrent requests to the gateway). Stress: not applicable, the specification sets no stress requirement | FR-36, FR-37, NFR-14 |
 | User acceptance | Task-based walkthrough with users from outside the team | NFR-08, NFR-09 |
 
 ## 8. Pull request review
@@ -97,7 +97,7 @@ Every AI-generated change is reviewed in a pull request before it is merged (ris
 
 - Exact error statuses of the API (see `fr-test-matrix.md`, gaps).
 - The API contract tests cover only the error paths of UC-03; inviting and linking are tested in the backend tests.
-- Which checks are Required in the repository settings (FR-43): on 2026-12-27 the AI evaluation, the tests of the AI layer, the frontend, the backend and the end-to-end tests were; the API contract tests are made Required by the repository owner after their merge; the security scans and the dependency audit are not made Required before the delivery, because a newly published vulnerability would block every merge.
+- Which checks are Required in the repository settings (FR-43): on 2026-12-27 the AI evaluation, the tests of the AI layer, the frontend, the backend, the API contract tests (since pull request 18) and the end-to-end tests were; the security scans and the dependency audit are not made Required before the delivery, because a newly published vulnerability would block every merge.
 - The import is tested in a browser with the mock API only (BB-66 to BB-71). Downloads from the real open data sources are not run in the pipeline, and the import page has not been run in a browser against the real backend. Fault injection (FR-08, NFR-10) is done in the backend tests with stand-ins.
 - The password rule is not stated in the Requirements Specification; the API tests take it from the web client (at least 8 characters, a letter and a digit). It should be written into FR-01 or confirmed with the backend.
 - Metric definitions and fixtures with the data and model owner.

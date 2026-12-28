@@ -12,6 +12,7 @@ invitations, matches and metrics.
 | 2.3 | Import jobs (Celery) | Done in the API; the web client has no page yet |
 | 6.1 | Metric query tools for the assistant | Done in the AI layer (Sinan), which reads the metrics API with the token of the user |
 | 7.1, 7.2 | Reports, PDF and sharing | Done in the API; the text is written by rules, not yet by a language model |
+| 8.1, 8.2 | Player profiles and similar players | Done in the API, see [docs/scouting-api.md](docs/scouting-api.md); the web client has no page yet |
 | 10.1 | Admin API | Done; the AI layer writes its use into this database and enforces the quotas |
 
 ## Start on one computer

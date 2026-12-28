@@ -1,6 +1,6 @@
 # Use of AI in the data and ML package
 
-Tool: Claude Code (Claude Opus 5.6), 25 and 27 December 2026. Owner of the package: Asaf.
+Tool: Claude Code (Claude Opus 5.6), 25, 27 and 28 December 2026. Owner of the package: Asaf.
 
 **Written by the AI:** all code, tests and documents of `tacticlens_ml`, `tests/ml` and `reports`, following the definitions and acceptance
 criteria of the project documents. The AI also ran the xG training.

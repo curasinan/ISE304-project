@@ -9,6 +9,8 @@ xG from it. It has no web or database code, so the API and the Celery workers ca
 | WBS-2.1 Tracking frames | `tracking.py`, `load_tracking` in `loaders/metrica.py` and `loaders/idsse.py` |
 | WBS-2.2 CSV/JSON template and validation | `template.py` |
 | WBS-3.1, 3.2 Metrics | `metrics.py` |
+| WBS-8.1 Player-season profiles | `scouting/profile.py`; the pool of open data is built by `scouting/pool.py` |
+| WBS-8.2 Similar players | `scouting/similarity.py`; API in `app/routers/scouting.py`, `docs/scouting-api.md` |
 | WBS-4.1 xG dataset | `xg/dataset.py`, `xg/features.py` |
 | WBS-4.2 xG model | `xg/train.py`, `xg/evaluate.py`, `xg/model.py`; results in `../reports/xg_report.md` |
 
@@ -47,6 +49,7 @@ season = season_summaries([result])  # one row per player and team; pass the mat
 | `pytest -m network` | Checks against the real open data |
 | `ruff check . && ruff format --check .` | Lint and format |
 | `python -m tacticlens_ml.xg.train` | Build the dataset, train, test and publish the xG model (4 minutes, 1 GB download) |
+| `python -m tacticlens_ml.scouting.pool --workers 8` | Build the pool of player profiles again (1 GB download the first time) |
 | `python -m tacticlens_ml.xg.report` | Write the report again from `reports/xg_report.json` |
 
 ## Schema
@@ -112,4 +115,5 @@ Minutes are only computed when the file has substitutions (`player` goes off, `r
 - **IDSSE / DFL**: Bassek et al., Sci Data 12, 195 (2025), CC BY 4.0
 - **Wyscout** (only to test the xG model): Pappalardo et al., Sci Data 6, 236 (2019), CC BY 4.0
 
-Every `Match` and `MatchMetrics` has an `attribution` text to show. No raw data is stored in this repository.
+Every `Match` and `MatchMetrics` has an `attribution` text to show.
+No raw data is stored in this repository; `scouting/pool.json.gz` has sums per player and season.

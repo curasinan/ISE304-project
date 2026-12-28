@@ -2,6 +2,7 @@ import { setupWorker } from 'msw/browser'
 import { adminHandlers } from './admin'
 import { assistantHandlers } from './assistant'
 import { handlers } from './handlers'
+import { importHandlers } from './imports'
 import { reportHandlers } from './reports'
 import { teamHandlers } from './team'
 
@@ -13,5 +14,6 @@ export const worker = setupWorker(
   ...adminHandlers,
   ...reportHandlers,
   ...teamHandlers,
+  ...importHandlers,
   ...(mockAssistant ? assistantHandlers : []),
 )

@@ -152,7 +152,9 @@ export const handlers = [
     if (!user) return unauthorized()
     const seasonId = new URL(request.url).searchParams.get('season_id')
     const teamIds = user.memberships.map((m) => m.team_id)
-    const matches = MATCHES.filter((m) => m.season_id === seasonId && teamIds.includes(m.team_id))
+    const matches = MATCHES.filter((m) => m.season_id === seasonId && teamIds.includes(m.team_id)).sort((a, b) =>
+      b.detail.match_date.localeCompare(a.detail.match_date),
+    )
     return HttpResponse.json(matches.map(({ detail: { players: _players, periods: _periods, season_label: _season, ...summary } }) => summary))
   }),
 

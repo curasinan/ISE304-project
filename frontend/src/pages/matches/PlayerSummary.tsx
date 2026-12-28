@@ -4,6 +4,7 @@ import { useTeam } from '../../auth/TeamContext'
 import { Card } from '../../components/ui/Card'
 import { SelectField } from '../../components/ui/SelectField'
 import { formatMetric, METRICS } from './metrics'
+import { positionOf } from './players'
 import { teamName } from './shots'
 
 const FIRST_PLAYERS = 8
@@ -58,7 +59,7 @@ export function PlayerSummary({ match, metrics }: { match: MatchDetail; metrics:
                 <th scope="row" className="py-2 pr-2 text-left font-semibold">
                   {name}
                 </th>
-                <td className="py-2 pr-2 text-muted">{position}</td>
+                <td className="py-2 pr-2 text-muted">{positionOf({ position }) ?? '–'}</td>
                 {COLUMNS.map((metric) => (
                   <td key={metric.id} className="py-2 pl-2 text-right tabular-nums">
                     {formatMetric(metric, metrics.players[player_id]?.[metric.id])}

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
+import { downloadFile } from './download'
 import type { Opponent, Report, ReportRequest, ReportSummary } from './types'
 
 const pathOf = (reportId: string) => `/reports/${encodeURIComponent(reportId)}`
@@ -48,15 +49,5 @@ export function useDeleteReport() {
   return useReportMutation((reportId: string) => api.delete(pathOf(reportId)))
 }
 
-/** The PDF needs the token of the user, so a plain link to it does not work. */
-export async function downloadReport(reportId: string) {
-  const { data, headers } = await api.get<ArrayBuffer>(`${pathOf(reportId)}/pdf`, { responseType: 'arraybuffer' })
-  const name = /filename="([^"]+)"/.exec(String(headers['content-disposition']))?.[1]
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name ?? 'tacticlens-report.pdf'
-  link.click()
-  // Later, because some browsers read the file only after the click.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
+export const downloadReport = (reportId: string) =>
+  downloadFile(`${pathOf(reportId)}/pdf`, 'application/pdf', 'tacticlens-report.pdf')

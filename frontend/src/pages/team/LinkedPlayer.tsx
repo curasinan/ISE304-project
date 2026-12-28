@@ -1,7 +1,8 @@
 import type { LibraryPlayer, TeamMember } from '../../api/types'
+import { playerLabel } from '../matches/players'
 
-const nameOf = ({ shirt_number, name, position }: LibraryPlayer) =>
-  `${shirt_number === null ? '' : `#${shirt_number} `}${name} (${position})`
+const nameOf = (player: LibraryPlayer) =>
+  `${player.shirt_number === null ? '' : `#${player.shirt_number} `}${playerLabel(player)}`
 
 interface LinkedPlayerProps {
   member: TeamMember

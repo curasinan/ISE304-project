@@ -198,6 +198,31 @@ export const MATCHES: MockMatch[] = [
   },
 ]
 
+interface ImportedMatch {
+  match_id: string
+  team_id: string
+  season_id: string
+  season_label: string
+  match_date: string
+  home_team: string
+  away_team: string
+}
+
+/** Adds the match of a finished import. Its players and events are always the same invented ones, with the score 2 - 1. */
+export function addImportedMatch({ team_id, season_id, ...match }: ImportedMatch) {
+  if (MATCHES.some(({ detail }) => detail.match_id === match.match_id)) return
+  const players = kadikoyPlayers.map((player) => ({ ...player, player_id: `${match.match_id}-${player.player_id}` }))
+  MATCHES.push({
+    team_id,
+    season_id,
+    detail: { ...match, home_score: 2, away_score: 1, source: 'sample', has_tracking: false, periods: [1, 2], players },
+    shots: [
+      ...toShots(match.match_id, players, 'home', ITU_SHOTS),
+      ...toShots(match.match_id, players, 'away', KADIKOY_SHOTS),
+    ],
+  })
+}
+
 /** Repeatable random numbers, so that the sample data never change. */
 export function createRandom(seed: number) {
   let state = seed

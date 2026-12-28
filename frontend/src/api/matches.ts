@@ -23,6 +23,8 @@ export function useMatches(seasonId: string | undefined) {
     queryKey: ['matches', seasonId],
     queryFn: () => get<MatchSummary[]>('/matches', { season_id: seasonId }),
     enabled: seasonId !== undefined,
+    // An import in the background may have added a match since the last visit.
+    refetchOnMount: 'always',
   })
 }
 

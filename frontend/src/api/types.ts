@@ -83,6 +83,10 @@ export interface ApiErrorBody {
   code: string
   message: string
   field?: string
+  /** With `match_exists`: the match of the library. */
+  match_id?: string
+  /** With `invalid_file`. */
+  issues?: FileIssue[]
 }
 
 export interface AdminMembership {
@@ -176,6 +180,7 @@ export interface MatchPlayer {
   player_id: string
   name: string
   side: Side
+  /** `-` when the source does not have it. */
   position: string
   shirt_number: number | null
 }
@@ -198,7 +203,8 @@ export interface Shot {
   /** Metres on a 105 x 68 pitch; the team of the shot attacks towards x = 105 and y = 0 is on its left. */
   x: number
   y: number
-  body_part: 'right_foot' | 'left_foot' | 'head' | 'other'
+  /** `foot` when the source does not say which one. */
+  body_part: 'right_foot' | 'left_foot' | 'foot' | 'head' | 'other'
   situation: 'open_play' | 'corner' | 'free_kick' | 'penalty' | 'other'
   outcome: 'goal' | 'saved' | 'blocked' | 'post' | 'off_target'
   /** Null until the xG model has run. */
@@ -305,4 +311,72 @@ export interface Opponent {
   name: string
   /** Matches of this opponent in the library of the team. */
   matches: number
+}
+
+export type ImportSource = 'statsbomb' | 'metrica' | 'idsse'
+
+/** A match of an open data source (UC-04). */
+export interface ImportOffer {
+  source_match_id: string
+  competition: string
+  season: string | null
+  /** Null when the source has no date; then the user enters it. */
+  match_date: string | null
+  home_team: string
+  away_team: string
+  home_score: number | null
+  away_score: number | null
+  /** Set when the team has the match already. */
+  match_id: string | null
+}
+
+export interface ImportOffers {
+  attribution: string
+  /** Of all matches found; the list has at most 50. */
+  total: number
+  matches: ImportOffer[]
+}
+
+export interface ImportRequest {
+  team_id: string
+  season_id: string
+  source: ImportSource
+  source_match_id: string
+  match_date?: string
+}
+
+export interface UploadRequest {
+  team_id: string
+  season_id: string
+  home_team: string
+  away_team: string
+  match_date: string
+  file: File
+}
+
+/** One problem of a rejected file (FR-07). */
+export interface FileIssue {
+  row: number | null
+  field: string | null
+  message: string
+}
+
+/** One import in the background (FR-08). */
+export interface ImportJob {
+  job_id: string
+  team_id: string
+  season_id: string
+  source: ImportSource | 'upload'
+  title: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed'
+  attempts: number
+  max_attempts: number
+  /** Also set while a failed attempt waits for the next one. */
+  error_message: string | null
+  /** Null until the match is stored, and again when it was deleted. */
+  match_id: string | null
+  requested_by: string | null
+  created_at: string
+  updated_at: string
+  can_retry: boolean
 }

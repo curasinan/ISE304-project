@@ -33,7 +33,7 @@ They run in a browser against the web client with its mock API (`e2e/tests/metri
 | BB-57 | FR-35 | UC-11 E2 | When all models fail there is an error message and no answer | Passed |
 | BB-58 | FR-04 | UC-11 pre-condition | The menu of a player holds only Team, Matches and Reports | Passed |
 
-Not covered: UC-06 steps 4-6 (player table and views for team and player), and the import of a match (the web client has no import page yet). UC-08 A1 (no shots for the filter) is checked by the component test in `frontend/src/pages/matches/matches.test.tsx`, not in a browser.
+Not covered: UC-06 steps 4-6 (player table and views for team and player), and the import of a match in a browser (the import page exists since pull request 31; its end-to-end test is not written yet). UC-08 A1 (no shots for the filter) is checked by the component test in `frontend/src/pages/matches/matches.test.tsx`, not in a browser.
 
 ## Black box tests - end-to-end through the web client: reports and team (mock API)
 

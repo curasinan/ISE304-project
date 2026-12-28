@@ -8,3 +8,6 @@ scrape_configs:
   - job_name: tacticlens-ai
     static_configs:
       - targets: ["ai:8000"]
+  - job_name: tacticlens-backend  # ops/backend/monitored.py
+    static_configs:
+      - targets: ["backend:8000"]

@@ -26,6 +26,19 @@ HEALTH = '{"status": "ok", "login": "backend", "tracing": "off"}'
 REFUSAL = '{"code": "invalid_credentials", "message": "A valid bearer token is required."}'
 
 
+# tacticlens_http_requests_total{job="tacticlens-backend",route="/api/matches/{match_id}/metrics"}
+METRICS_API = (
+    "/api/v1/query?query=tacticlens_http_requests_total%7Bjob%3D%22tacticlens-backend%22%2C"
+    "route%3D%22%2Fapi%2Fmatches%2F%7Bmatch_id%7D%2Fmetrics%22%7D"
+)
+
+
+def targets(backend: str) -> str:
+    jobs = {"tacticlens-ai": "up", "tacticlens-backend": backend}
+    active = [{"labels": {"job": job}, "health": health} for job, health in jobs.items()]
+    return json.dumps({"data": {"activeTargets": active}})
+
+
 def container(name: str, state: str = "running", health: str = "healthy", code: int = 0) -> Any:
     return {"Service": name, "State": state, "Health": health, "ExitCode": code, "Publishers": []}
 
@@ -52,15 +65,15 @@ def healthy_stack() -> dict[Any, Any]:
         ("frontend", "/metrics"): (200, '<!doctype html><div id="root"></div>'),
         ("frontend", "/api/metrics"): (404, "{}"),
         ("frontend", "/assistant/../metrics"): (503, "{}"),
+        ("frontend", "/api/../metrics"): (200, '<!doctype html><div id="root"></div>'),
         ("ai", "/health"): (200, HEALTH),
         ("ai", "/assistant/ask"): (401, "{}"),
         ("ai", "/metrics"): (200, "tacticlens_usage_store_up 1.0\n"),
-        ("prometheus", "/api/v1/targets"): (
-            200,
-            '{"data": {"activeTargets": [{"labels": {"job": "tacticlens-ai"}, "health": "up"}]}}',
-        ),
+        ("prometheus", "/api/v1/targets"): (200, targets("up")),
+        ("prometheus", METRICS_API): (200, '{"data": {"result": [{"value": [1, "0"]}]}}'),
         ("prometheus", "/api/v1/rules"): (200, RULES),
         ("grafana", "/api/dashboards/uid/tacticlens-ai"): (200, "{}"),
+        ("grafana", "/api/dashboards/uid/tacticlens-app"): (200, "{}"),
         ("grafana", SOURCE): (200, '{"status": "OK"}'),
         ("grafana", "/api/admin/settings"): (403, "{}"),
     }
@@ -98,7 +111,16 @@ def test_a_stack_that_works_passes(
         (lambda s: s.update({("ai", "/metrics"): (200, "python_info 1\n")}), "/metrics"),
         (
             lambda s: s.update({("prometheus", "/api/v1/targets"): (200, '{"data": {}}')}),
-            "Prometheus reads the service",
+            "Prometheus reads the AI service and the backend",
+        ),
+        (
+            lambda s: s.update({("prometheus", "/api/v1/targets"): (200, targets("down"))}),
+            "Prometheus reads the AI service and the backend",
+        ),
+        # The backend has another address for the metrics than the dashboard and the alert.
+        (
+            lambda s: s.update({("prometheus", METRICS_API): (200, '{"data": {"result": []}}')}),
+            "metrics API",
         ),
         (
             lambda s: s.update({("prometheus", "/api/v1/rules"): (200, '{"data": {}}')}),
@@ -116,6 +138,10 @@ def test_a_stack_that_works_passes(
         ),
         (
             lambda s: s.update({("grafana", "/api/dashboards/uid/tacticlens-ai"): (404, "{}")}),
+            "dashboard",
+        ),
+        (
+            lambda s: s.update({("grafana", "/api/dashboards/uid/tacticlens-app"): (404, "{}")}),
             "dashboard",
         ),
         (
@@ -193,6 +219,12 @@ def test_a_stack_that_works_passes(
             ),
             "stay inside",
         ),
+        (
+            lambda s: s.update(
+                {("frontend", "/api/../metrics"): (200, "tacticlens_http_requests_total 1")}
+            ),
+            "stay inside",
+        ),
     ],
 )
 def test_a_part_that_does_not_work_is_named(
@@ -249,6 +281,9 @@ def test_only_a_whole_stack_becomes_a_record(
     assert {"ops/frontend/Dockerfile", "ops/frontend/nginx.conf"} <= set(inputs)
     source = "src/tacticlens_ai"
     assert {f"{source}/auth/backend.py", f"{source}/usage/postgres.py"} <= set(inputs)
+    mounted = [file for part in ("backend", "grafana") for file in (ROOT / "ops" / part).rglob("*")]
+    files = {str(f.relative_to(ROOT)) for f in mounted if f.suffix in {".py", ".json", ".yml"}}
+    assert files <= set(inputs)
     assert ".env" not in inputs
 
 

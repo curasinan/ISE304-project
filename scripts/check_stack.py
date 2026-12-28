@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
@@ -35,10 +36,13 @@ INPUTS = (
     "config/logging.json",
     "config/models.toml",
     "docker-compose.yml",
+    "ops/backend/monitored.py",
+    "ops/backend/sample_report.py",
     "ops/frontend/Dockerfile",
     "ops/frontend/Dockerfile.dockerignore",
     "ops/frontend/nginx.conf",
     "ops/grafana/dashboards/ai-layer.json",
+    "ops/grafana/dashboards/application.json",
     "ops/grafana/provisioning/dashboards/tacticlens.yml",
     "ops/grafana/provisioning/datasources/prometheus.yml",
     "ops/prometheus/alerts.yml",
@@ -116,9 +120,18 @@ def _model_downloaded() -> bool:
     )
 
 
-def _service_is_read() -> bool:
+def _services_are_read() -> bool:
     targets = _data("prometheus", "/api/v1/targets").get("activeTargets", [])
-    return [t["health"] for t in targets if t["labels"]["job"] == "tacticlens-ai"] == ["up"]
+    health = {t["labels"]["job"]: t["health"] for t in targets}
+    return health == {"tacticlens-ai": "up", "tacticlens-backend": "up"}
+
+
+def _metrics_api_is_measured() -> bool:
+    """Whether the backend has the address that the dashboard and the alert for NFR-04 name."""
+    route = "/api/matches/{match_id}/metrics"
+    query = f'tacticlens_http_requests_total{{job="tacticlens-backend",route="{route}"}}'
+    parameters = urllib.parse.urlencode({"query": query})
+    return bool(_data("prometheus", f"/api/v1/query?{parameters}").get("result"))
 
 
 def _alerts_work() -> bool:
@@ -149,7 +162,7 @@ def _service_works() -> bool:
 
 
 def _metrics_stay_inside() -> bool:
-    paths = ("/metrics", "/api/metrics", "/assistant/../metrics")
+    paths = ("/metrics", "/api/metrics", "/assistant/../metrics", "/api/../metrics")
     answers = [ask("frontend", path) for path in paths]
     return all(status and "tacticlens_" not in text for status, text in answers)
 
@@ -161,7 +174,7 @@ def checks(*, ollama: bool) -> Iterator[Check]:
     if ollama:
         yield "container ollama-pull has downloaded the local model", _model_downloaded
     question = {"team_id": "t-01", "match_id": "m-001", "question": "?"}
-    dashboard = "/api/dashboards/uid/tacticlens-ai"
+    dashboards = [f"/api/dashboards/uid/tacticlens-{name}" for name in ("app", "ai")]
     source = "/api/datasources/uid/tacticlens-prometheus/health"
     yield (
         "the frontend shows the web client, on the address of a page too",
@@ -180,7 +193,7 @@ def checks(*, ollama: bool) -> Iterator[Check]:
         "the assistant asks the backend, which does not know the token",
         lambda: _is_refusal(ask("frontend", "/assistant/ask", body=question, token="unknown")),  # noqa: S106
     )
-    yield "behind the frontend, the numbers of the service stay inside", _metrics_stay_inside
+    yield "behind the frontend, the numbers of the services stay inside", _metrics_stay_inside
     yield (
         "GET /health says that the service can work, with the login of the backend",
         _service_works,
@@ -193,9 +206,13 @@ def checks(*, ollama: bool) -> Iterator[Check]:
         "GET /metrics has the numbers of the service",
         lambda: "tacticlens_usage_store_up 1.0" in ask("ai", "/metrics")[1],
     )
-    yield "Prometheus reads the service", _service_is_read
+    yield "Prometheus reads the AI service and the backend", _services_are_read
+    yield "Prometheus knows the metrics API of the backend (NFR-04)", _metrics_api_is_measured
     yield "Prometheus evaluates the alerts", _alerts_work
-    yield "Grafana has the dashboard", lambda: ask("grafana", dashboard)[0] == 200
+    yield (
+        "Grafana has the dashboards of the application and of the AI layer",
+        lambda: all(ask("grafana", path)[0] == 200 for path in dashboards),
+    )
     yield "Grafana reaches Prometheus", lambda: ask("grafana", source)[0] == 200
     yield (
         "in Grafana nobody is an administrator without a login",

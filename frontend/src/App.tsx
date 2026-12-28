@@ -18,7 +18,8 @@ import { ComingSoonPage } from './pages/ComingSoonPage'
 import { ComparePage } from './pages/matches/ComparePage'
 import { HeatmapsPage } from './pages/matches/HeatmapsPage'
 import { MatchesPage } from './pages/matches/MatchesPage'
-import { MatchLayout, MatchStart } from './pages/matches/MatchLayout'
+import { MatchLayout } from './pages/matches/MatchLayout'
+import { OverviewPage } from './pages/matches/OverviewPage'
 import { PassingPage } from './pages/matches/PassingPage'
 import { ShotsPage } from './pages/matches/ShotsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -63,8 +64,8 @@ export function App() {
           </Route>
           <Route element={<RequireAccess allow={['coach', 'analyst', 'player']} />}>
             <Route path="/matches/:matchId" element={<MatchLayout />}>
-              <Route index element={<MatchStart />} />
-              <Route path="overview" element={<ComingSoonPage title="Overview" />} />
+              <Route index element={<Navigate to="overview" replace />} />
+              <Route path="overview" element={<OverviewPage />} />
               <Route element={<RequireAccess allow={['coach', 'analyst']} />}>
                 <Route path="shots" element={<ShotsPage />} />
                 <Route path="heatmaps" element={<HeatmapsPage />} />

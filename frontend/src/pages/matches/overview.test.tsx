@@ -1,0 +1,161 @@
+import { screen, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { db } from '../../mocks/db'
+import { server } from '../../mocks/server'
+import { renderApp } from '../../test/renderApp'
+import { splitShare } from './metrics'
+
+const OVERVIEW = '/matches/match-kadikoy/overview'
+
+const cells = (row: RegExp) =>
+  within(screen.getByRole('row', { name: row }))
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent)
+const playerTable = () => screen.getByRole('table', { name: /^Player summary/ })
+const playerRows = () => within(playerTable()).getAllByRole('row').slice(1)
+
+async function openOverview(path = OVERVIEW, as = 'user-murat') {
+  const user = renderApp(path, { as })
+  await screen.findByRole('table', { name: /^Player summary/ })
+  return user
+}
+
+describe('team metrics (UC-06, FR-10, FR-11, FR-16)', () => {
+  it.each(['user-murat', 'user-selin'])('is the first tab of a match for %s', async (as) => {
+    await openOverview('/matches/match-kadikoy', as)
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('shows the values of both teams', async () => {
+    await openOverview()
+    const table = screen.getByRole('table', { name: 'Team metrics' })
+    expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'Possession',
+      'Passing accuracy',
+      'Progressive passes',
+      'Shots',
+      'Shots on target',
+      'Goals',
+      'xG',
+      'PPDA',
+      'Field tilt',
+    ])
+    expect(cells(/ Goals \d/)).toEqual(['2', '1'])
+    expect(cells(/ xG /)).toEqual(['1.62', '2.48'])
+    expect(cells(/ PPDA /)).toEqual(['9.8', '13.4'])
+    expect(cells(/ Field tilt /)).toEqual(['57.3%', '42.7%'])
+    expect(screen.getByText(/lower = more intensive pressing/)).toBeInTheDocument()
+  })
+
+  it('marks values that are not available', async () => {
+    server.use(
+      http.get('*/api/matches/:id/metrics', () =>
+        HttpResponse.json({ teams: { home: { xg: null, shots: 3 }, away: { xg: 0.4, shots: 1 } }, players: {} }),
+      ),
+    )
+    await openOverview()
+    expect(cells(/ xG /)).toEqual(['–', '0.40'])
+    expect(cells(/ PPDA /)).toEqual(['–', '–'])
+  })
+
+  it('loads again after an error', async () => {
+    server.use(http.get('*/api/matches/:id/metrics', () => new HttpResponse(null, { status: 500 }), { once: true }))
+    const user = renderApp(OVERVIEW, { as: 'user-murat' })
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('table', { name: 'Team metrics' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [3, 1, 75],
+    [0, 2, 0],
+    [0, 0, null],
+    [null, 2, null],
+    [2, undefined, null],
+  ])('splits the bar of %s and %s at %s percent', (home, away, share) => {
+    expect(splitShare(home, away)).toBe(share)
+  })
+})
+
+describe('player summary (UC-06, FR-12)', () => {
+  it('shows eight players first and all of them on request', async () => {
+    const user = await openOverview()
+    expect(playerRows()).toHaveLength(8)
+    await user.click(screen.getByRole('button', { name: 'Show all 11 players' }))
+    expect(playerRows()).toHaveLength(11)
+    // Barış Güneş has the shots of the 21st, 34th (goal) and 67th minute.
+    const [number, position, minutes, , , shots, goals, xg] = cells(/Barış Güneş/)
+    expect([number, position, minutes, shots, goals, xg]).toEqual(['9', 'ST', '90', '3', '1', '0.56'])
+    await user.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(playerRows()).toHaveLength(8)
+  })
+
+  it('adds up to the values of the team', async () => {
+    const user = await openOverview()
+    await user.click(screen.getByRole('button', { name: /Show all/ }))
+    const sum = (column: number) =>
+      playerRows().reduce((total, row) => total + Number(within(row).getAllByRole('cell')[column].textContent), 0)
+    expect(sum(4)).toBe(Number(cells(/ Progressive passes /)[0]))
+    expect(sum(5)).toBe(14)
+    expect(sum(6)).toBe(2)
+  })
+
+  it('switches to the other team', async () => {
+    const user = await openOverview()
+    await user.selectOptions(screen.getByLabelText('Team'), 'Kadıköy United')
+    expect(within(playerTable()).getByRole('rowheader', { name: 'Serkan Acar' })).toBeInTheDocument()
+    expect(within(playerTable()).queryByRole('rowheader', { name: 'Can Aydın' })).not.toBeInTheDocument()
+  })
+
+  it('starts with the own team, also when it plays away', async () => {
+    db.users[0].memberships[0].team_name = 'Kadıköy United'
+    await openOverview()
+    expect(screen.getByLabelText('Team')).toHaveDisplayValue('Kadıköy United')
+  })
+
+  it('shows a player without values and has no button for a small line-up', async () => {
+    server.use(
+      http.get('*/api/matches/match-kadikoy', () =>
+        HttpResponse.json({
+          match_id: 'match-kadikoy',
+          match_date: '2026-12-06',
+          home_team: 'ITU Football',
+          away_team: 'Kadıköy United',
+          home_score: 0,
+          away_score: 0,
+          source: 'upload',
+          has_tracking: false,
+          season_label: '2026/27',
+          periods: [1, 2],
+          players: [{ player_id: 'new', name: 'Ali Kara', side: 'home', position: 'GK', shirt_number: null }],
+        }),
+      ),
+    )
+    await openOverview()
+    expect(cells(/Ali Kara/)).toEqual(['–', 'GK', '–', '–', '–', '–', '–', '–'])
+    expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('the view of a player (UC-06 A2, FR-04)', () => {
+  it('says that the own statistics are not available yet and asks for no metrics', async () => {
+    let asked = false
+    server.use(
+      http.get('*/api/matches/:id/metrics', () => {
+        asked = true
+        return new HttpResponse(null, { status: 403 })
+      }),
+    )
+    renderApp(OVERVIEW, { as: 'user-can' })
+    expect(await screen.findByText(/Your own statistics .* are not available yet/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the shared reports' })).toHaveAttribute('href', '/reports')
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(asked).toBe(false)
+  })
+
+  it('sends a player without a linked player to the coach', async () => {
+    db.users[2].memberships[0].linked_player_id = null
+    renderApp(OVERVIEW, { as: 'user-can' })
+    expect(await screen.findByText(/coach has to link your account/)).toBeInTheDocument()
+  })
+})

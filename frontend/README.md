@@ -100,6 +100,13 @@ uses the same format without `field`.
 
 E-mail links open `/invitations/{token}` and `/reset-password/{token}` in the web client.
 
+### Overview of a match
+
+The first tab of a match (UI-04) shows the metrics of both teams and the table of the players, read from
+`/api/matches/{id}/metrics`. Not on the screen, because the API does not give it yet: the values of a season (FR-12), of
+a half or of 15 minutes, the time of the computation and the version of the xG model. A player gets 403 from the metrics,
+so the own summary of UC-06 A2 is only a message until the API has it.
+
 ### Team
 
 The page Team (UI-02) uses the member API, described in `backend/README.md`: every member sees the list; a coach invites,

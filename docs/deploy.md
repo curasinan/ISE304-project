@@ -1,8 +1,8 @@
 # Running and deploying TacticLens
 
 The first part is about one computer: everything starts with one command. The second part
-lists the steps for a server in a cloud. **Nothing has been deployed to a cloud**, and no
-workflow of this repository deploys anything.
+lists the steps for a server in a cloud. **Nothing has been deployed to a cloud** yet; the
+workflow `ai-deploy.yml` deploys `main` once the owner has named a server.
 
 ## On one computer
 
@@ -202,10 +202,16 @@ The system must not be reachable from the internet before the first point is set
 
 1. **Accounts.** Everybody can read the e-mail addresses of the demo accounts in this
    repository, and one of them is the administrator. Leave `DEMO_PASSWORD` out, or give it a
-   value as strong as a key.
+   value as strong as a key. With the demo accounts, leave the `SMTP_` names out too: a link for a
+   new password would go to their addresses, and three of them are at a real mail domain.
 2. **Budget.** Create an API key for this deployment alone and give it a monthly spend limit
    in the Claude Console. The limit in `config/models.toml` is 45 US dollars a month for all
    teams together and can be passed when many requests arrive in the same moment.
+   Registration is open: everybody who finds the address can make an account and teams, and
+   each team may spend 5 US dollars a month, up to the 45 for all teams together. When they are
+   used up, no team gets an answer, the demo team too, and a server without the local model has
+   no fallback. For a demo, give the address to nobody but the audience, and look at the panel
+   of the cost before it.
 3. **Personal data.** Decide with the team whether questions and answers may be sent to
    Langfuse, or set `TACTICLENS_TRACE_CONTENT=false`.
 
@@ -215,22 +221,32 @@ The system must not be reachable from the internet before the first point is set
    cores, 16 GB of memory and 40 GB of disk; a machine with a GPU answers much faster in the
    fallback. Without the local model, 2 cores and 4 GB are enough; there is no fallback then.
    (These sizes are estimates, not measurements.)
-2. Open only the ports 22 (SSH, for your own address), 80 and 443 in the firewall of the
-   provider.
+2. Open only the ports 22 (SSH), 80 and 443 in the firewall of the provider. Without the
+   pipeline below, open 22 for your own address only. The pipeline needs it open for every
+   address, because the runners of GitHub have no fixed one: then the server has to allow keys
+   only and no passwords (`PasswordAuthentication no`).
 3. Copy the repository to the machine at a commit whose workflows have passed.
 4. Create `.env` and `backend/.env` on the machine and make them readable for their owner only
    (`chmod 600 .env backend/.env`). Never copy the files of a developer.
    - `.env`: `LANGFUSE_TRACING_ENVIRONMENT=production`, `TACTICLENS_WEB_URL` with the public
-     address (`https://...`), which the links in the e-mails need, and a
+     address, which the links in the e-mails need: `https://` and a name, with no path and no
+     `/` at the end (an IP address gets no certificate), and a
      `TACTICLENS_DB_PASSWORD` of its own, long and of letters and digits only, because it is a
      part of the address of the database. PostgreSQL reads it only when it makes a new
      database: set it before the first start.
    - `backend/.env`: a `JWT_SECRET` of its own and the mail server.
-5. Start with `docker compose up --build --detach` and run `python3 scripts/check_stack.py`,
-   which waits up to 90 seconds for the containers.
-6. Put a reverse proxy with TLS in front (Caddy, nginx, or the load balancer of the
-   provider). Pass everything on to `127.0.0.1:8180`, the container `frontend`, and
-   **nothing to any other port**:
+5. Start with `sh scripts/deploy.sh <commit>`; the commit is the one of step 3 and has to be on
+   `main`. It starts everything but the local model, with Caddy in front
+   (`docker-compose.cloud.yml`), and runs `python3 scripts/check_stack.py --without-ollama`,
+   which waits up to 90 seconds for the containers. The script does not ask the public
+   address. Do that from your own computer: `python3 scripts/check_public.py https://<name>`.
+   On a machine for the local model, run
+   `docker compose -f docker-compose.yml -f docker-compose.cloud.yml up --build --detach` and
+   `python3 scripts/check_stack.py` in its place.
+6. The reverse proxy with TLS is the container `caddy`. It gets the certificate when it
+   starts, so the name in `TACTICLENS_WEB_URL` has to lead to the server by then.
+   `ops/caddy/Caddyfile` passes everything on to the container `frontend` and **nothing to any
+   other port**. Another proxy in its place has to keep to the same points:
    - `/metrics` of the AI service tells everybody the cost and the traffic; `frontend` does
      not pass it on;
    - let the proxy take uploads of at least 60 MB;
@@ -250,20 +266,32 @@ The system must not be reachable from the internet before the first point is set
 
 ### A new version, and the way back
 
-1. Note the commit that runs now, get the new one, and run
-   `docker compose up --build --detach`. The service is away for a few seconds; answers
+On a server that was started with `scripts/deploy.sh`:
+
+1. Note the commit that runs now (`git rev-parse HEAD`; the script also prints it as "before").
+2. Run `sh scripts/deploy.sh <new commit>`. It builds and starts the containers, starts
+   `backend`, `grafana` and `caddy` again, because Docker does not notice that the files in
+   `ops/` have changed, and runs the checks. The service is away for a few seconds; answers
    that are being written have 20 seconds to finish. The backend changes its tables when it
    starts.
-2. Run `docker compose restart backend grafana`. Docker does not notice that the files in `ops/`
-   have changed, and these two could go on with the old ones.
-3. Run `python3 scripts/check_stack.py` and look at the dashboards.
-4. To go back, check out the noted commit and do the same again. The usage records stay. When
-   the newer version has changed the tables, take the backup from before it as well.
+3. Look at the dashboards.
+4. To go back, remove the variable `DEPLOY_HOST` first, or the next merge deploys the newest
+   commit again. Then run `sh scripts/deploy.sh <noted commit>`. The usage records stay. When
+   the newer version has changed the tables, take the backup from before it as well. The script
+   refuses a commit from before these files existed: it has no `docker-compose.cloud.yml`. For
+   an older state of the application, revert on `main` and deploy that.
+
+On one computer, without Caddy, the same by hand: get the new commit, `docker compose up --build
+--detach`, `docker compose restart backend grafana`, `python3 scripts/check_stack.py`.
 
 ### When something is wrong
 
+On a server, write `-f docker-compose.yml -f docker-compose.cloud.yml` after `docker compose` in
+every command that names `caddy`, and for `down`: without it Docker does not know that container.
+
 | What you see | Where to look |
 |---|---|
+| The browser warns about the certificate, or `check_public.py` says FAILED for https | `docker compose -f docker-compose.yml -f docker-compose.cloud.yml logs caddy`: the name does not lead to this server yet, port 80 or 443 is closed, or the authority has refused (too many tries). Caddy tries again by itself |
 | `Permission denied` or `not readable` in the logs of `frontend`, `ai`, `prometheus` or `grafana`, or `No 'script_location' key found` or `Could not import module "monitored"` in the log of `backend` | The repository was cloned with very strict file permissions (umask 077). `chmod -R a+rX backend config frontend ops`, then `chmod 600 backend/.env` if you have that file, then `docker compose up --build` |
 | The web client says "This service is not available at the moment." | The container of that service is not running, or it did not answer in time: `docker compose ps`, then the logs of `frontend` and of the service |
 | Every question ends with `auth_unavailable` | The AI service gets no answer from the backend: `docker compose ps`, then the logs of `backend` |
@@ -277,6 +305,43 @@ The system must not be reachable from the internet before the first point is set
 | Alert `UsageRecordsLost` | The log lines with `"alert": "usage_record_failed"` hold the cost that is missing |
 | No traces | `GET /health` says whether tracing is on; the log says when a key is missing or Langfuse does not answer |
 
-FR-47 asks for a pipeline that deploys every merge to `main`. It does not exist here, on the
-decision of the owner of this repository; when and where the system is deployed is open
-([contracts.md](contracts.md), section 8).
+### The pipeline (FR-47)
+
+`.github/workflows/ai-deploy.yml` runs after every push to `main` (a merge is one) and when
+somebody starts it by hand on `main`. It does not wait for the other workflows of that commit;
+the rule of `main` lets in only pull requests whose checks have passed. To keep a server as it
+is, before a demo for example, remove `DEPLOY_HOST` and set it again afterwards.
+Over SSH it calls `scripts/deploy.sh` on the server with the commit, and then it asks the public
+address from outside (`scripts/check_public.py`: the certificate, the web client, both services,
+no numbers of the services, and http leads to https; it logs in nowhere). It is no required
+check, and a pull request never runs it.
+
+The job is skipped until the owner has set `DEPLOY_HOST` in the settings of the repository
+("Secrets and variables", "Actions"), and it stops deploying when that variable is removed. Set
+the other values first, or the run fails:
+
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `DEPLOY_HOST` | The name or the address of the server; SSH has to be on port 22 |
+| Variable | `DEPLOY_USER` | A user of the server who may run Docker and owns the clone |
+| Variable | `DEPLOY_PATH` | The folder of the clone as a full path, such as `/home/deploy/tacticlens`; not with `~` |
+| Variable | `DEPLOY_URL` | The public address, the same as `TACTICLENS_WEB_URL` |
+| Secret | `DEPLOY_SSH_KEY` | A private key that is made for this alone; the public half is in `~/.ssh/authorized_keys` of that user |
+| Secret | `DEPLOY_KNOWN_HOSTS` | All lines that `ssh-keyscan <value of DEPLOY_HOST>` prints, compared with the key that the provider shows |
+
+What to know about it:
+
+- Whoever has the key can run commands on the server as that user, and a user who may run Docker
+  is as much as root there. A pull request from a fork never gets the key. Everybody who may
+  push a branch to this repository could read it with a workflow of their own, and everybody
+  who may merge to `main` runs code on the server.
+- The log of a run is public, like the repository: it shows the server, the user and the folder,
+  and what Docker prints during the build.
+- The script refuses a commit that is not on `main`. When a step or a check fails, the run is
+  red and the server stays at the commit it has reached, usually the new one: nothing goes back
+  by itself, because the backend may have changed its tables. The way back is above.
+- A change of `scripts/deploy.sh` itself works from the next deployment on. Starting an old run
+  again in GitHub deploys that old commit.
+
+**No server has been deployed with these files yet.** When and where is the decision of the owner
+of this repository ([contracts.md](contracts.md), section 8).

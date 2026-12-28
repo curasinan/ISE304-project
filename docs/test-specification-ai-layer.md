@@ -228,13 +228,13 @@ available. Mehmet asks the team who has it.
 |  | `observability` | `events.py` (`Observers`), `metrics.py` (`ServiceMetrics`), `tracing.py` (`LangfuseTracing`), `prompts.py`, `logs.py`, `monitoring.py` | A failing monitor changes no answer; no ID, text or secret where it does not belong |
 |  | Root of the package | `main.py` (`create_app`, `build_app`), `settings.py` (`Settings`) | The service starts from its settings and stops on a wrong one |
 |  | `evals/evaluation` | `checks.py`, `gate.py`, `run.py`, `metered.py`, `host.py`, `dataset.py`, `config.py`, `library.py`, `promptfoo_hooks.py`, `stand_in.py` | Grading by code; threshold; cost cap |
-|  | `scripts` | `gen_test_results.py`, `check_stack.py`, `check_import.py`, `push_prompt.py` | The report never shows a test as passed that did not run |
+|  | `scripts` | `gen_test_results.py`, `check_stack.py`, `check_import.py`, `check_public.py`, `push_prompt.py` | The report never shows a test as passed that did not run |
 
 #### 2.4.2 Unit tests and required mocks
 
-The suite has 928 test functions; with their parameters pytest counts more test cases (the
+The suite has 954 test functions; with their parameters pytest counts more test cases (the
 number is in [test-results.md](test-results.md)). 678 functions belong to a scenario through
-their name, 250 do not. An ID stands for a scenario and not for a single function. The command
+their name, 276 do not. An ID stands for a scenario and not for a single function. The command
 `uv run pytest --collect-only -q` prints every test by name.
 
 **Unit tests of the product**
@@ -306,6 +306,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | `test_check_import.py` | 11 | `scripts/check_import.py` |
 | `test_check_stack.py` | 12 | `scripts/check_stack.py` |
 | `test_containers.py` | 42 | `Dockerfile`, `docker-compose.yml`, files in `ops/` |
+| `test_deploy.py` | 26 | `docker-compose.cloud.yml`, `ops/caddy/Caddyfile`, `scripts/deploy.sh`, `scripts/check_public.py`, `ai-deploy.yml` |
 | `test_no_network.py` | 1 | `tests/conftest.py` |
 | `test_package.py` | 1 | `tacticlens_ai/__init__.py` |
 | `test_recorded_runs.py` | 2 | `scripts/gen_test_results.py`, files in `docs/runs/` |
@@ -342,7 +343,7 @@ the code of one part decides the result.
 | ruff | 0.17.8 | Lint and format |
 | promptfoo | 0.128.0 | Runs the question sets of the evaluation; the grading is code of this layer |
 | Docker Compose, `scripts/check_stack.py` | | Start of the containers, and a check from outside |
-| GitHub Actions | | On a pull request: lint, tests, image and containers, the dependency audit (`uv audit` of uv 0.12.22, `npm audit`), and the evaluation with the cheap model |
+| GitHub Actions | | On a pull request: lint, tests, image and containers, the dependency audit (`uv audit` of uv 0.12.22, `npm audit`), and the evaluation with the cheap model. After a merge: the deployment, when a server is set |
 | `scripts/gen_test_results.py` | | Runs the suite and writes [test-results.md](test-results.md) |
 
 ## 3. Additional tests (plan)

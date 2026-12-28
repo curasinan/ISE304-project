@@ -1,0 +1,21 @@
+# The only door of a deployed TacticLens (docker-compose.cloud.yml). Caddy gets the certificate
+# for the address by itself and sends plain http to https.
+{
+	# Nothing changes the configuration while it runs.
+	admin off
+}
+
+{$TACTICLENS_WEB_URL} {
+	# The frontend refuses an upload of more than 60 MB with a reason; this is the same limit (60m in nginx).
+	request_body {
+		max_size 60MiB
+	}
+
+	# Everything goes to the frontend. It passes on /api/ and /assistant/ and keeps /metrics inside.
+	reverse_proxy frontend:8080 {
+		transport http {
+			# One question can take almost 14 minutes (docs/contracts.md, section 5).
+			response_header_timeout 15m
+		}
+	}
+}

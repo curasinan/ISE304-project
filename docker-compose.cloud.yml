@@ -1,0 +1,33 @@
+# For a server with a public address (docs/deploy.md, "In a cloud"): puts Caddy in front, which
+# gets the certificate and passes everything on to the frontend. Nothing else gets a public port.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cloud.yml up --build --detach
+#
+# TACTICLENS_WEB_URL in .env is the public address, "https://" and the name of the server. The
+# name has to lead to this server already, and the ports 80 and 443 have to be open: Caddy asks
+# for the certificate when it starts. scripts/deploy.sh starts everything but the local model.
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      TACTICLENS_WEB_URL: "${TACTICLENS_WEB_URL:?write the public https address into .env}"
+    volumes:
+      - ./ops/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # the certificates
+      - caddy-config:/config
+    depends_on: [frontend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]  # the ports 80 and 443
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+volumes:
+  caddy-data:
+  caddy-config:

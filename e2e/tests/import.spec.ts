@@ -55,7 +55,7 @@ test.describe('UC-04 Import a match from open data, FR-06', () => {
     await expect(page.getByRole('heading', { name: /Northland.*Eastland/ })).toBeVisible()
   })
 
-  test('BB-67 FR-06, UC-04 alternative flow: a source without dates asks for the date of the match', async ({ page }) => {
+  test('BB-67 FR-06, UC-04 main flow, step 3: a source without dates asks for the date of the match', async ({ page }) => {
     await signIn(page, COACH)
     await openImport(page)
     await page.getByText('Metrica', { exact: true }).click()
@@ -68,7 +68,7 @@ test.describe('UC-04 Import a match from open data, FR-06', () => {
 })
 
 test.describe('UC-05 Upload a file, FR-07', () => {
-  test('BB-68 FR-07, UC-05 main flow: a coach uploads a correct CSV file', async ({ page }) => {
+  test('BB-68 FR-07, UC-05 main flow, steps 1-4: a coach uploads a correct CSV file', async ({ page }) => {
     await signIn(page, COACH)
     await openImport(page)
     await uploadFile(page, ['pass,1,0,Home FC,Player 10,52.5,34'])
@@ -76,7 +76,7 @@ test.describe('UC-05 Upload a file, FR-07', () => {
     await expect(jobRow(page, 'Home FC - Away FC')).toBeVisible()
   })
 
-  test('BB-69 FR-07, UC-05 alternative flow: a file with mistakes is rejected with its rows and fields', async ({ page }) => {
+  test('BB-69 FR-07, UC-05 A1: a file with mistakes is rejected with its rows and fields', async ({ page }) => {
     await signIn(page, COACH)
     await openImport(page)
     await uploadFile(page, ['pas,1,0,Home FC,Player 10,52.5,34', 'pass,1,5,Home FC,Player 10,130,34'])
@@ -84,7 +84,10 @@ test.describe('UC-05 Upload a file, FR-07', () => {
     const problems = page.getByRole('table', { name: 'Problems of the file' })
     await expect(problems.getByRole('row', { name: /2 type 'pas' is not allowed/ })).toBeVisible()
     await expect(problems.getByRole('row', { name: /3 x 130 is outside 0 to 105/ })).toBeVisible()
-    // No job was made for it.
+    // No job was made for it. The page reads the list of jobs again only after a started import, so it is loaded anew.
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1, name: 'Import a match' })).toBeVisible()
+    await expect(jobRow(page, 'FC Beispiel - SV Muster')).toBeVisible()
     await expect(jobRow(page, 'Home FC - Away FC')).toHaveCount(0)
   })
 })
@@ -105,6 +108,8 @@ test.describe('FR-08 Import as a background job', () => {
 test.describe('FR-04 Role-based access to the import', () => {
   test('BB-71 FR-04: a player has no link to the import page and is refused when opening it', async ({ page }) => {
     await signIn(page, PLAYER)
+    // The menu is there before its missing link counts.
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Matches' })).toBeVisible()
     await expect(page.getByRole('navigation').getByRole('link', { name: 'Import' })).toHaveCount(0)
     await page.goto('/import')
     await expect(page.getByRole('heading', { name: 'You do not have access to this page' })).toBeVisible()

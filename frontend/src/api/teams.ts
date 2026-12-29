@@ -8,6 +8,7 @@ import type {
   Membership,
   Role,
   Season,
+  SeasonSummary,
   TeamInvitation,
   TeamMembers,
 } from './types'
@@ -22,6 +23,17 @@ export async function createTeam(request: CreateTeamRequest) {
 export async function addSeason(teamId: string, label: string) {
   const { data } = await api.post<Season>(`${pathOf(teamId)}/seasons`, { label })
   return data
+}
+
+/** The player summaries of a season (FR-12); not for players. */
+export function useSeasonSummary(teamId: string, seasonId: string) {
+  return useQuery({
+    queryKey: ['season-summary', teamId, seasonId],
+    queryFn: async () =>
+      (await api.get<SeasonSummary>(`${pathOf(teamId)}/seasons/${encodeURIComponent(seasonId)}/players`)).data,
+    // An import in the background may have added a match since the last visit.
+    refetchOnMount: 'always',
+  })
 }
 
 export function useTeamMembers(teamId: string) {

@@ -3,7 +3,9 @@ import type { Role, Season, TeamInvitation, TeamMember, TeamMembers } from '../a
 import { validateEmail } from '../auth/validation'
 import { db, inDays, saveDb } from './db'
 import { currentUser, fail, unauthorized } from './handlers'
+import { checkTeam as checkAnalyst } from './imports'
 import { MATCHES } from './matches'
+import { createPlayerSeasons } from './passes'
 
 /** Stand-in for the member API of the backend (backend/app/routers/teams.py), with the same rules and error codes. */
 
@@ -56,6 +58,18 @@ export const teamHandlers = [
     for (const { membership: m } of membershipsOf(params.teamId)) m.seasons = [...m.seasons, season]
     saveDb()
     return HttpResponse.json(season, { status: 201 })
+  }),
+
+  http.get('*/api/teams/:teamId/seasons/:seasonId/players', ({ request, params }) => {
+    const { season_label, error } = checkAnalyst(request, params.teamId, params.seasonId)
+    if (error) return error
+    const matches = MATCHES.filter((m) => m.team_id === params.teamId && m.season_id === params.seasonId)
+    return HttpResponse.json({
+      season_id: params.seasonId,
+      label: season_label,
+      matches: matches.length,
+      players: createPlayerSeasons(matches),
+    })
   }),
 
   http.get('*/api/teams/:teamId/members', ({ request, params }) => {

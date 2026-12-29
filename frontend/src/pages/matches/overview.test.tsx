@@ -2,6 +2,8 @@ import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { db } from '../../mocks/db'
+import { MATCHES } from '../../mocks/matches'
+import { createMetrics } from '../../mocks/passes'
 import { server } from '../../mocks/server'
 import { renderApp } from '../../test/renderApp'
 import { splitShare } from './metrics'
@@ -142,6 +144,92 @@ describe('player summary (UC-06, FR-12)', () => {
     ['-', 'Can Aydın'],
   ])('labels a player with the position %s', (position, label) => {
     expect(playerLabel({ name: 'Can Aydın', position })).toBe(label)
+  })
+})
+
+describe('player summary of a season (UC-06, FR-12)', () => {
+  const choice = () => screen.getByLabelText('Matches')
+
+  async function openSeason(path?: string, label = 'Season 2026/27') {
+    const user = await openOverview(path)
+    await user.selectOptions(choice(), label)
+    await screen.findByRole('table', { name: /in the season/ })
+    return user
+  }
+
+  it('starts with the match and goes back to it', async () => {
+    const user = await openOverview()
+    expect(choice()).toHaveDisplayValue('This match')
+    await user.selectOptions(choice(), 'Season 2026/27')
+    expect(await screen.findByRole('table', { name: 'Player summary of ITU Football in the season 2026/27' })).toBeVisible()
+    expect(within(playerTable()).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Player',
+      'Matches',
+      'Min',
+      'Passes',
+      'Prog. passes',
+      'Shots',
+      'Goals',
+      'xG',
+    ])
+    await user.selectOptions(choice(), 'This match')
+    expect(screen.getByRole('table', { name: 'Player summary of ITU Football' })).toBeInTheDocument()
+  })
+
+  it('adds up the matches of the season', async () => {
+    const user = await openSeason()
+    expect(screen.getByText(/2026\/27 · sums over the matches in your library \(2\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show all 11 players' }))
+    expect(playerRows()).toHaveLength(11)
+    const parts = MATCHES.filter((match) => match.season_id === 'season-2026').map(
+      (match) => createMetrics(match).players['player-9'],
+    )
+    const sum = (id: 'passes' | 'progressive_passes' | 'shots' | 'goals') =>
+      String(parts.reduce((total, part) => total + part[id]!, 0))
+    expect(cells(/Barış Güneş/).slice(0, 6)).toEqual([
+      '2',
+      '180',
+      sum('passes'),
+      sum('progressive_passes'),
+      sum('shots'),
+      sum('goals'),
+    ])
+  })
+
+  it('shows no part of a sum when a match has no xG yet', async () => {
+    const user = await openSeason()
+    await user.click(screen.getByRole('button', { name: /Show all/ }))
+    expect(cells(/Barış Güneş/).at(-1)).toBe('–')
+    expect(screen.getByText(/the value is missing in at least one match/)).toBeInTheDocument()
+  })
+
+  it('has the players of the opponent with their own number of matches', async () => {
+    const user = await openSeason()
+    await user.selectOptions(screen.getByLabelText('Team'), 'Kadıköy United')
+    await user.click(screen.getByRole('button', { name: /Show all/ }))
+    expect(cells(/Serkan Acar/).slice(0, 2)).toEqual(['1', '90'])
+    expect(screen.queryByText(/the value is missing/)).not.toBeInTheDocument()
+  })
+
+  it('uses the season of the match, not the one of the top bar', async () => {
+    await openSeason('/matches/match-galata/overview', 'Season 2025/26')
+    expect(screen.getByText(/2025\/26 · sums over the matches in your library \(1\)/)).toBeInTheDocument()
+  })
+
+  it('loads again after an error', async () => {
+    server.use(
+      http.get('*/api/teams/:team/seasons/:season/players', () => new HttpResponse(null, { status: 500 }), { once: true }),
+    )
+    const user = await openOverview()
+    await user.selectOptions(choice(), 'Season 2026/27')
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('table', { name: /in the season/ })).toBeInTheDocument()
+  })
+
+  it('offers no season that the team does not have', async () => {
+    db.users[0].memberships[0].seasons = [{ season_id: 'season-2025', label: '2025/26' }]
+    await openOverview()
+    expect(screen.queryByLabelText('Matches')).not.toBeInTheDocument()
   })
 })
 

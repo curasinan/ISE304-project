@@ -268,6 +268,23 @@ export interface MatchMetrics {
   players: Record<string, MetricValues>
 }
 
+/** One player in one team of a season; the values are sums over the matches of the player (FR-12). */
+export interface PlayerSeason extends MetricValues {
+  player_id: string
+  name: string
+  team_name: string
+  matches: number
+}
+
+export interface SeasonSummary {
+  season_id: string
+  label: string
+  /** All matches of the season in the library. */
+  matches: number
+  /** By team, the most minutes first. */
+  players: PlayerSeason[]
+}
+
 export type ReportType = 'post_match' | 'scouting'
 
 /** One line of the report list (FR-28 to FR-31). */

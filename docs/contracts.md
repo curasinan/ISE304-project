@@ -602,8 +602,9 @@ user may see. It keeps nothing between two calls.
   `compare_teams` have no data. `player_summary` needs no side and answers.
 - **Imported matches.** *Known limit:* a match from the open data (FR-06) is a match of two other
   teams, so the point above holds for it: the assistant answers about its players and not about its
-  teams. For a file about a match of its own a team gets both, when its name is written there as in
-  TacticLens. The open data also have full names, such as "Lionel Andrés Messi Cuccittini": "Messi"
+  teams. It answers about both when the user's team has the name of one of the two sides, as was
+  tried on 2026-12-29 with "Fortuna Düsseldorf". For a file about a match of its own a team gets
+  both, when its name is written there as in TacticLens. The open data also have full names, such as "Lionel Andrés Messi Cuccittini": "Messi"
   finds this player, "Lionel Messi" does not. Both were seen on 2026-12-28 with a match that the
   worker had imported. Names with a number, such as `Player1` of Metrica or "Player 10" in the
   template for an upload, meet the limit of the number check (question 5 below): an answer that
@@ -1111,7 +1112,7 @@ below hold in any case:
   member reviews the pull request. Almost all code of the AI layer is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
   of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26,
-  27, 32, 35, 37, 42 and 44 were AI-assisted (`docs/ai-usage.md`); for the code from before them see
+  27, 32, 35, 37, 42, 44 and 46 were AI-assisted (`docs/ai-usage.md`); for the code from before them see
   decision 5. This list has only pull requests of this layer whose review names the help of an AI
   (the one of pull request 22 names none); the reviews of the teammates' pull requests are on
   GitHub, as far as there are any (9 and 30 have none).
@@ -1169,7 +1170,8 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    means that a pull request can be merged although an answer followed a planted order in an
    earlier attempt on the same code. *Mehmet used the rule for the first time in the night from
    2026-12-28 to 2026-12-29, once each for the pull requests 38 and 40; the owner used it in the
-   same night for pull request 44. All three passed on their second attempt.*
+   same night for pull request 44, and Mehmet on 2026-12-29 for pull request 43. All four passed on
+   their second attempt.*
 
 ## 7. AI-contribution report (offered to: Zeynep)
 

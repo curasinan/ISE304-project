@@ -309,7 +309,7 @@ every command that names `caddy`, and for `down`: without it Docker does not kno
 
 `.github/workflows/ai-deploy.yml` runs after every push to `main` (a merge is one) and when
 somebody starts it by hand on `main`. It does not wait for the other workflows of that commit;
-the rule of `main` lets in only pull requests whose checks have passed. To keep a server as it
+the rule of `main` lets in only pull requests whose required checks have passed. To keep a server as it
 is, before a demo for example, remove `DEPLOY_HOST` and set it again afterwards.
 Over SSH it calls `scripts/deploy.sh` on the server with the commit, and then it asks the public
 address from outside (`scripts/check_public.py`: the certificate, the web client, both services,

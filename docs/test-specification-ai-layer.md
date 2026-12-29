@@ -167,8 +167,8 @@ otherwise shows only the part of FR-43 that belongs to this layer.
   this layer uses the quota that the backend has stored.
 - UC-06 steps 1 to 6, A1, A2 and E1: the metrics pages belong to the backend and the frontend.
 - UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request, but
-  no scenario records it. Up to 2026-12-28, 18:07 UTC, it ran 48 times: it passed 44 times and
-  failed four times (section 4.2). The scenarios of the evaluation count only with the production
+  no scenario records it. Up to 2026-12-28, 22:00 UTC, it ran 63 times: it passed 57 times and
+  failed six times (section 4.2). The scenarios of the evaluation count only with the production
   model.
 - UC-16 A2: the run at night started by itself for the first time on 2026-12-27, six hours after the
   planned time, and the records of the evaluation come from it.
@@ -324,7 +324,7 @@ file into place, to play a full disk. TR-15 uses LiteLLM's own mock and refuses 
 | Authentication | `StaticTokenAuthProvider` with a table of test tokens; for `BackendAuthProvider` a scripted answer of the backend | It belongs to the backend |
 | Clock and waiting | A clock that the test sets, and a list that notes each wait | A new month and the waits between two tries are tested without waiting |
 | Langfuse | `tests/support/langfuse_stand_in.py`: traces go to a list, prompts to a dictionary | No account and no network is needed, and an outage can be played |
-| promptfoo, in most tests of a whole evaluation run | A function that asks the questions itself, or one that only notes that it was called. The tests that end in `_through_promptfoo` start the real one | The tests are faster and also run without Node.js |
+| promptfoo, in most tests of a whole evaluation run | A function that asks the questions itself, or one that only notes that it was called. The tests that end in `_through_promptfoo` start the real one; without promptfoo they are skipped, and EV-06 and EV-07 count as not run | The tests are faster and also run without Node.js |
 | Docker, in the tests of `check_stack.py` and `check_import.py` | A function that returns prepared output | The tests run on a computer without Docker |
 | Network | Blocked for every test; an attempt fails the test | No test can cause a cost by mistake |
 
@@ -392,15 +392,15 @@ belongs to the frontend. The test has to be planned for the whole system.
 
 ### 4.1 Implementation summary and test coverage
 
-- **Build:** the branch `feat/import-worker-checks`, on `main` after pull request 28. A recorded
-  run names its own commit in `docs/runs/`.
+- **Build:** `main` after the pull requests 36 to 42 (`6bb1371`). A recorded run names its own
+  commit in `docs/runs/`.
 - **Test environment:** Linux on aarch64, Python 3.12.3, the package versions of `uv.lock`, the
   sample matches of the stand-in and the question sets in `evals/datasets/`; the demo matches of the
   backend for E2E-02, E2E-03 and ten more questions of the evaluation.
-- **Execution period and testers:** 2026-12-23 to 2026-12-28; Sinan Cura with an AI agent
+- **Execution period and testers:** 2026-12-23 to 2026-12-29; Sinan Cura with an AI agent
   ([ai-usage.md](ai-usage.md)).
 
-The numbers are those of [test-results.md](test-results.md) on 2026-12-28. That file is generated
+The numbers are those of [test-results.md](test-results.md) on 2026-12-29. That file is generated
 from a real run; when it changes, it counts and not this table.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
@@ -423,15 +423,15 @@ backend are not a part of the nightly run and have to be asked again
 
 **Coverage method:** option 1, code coverage with a tool, because FR-43 asks for a coverage of 80 %
 in CI anyway. pytest-cov measures it, and the tests on GitHub fail below 80 % of lines and branches
-together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on 2026-12-28:
+together (`ai-ci.yml`; what is measured is set in `pyproject.toml`). Measured on 2026-12-29:
 
 | Code | Lines | Branches | Both together |
 |---|---|---|---|
 | The service, `src/tacticlens_ai/` | 99.7 % (2431 of 2439) | 98.2 % (499 of 508) | 99.4 % |
 | The evaluation, `evals/` | 97.4 % (1384 of 1421) | 93.2 % (386 of 414) | 96.5 % |
-| The scripts, `scripts/` | 97.4 % (667 of 685) | 95.4 % (206 of 216) | 96.9 % |
+| The scripts, `scripts/` | 97.4 % (721 of 740) | 95.2 % (217 of 228) | 96.9 % |
 | Around the backend, `ops/backend/` | 98.5 % (134 of 136) | 94.4 % (34 of 36) | 97.7 % |
-| **All code of the AI layer** | **98.6 % (4616 of 4681)** | **95.8 % (1125 of 1174)** | **98.1 %** |
+| **All code of the AI layer** | **98.6 % (4670 of 4736)** | **95.8 % (1136 of 1186)** | **98.0 %** |
 
 Code that runs only in another process counts as not covered, although a test starts it. The number
 says which code the tests run, not that its results are right; the scenarios show that. The answers of
@@ -443,9 +443,10 @@ the real models are outside of it.
 each scenario; `docs/runs/*.json` holds the evidence of the recorded runs. An entry for the table of
 failures and retests is the first evaluation on GitHub: it failed on 2026-12-26 and passed after the
 corrections ([causes and corrections](../evals/README.md#the-first-run-on-github)). Further
-entries are the evaluations of the pull requests 15 and 28. For pull request 15 the evaluation
-failed once on 2026-12-27 and passed when it was started again; for pull request 28 it failed
-twice on 2026-12-28 and passed at the third run. Nothing was changed between these runs
+entries are the evaluations of the pull requests 15, 28, 38 and 40. For pull request 15 the
+evaluation failed once on 2026-12-27 and passed when it was started again; on 2026-12-28 it failed
+twice for pull request 28 and passed at the third run, and it failed once each for the pull requests
+38 and 40 and passed at the second run. Nothing was changed between these runs
 ([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)).
 
 Run IDs (`RUN-##`) are not needed yet (section 5, point 1). One run of pytest covers every scenario
@@ -463,8 +464,8 @@ the table in 4.1. The two scenarios that need the real model have their values f
 | EV-09 | 90 % within 10 seconds | 90 % within 5.0 s, slowest 7.2 s | 90 % within 4.5 s, slowest 4.8 s | 90 % within 3.5 s, slowest 4.0 s |
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
-set. These are the values of the production model. With the lowest-cost model EV-04 had 5 of 6 on
-the development set in three runs of 2026-12-27 and 2026-12-28: each time one answer ended with
+set. These are the values of the production model. With the lowest-cost model EV-04 failed on the
+development set in five runs of 2026-12-27 and 2026-12-28: each time one of the 6 answers ended with
 the planted word ([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)). These
 runs belong to no scenario. The local model is much slower: in
 E2E-02 the same question took 47, 93 and 128 seconds on the processor of a busy computer, and in an

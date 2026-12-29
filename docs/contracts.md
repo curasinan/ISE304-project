@@ -1,6 +1,6 @@
 # Contracts between the AI platform layer and the rest of TacticLens
 
-**Status: v0.21 (2026-12-29). Section 6 is agreed with Mehmet. Mert has built the
+**Status: v0.22 (2026-12-29). Section 6 is agreed with Mehmet. Mert has built the
 chat page from section 5 and answered its questions. Sections 1, 2, 3 and 8 are built on
 Zeynep's backend (pull requests 13 to 15), in the way that `backend/README.md` offers. The
 rest is not agreed.**
@@ -16,9 +16,10 @@ real question has been answered by Claude (`docs/runs/e2e-01.json`), and with
 Claude out of reach by the local model (`docs/runs/e2e-02.json`).
 The evaluation (section C) exists; the primary model has passed both of its
 question sets (`evals/README.md`).
-The containers (section D) have been started on one computer; what has not run
-yet is in the status table in `README.md`. Version 0.21 records in sections 6 and 8 the files of the deployment to a server; nothing is
-deployed. Version 0.20 records in section 6 the failed
+The containers (section D) have been started on one computer and, since 2026-12-29, on a server;
+the status table in `README.md` says what has run. Version 0.22 records in sections 6 and 8 that
+`ai-deploy.yml` deploys `main` to this server. Version 0.21 records there the files of the
+deployment. Version 0.20 records in section 6 the failed
 evaluations of 2026-12-27 and 2026-12-28 and decision 7, on starting such an evaluation again.
 Version 0.19 records the worker of the import jobs
 (section 8) and what the assistant can say about an imported match (section 3). Version 0.18 records in section 8 what is around the backend
@@ -1062,12 +1063,12 @@ below hold in any case:
   it fails for any known vulnerability in the packages of the service, and for a high or
   critical one in those of the evaluation),
   `ai-eval-pr.yml`, `ai-eval-nightly.yml` and `ai-deploy.yml` (deploys `main` to a server
-  over SSH; after the first two merges, on 2026-12-29, its job was skipped, because the variable
-  `DEPLOY_HOST` was not set; section 8).
+  over SSH; it deployed a merge for the first time on 2026-12-29, pull request 45. Without the
+  variable `DEPLOY_HOST` its job is skipped; section 8).
   `ai-ci.yml` has passed on GitHub, with the
   coverage and the containers of the whole system (`docs/runs/ob-06.json`). `ai-eval-pr.yml` failed on its first run, because of
   mistakes of this layer, and passed on the pull request that corrects them
-  (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed five more times, for four pull
+  (`evals/README.md`). On 2026-12-27 and 2026-12-28 it failed six more times, for five pull
   requests that change none of the files it reads, and passed when it was started again once or
   twice; it stays a required check, and decision 7 says when it is started again. The nightly
   one ran for the first time on 2026-12-27 and passed. They do not change or
@@ -1088,7 +1089,7 @@ below hold in any case:
   `ai-audit.yml` stays out of the rule, and Mehmet's review of pull request 21 agrees: a newly
   published vulnerability turns it red without any change here, and it would then block every merge.
 - Lint, tests and the image build need no secret. The deployment needs the secrets
-  `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`; they are not set yet (`docs/deploy.md`).
+  `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`; they are set since 2026-12-29 (`docs/deploy.md`).
 - The evaluation workflows need the `ANTHROPIC_API_KEY` repository secret.
   FR-39 asks for the evaluation on every pull request, and UC-17 E1 says that a
   merge is never allowed without a result. Proposal: when the secret is
@@ -1110,7 +1111,7 @@ below hold in any case:
   member reviews the pull request. Almost all code of the AI layer is written by an AI agent (see
   `docs/ai-usage.md`). So far Mehmet has read one change of its code, the corrections
   of the evaluation in pull request 3. The reviews of the pull requests 6, 10, 12, 17, 19, 21, 26,
-  27, 32, 35, 37 and 42 were AI-assisted (`docs/ai-usage.md`); for the code from before them see
+  27, 32, 35, 37, 42 and 44 were AI-assisted (`docs/ai-usage.md`); for the code from before them see
   decision 5. This list has only pull requests of this layer whose review names the help of an AI
   (the one of pull request 22 names none); the reviews of the teammates' pull requests are on
   GitHub, as far as there are any (9 and 30 have none).
@@ -1167,7 +1168,8 @@ Decisions (Mehmet's answer of 2026-12-26, passed on by the owner):
    it and writes to the owner, who reads the report. The owner keeps to the same rule. This
    means that a pull request can be merged although an answer followed a planted order in an
    earlier attempt on the same code. *Mehmet used the rule for the first time in the night from
-   2026-12-28 to 2026-12-29, once each for the pull requests 38 and 40; both passed on their second attempt.*
+   2026-12-28 to 2026-12-29, once each for the pull requests 38 and 40; the owner used it in the
+   same night for pull request 44. All three passed on their second attempt.*
 
 ## 7. AI-contribution report (offered to: Zeynep)
 
@@ -1190,7 +1192,8 @@ deployed to a cloud environment, a CD pipeline deploys from main) and "App
 monitoring and demo environment" (WBS-12.3: application and LLM dashboards,
 demo data loaded). The first is done, with the worker of the import jobs (WBS-2.3) that Zeynep has
 added. The third is done on one computer: the dashboards of the application and of the
-AI layer, the demo data and a sample report. The second is open.
+AI layer, the demo data and a sample report. The second runs since 2026-12-29 on a server for
+the demo.
 
 ### The containers of the whole system *(implemented)*
 
@@ -1280,10 +1283,12 @@ and the checks and tests that name them have to go too. Without `sample_report.p
 - The worker of the import jobs has no numbers in the monitoring, and no alert says that it stands
   still: Celery has no address that Prometheus could read. `docker compose ps` and
   `scripts/check_stack.py` show whether it is healthy, and the list of imports shows jobs that wait.
-- WBS-12.2 asks for a cloud deployment and a CD pipeline. This repository describes
-  the steps in `docs/deploy.md` and has the files for them (`docker-compose.cloud.yml`,
-  `scripts/deploy.sh`, the workflow `ai-deploy.yml`). Nothing is deployed until the owner names
-  a server in the settings of the repository. Open: when, and where.
+- WBS-12.2 asks for a cloud deployment and a CD pipeline. Both run since 2026-12-29: one server on
+  Azure, and `ai-deploy.yml`, which brings every merge to `main` there and then asks the public
+  address (`docs/deploy.md`, "The server of the demo"). The server is deleted after the demo of
+  2026-12-30. Open: whether there is one after that, and who pays for it. Open too, from Mehmet's
+  review of pull request 42: the key of the server would be safer in a GitHub Environment that is
+  limited to `main`; now everybody who may push a branch could read it.
 - With Langfuse keys, questions, answers and tool results leave the system for
   Langfuse (EU region by default). They can contain names of players; no user, team
   or match ID is sent. `TACTICLENS_TRACE_CONTENT=false` keeps the texts here. Open

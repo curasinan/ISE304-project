@@ -120,9 +120,12 @@ counted from the sample matches; the scores follow the formula of the backend wi
 ### Overview of a match
 
 The first tab of a match (UI-04) shows the metrics of both teams and the table of the players, read from
-`/api/matches/{id}/metrics`. Not on the screen, because the API does not give it yet: the values of a season (FR-12), of
-a half or of 15 minutes, the time of the computation and the version of the xG model. A player gets 403 from the metrics,
-so the own summary of UC-06 A2 is only a message until the API has it.
+`/api/matches/{id}/metrics`. The table of the players can also show the season of the match (FR-12), read from
+`/api/teams/{id}/seasons/{season_id}/players`: sums over the matches in the library, not over all matches that the team
+has played. A value that is missing in one match is a dash, because a part of the sum would look like the total.
+Not on the screen, because the API does not give it yet: the values of a half or of 15 minutes, the time of the
+computation and the version of the xG model. A player gets 403 from the metrics, so the own summary of UC-06 A2 is only a
+message until the API has it.
 
 ### Team
 

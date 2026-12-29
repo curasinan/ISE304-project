@@ -1,8 +1,8 @@
 # Running and deploying TacticLens
 
 The first part is about one computer: everything starts with one command. The second part
-lists the steps for a server in a cloud. **Nothing has been deployed to a cloud** yet; the
-workflow `ai-deploy.yml` deploys `main` once the owner has named a server.
+lists the steps for a server in a cloud. Since 2026-12-29 one server runs with them, for the demo,
+and the workflow `ai-deploy.yml` deploys `main` to it ("The server of the demo", at the end).
 
 ## On one computer
 
@@ -303,6 +303,7 @@ every command that names `caddy`, and for `down`: without it Docker does not kno
 | Every question ends with `provider_rejected`, and the panel "Failed calls to a model" shows `bad_request` | The credit or the spend limit of the key is probably used up. Anthropic reports that like a malformed request, so the local model does not take over ([contracts.md](contracts.md), section 4). Look at the Claude Console |
 | Every answer has `fallback_used` | Claude cannot be reached or refuses the key; the panel "Failed calls to a model" has the reason |
 | Alert `UsageRecordsLost` | The log lines with `"alert": "usage_record_failed"` hold the cost that is missing |
+| `ai-deploy.yml` ends with `error in libcrypto` and `Permission denied (publickey)` | The secret `DEPLOY_SSH_KEY` is not the whole private key: enter the file again, with its first and last line and the line break at the end |
 | No traces | `GET /health` says whether tracing is on; the log says when a key is missing or Langfuse does not answer |
 
 ### The pipeline (FR-47)
@@ -343,5 +344,21 @@ What to know about it:
 - A change of `scripts/deploy.sh` itself works from the next deployment on. Starting an old run
   again in GitHub deploys that old commit.
 
-**No server has been deployed with these files yet.** When and where is the decision of the owner
-of this repository ([contracts.md](contracts.md), section 8).
+### The server of the demo
+
+The owner of this repository set it up in the night to 2026-12-29 (local time, UTC+3) with the steps
+above: one virtual machine on Azure (Poland Central, 4 cores, 16 GB of memory, 64 GB of disk, Ubuntu
+24.04), without the local model, so without a fallback, and without Langfuse and a mail server. Its
+address is not written here ("Budget", above). It is there for the demo of 2026-12-30 and is deleted
+after it.
+
+| What | When (UTC) | Result |
+|---|---|---|
+| First deployment, by hand (`6bb1371`) | 2026-12-28, evening | All 22 checks of `check_stack.py --without-ollama` passed on the server, and `check_public.py` passed from outside, with a certificate of Let's Encrypt |
+| Trial by the owner | the same evening | Login, the import of one match from StatsBomb and of one from IDSSE, and one question, answered by the primary model without a fallback |
+| First run of `ai-deploy.yml`, by hand (`6bb1371`) | 2026-12-28, 22:53 | [Run 52403142366](https://github.com/curasinan/ISE304-project/actions/runs/52403142366): the first attempt failed, because the secret with the key was not entered correctly; the second passed |
+| Merge of pull request 45 (`c675b8e`) | 2026-12-29, 08:34:11 to 08:35:07 | [Run 52482714987](https://github.com/curasinan/ISE304-project/actions/runs/52482714987) started by itself and passed. The public address then served the new season view of the player summary, which `6bb1371` does not have |
+| Merge of pull request 44 (`92105f5`) | 2026-12-29, 09:03:02 to 09:04:33 | [Run 52487170140](https://github.com/curasinan/ISE304-project/actions/runs/52487170140) started by itself and passed; the clone on the server was at this commit, and `check_public.py` passed again from another computer |
+
+So a merge to `main` updates the public address, and a smoke test follows (FR-47). Not tried on this
+server: the way back to an older commit, the backup of the database, and many users at the same time.

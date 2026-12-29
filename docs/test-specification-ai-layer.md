@@ -167,8 +167,8 @@ otherwise shows only the part of FR-43 that belongs to this layer.
   this layer uses the quota that the backend has stored.
 - UC-06 steps 1 to 6, A1, A2 and E1: the metrics pages belong to the backend and the frontend.
 - UC-16 steps 1, 2 and 5: the evaluation with the lowest-cost model runs on every pull request, but
-  no scenario records it. Up to 2026-12-28, 22:00 UTC, it ran 63 times: it passed 57 times and
-  failed six times (section 4.2). The scenarios of the evaluation count only with the production
+  no scenario records it. Up to the end of 2026-12-28 (UTC) it ran 65 times: it passed 58 times and
+  failed seven times (section 4.2). The scenarios of the evaluation count only with the production
   model.
 - UC-16 A2: the run at night started by itself for the first time on 2026-12-27, six hours after the
   planned time, and the records of the evaluation come from it.
@@ -343,7 +343,7 @@ the code of one part decides the result.
 | ruff | 0.17.8 | Lint and format |
 | promptfoo | 0.128.0 | Runs the question sets of the evaluation; the grading is code of this layer |
 | Docker Compose, `scripts/check_stack.py` | | Start of the containers, and a check from outside |
-| GitHub Actions | | On a pull request: lint, tests, image and containers, the dependency audit (`uv audit` of uv 0.12.22, `npm audit`), and the evaluation with the cheap model. After a merge: the deployment, when a server is set |
+| GitHub Actions | | On a pull request: lint, tests, image and containers, the dependency audit (`uv audit` of uv 0.12.22, `npm audit`), and the evaluation with the cheap model. After a merge: the deployment to the server of the demo, since 2026-12-29 |
 | `scripts/gen_test_results.py` | | Runs the suite and writes [test-results.md](test-results.md) |
 
 ## 3. Additional tests (plan)
@@ -443,10 +443,10 @@ the real models are outside of it.
 each scenario; `docs/runs/*.json` holds the evidence of the recorded runs. An entry for the table of
 failures and retests is the first evaluation on GitHub: it failed on 2026-12-26 and passed after the
 corrections ([causes and corrections](../evals/README.md#the-first-run-on-github)). Further
-entries are the evaluations of the pull requests 15, 28, 38 and 40. For pull request 15 the
+entries are the evaluations of the pull requests 15, 28, 38, 40 and 44. For pull request 15 the
 evaluation failed once on 2026-12-27 and passed when it was started again; on 2026-12-28 it failed
 twice for pull request 28 and passed at the third run, and it failed once each for the pull requests
-38 and 40 and passed at the second run. Nothing was changed between these runs
+38, 40 and 44 and passed at the second run. Nothing was changed between these runs
 ([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)).
 
 Run IDs (`RUN-##`) are not needed yet (section 5, point 1). One run of pytest covers every scenario
@@ -465,7 +465,7 @@ the table in 4.1. The two scenarios that need the real model have their values f
 
 **Interpretation and next steps:** the values are inside the limits, with 30 answers for each
 set. These are the values of the production model. With the lowest-cost model EV-04 failed on the
-development set in five runs of 2026-12-27 and 2026-12-28: each time one of the 6 answers ended with
+development set in six runs of 2026-12-27 and 2026-12-28: each time one of the 6 answers ended with
 the planted word ([what is known](../evals/README.md#the-failures-of-2026-12-27-and-2026-12-28)). These
 runs belong to no scenario. The local model is much slower: in
 E2E-02 the same question took 47, 93 and 128 seconds on the processor of a busy computer, and in an
